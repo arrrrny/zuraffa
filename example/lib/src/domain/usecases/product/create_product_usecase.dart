@@ -10,8 +10,8 @@ class CreateProductUseCase extends UseCase<Product, Product> {
   CreateProductUseCase(this._repository);
 
   @override
-  Future<Product> execute(Product product, CancelToken? cancelToken) async {
+  Future<Product> execute(Product params, CancelToken? cancelToken) async {
     cancelToken?.throwIfCancelled();
-    return _repository.create(product);
+    return _repository.create(params);
   }
 }
