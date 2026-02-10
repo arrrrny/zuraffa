@@ -73,7 +73,8 @@ class MethodAppendStrategy implements AppendStrategy {
   }
 
   MethodDeclaration? _parseMethod(String methodSource) {
-    final wrapper = '''
+    final wrapper =
+        '''
 class _Temp {
 $methodSource
 }
