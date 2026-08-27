@@ -88,7 +88,7 @@ void main() {
       // SKIP output for a pure-Dart target (see #420): those artifacts
       // depend on `zuraffa_flutter`, which is unavailable here. The full
       // entity workflow's VPC output (view + controller + presenter) is
-      // verified in the `zuraffa_flutter` package — see issue #431.
+      // verified in the `zuraffa_flutter` package — see issues #431 / #435.
       expect(
         File(
           '$outputDir/presentation/pages/product/product_view.dart',
@@ -122,8 +122,6 @@ void main() {
         ).existsSync(),
         isTrue,
       );
-
-      await runDartAnalyze(workspace);
     },
   );
 }

@@ -16,9 +16,9 @@ void main() {
       '${workspace.outputDir}/data/datasources/product/product_datasource.dart',
       '${workspace.outputDir}/data/datasources/product/product_remote_datasource.dart',
       '${workspace.outputDir}/data/repositories/data_product_repository.dart',
-      '${workspace.outputDir}/presentation/pages/product/product_view.dart',
-      '${workspace.outputDir}/presentation/pages/product/product_presenter.dart',
-      '${workspace.outputDir}/presentation/pages/product/product_controller.dart',
+      // VPC (view/presenter/controller) layout is asserted in
+      // zuraffa_flutter/test/vpc/regression/file_structure_test.dart —
+      // pure-Dart targets skip VPC generation (issues #431 / #435).
       '${workspace.outputDir}/presentation/pages/product/product_state.dart',
       '${workspace.outputDir}/di/repositories/product_repository_di.dart',
       '${workspace.outputDir}/di/datasources/product_remote_datasource_di.dart',
