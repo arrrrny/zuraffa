@@ -1,52 +1,53 @@
-# TDD test list — Bug #1664 first refactor after a master bump compiles the zfa CLI (~85s) even when the parent runs from a current installed binary
+# TDD test list — 1147-spec-fuzz-mutation-arena (issue #1147, extends #967)
 
 | id | suite | kind | description | traces | state |
 | -- | ----- | ---- | ----------- | ------ | ----- |
-| U-1664-b1 | test/cli/zfa_executable_1664_installed_binary_reuse_test.dart | unit | a current installed binary (`zfa.build_commit` == checkout HEAD) is returned for the canonical `bin/zfa.dart` candidate — the ~85s compile never happens (the issue's bug) | issue #1664 criteria 1–2 | RED → GREEN |
-| U-1664-b2 | test/cli/zfa_executable_1664_installed_binary_reuse_test.dart | unit | a marker that disagrees with the checkout HEAD forbids the reuse — the stale-install guard | criterion 3 | RED → GREEN |
-| U-1664-b3 | test/cli/zfa_executable_1664_installed_binary_reuse_test.dart | unit | a Dart-VM running executable never reuses (source/test drivers keep the compile-cache contract); rejected before any git probe | criterion 4 (steady state) | RED → GREEN |
-| U-1664-b4 | test/cli/zfa_executable_1664_installed_binary_reuse_test.dart | unit | no `zfa.build_commit` marker (pre-#1184 install, the `scripts/zfa` cache artifact) — reuse is unprovable, compile as today | fail-open soundness | RED → GREEN |
-| U-1664-b5 | test/cli/zfa_executable_1664_installed_binary_reuse_test.dart | unit | an empty/whitespace marker — reuse is unprovable | fail-open soundness | RED → GREEN |
-| U-1664-b6 | test/cli/zfa_executable_1664_installed_binary_reuse_test.dart | unit | a failed git probe (not a repo, exit 128) falls through to the compile path | fail-open soundness | RED → GREEN |
-| U-1664-b7 | test/cli/zfa_executable_1664_installed_binary_reuse_test.dart | unit | a non-canonical candidate (a custom `--zfa-bin` fixture script) never reuses the zfa binary; rejected before any git probe | fix-scope guard | RED → GREEN |
-| U-1664-b8 | test/cli/zfa_executable_1664_installed_binary_reuse_test.dart | unit | a missing running executable never reuses | fail-open soundness | RED → GREEN |
-| U-1664-b9 | test/cli/zfa_executable_1664_installed_binary_reuse_test.dart | unit | a VM-driven cache miss still compiles through the injected runner; the compiler fake never sees a git argv (the probe rides its own runner) | wiring unchanged (U2 contract) | GREEN |
+| A-1147-b1 | test/commands/spec_fuzz_command_1147_run_semantics_test.dart | acceptance | weak spec: mutants survive, exit 1, `certified=false`, the machine line carries `survived>0` (issue constraint 5, non-zero when survived > 0) | US1-AC-2 | RED → GREEN |
+| A-1147-b2 | test/commands/spec_fuzz_command_1147_run_semantics_test.dart | acceptance | strong spec: every mutant killed, exit 0, `certified=true`, `survived=0`, `killed>0` (issue constraint 5, exit 0 when all killed) | US1-AC-1 | RED → GREEN |
+| A-1147-b3 | test/commands/spec_fuzz_command_1147_run_semantics_test.dart | acceptance | report rows carry the documented fields `{mutation_id, spec_line, operator, verdict, evidence}` under `schema: spec-fuzz.v1`; ids are `SM-###`, spec lines positive, evidence non-empty (issue constraint 4) | US1-AC-1 | RED → GREEN |
+| A-1147-b4 | test/commands/spec_fuzz_command_1147_run_semantics_test.dart | acceptance | the five declared operators (weaken, drop, swap-literal, widen, drop-must-not) all appear against the all-element fixture (issue constraint 1, the operator table) | US2-AC-1 | RED → GREEN |
+| A-1147-b5 | test/commands/spec_fuzz_command_1147_run_semantics_test.dart | acceptance | `--operators weaken,drop` judges only the selected operators; the report's operator list is the sorted filter; the unfiltered candidate count is strictly larger (issue constraint 1, filter replayability) | US2-AC-3 | RED → GREEN |
+| A-1147-b6 | test/commands/spec_fuzz_command_1147_run_semantics_test.dart | acceptance | `--budget 2` caps the judged mutants at exactly 2 against a larger candidate count and records `budget=2` (issue constraint 6) | US3-AC-1 | RED → GREEN |
+| A-1147-b7 | test/commands/spec_fuzz_command_1147_run_semantics_test.dart | acceptance | same seed + budget → byte-identical `spec-fuzz.json` across rounds (issue constraint 1, replay) | US2-AC-2 | RED → GREEN |
+| A-1147-b8 | test/commands/spec_fuzz_command_1147_run_semantics_test.dart | acceptance | a red preflight is refused (usage exit 2, `preflightRed` gate named, "never grade a red loop"), no report written for the unrun round | US1-AC-4 | RED → GREEN |
 
-Guard pins (pre-existing, unchanged and green against the fix):
+Guard pins (pre-existing, unchanged and green against the seam):
 
 | id | suite | description |
 | -- | ----- | ----------- |
-| U2/U3/U4/U5 | test/cli/zfa_executable_test.dart | compile-on-miss argv, fresh-cache reuse (criterion 4's cache-wins-first), lib/ and pubspec staleness — the compile-cache contract the probe must not disturb |
-| #1636 B1–B5 | test/plugins/tdd/services/bug_1636_running_binary_tier_test.dart | the StepRunner running-binary tier order — untouched |
-| #1645 | test/plugins/tdd/services/bug_1645_pipeline_running_binary_tier_test.dart | the PipelineRunner running-binary tier — untouched |
-| #1184 | test/cli/binary_staleness_test.dart | the `zfa.build_commit` marker reader this fix imports (`zfaBuildCommitMarker`) — unchanged |
+| 0967 registration/usage/drift | test/commands/spec_fuzz_command_test.dart | 12 CLI-surface pins (flags, usage errors, drift exit 3, corpus misfire) — untouched |
+| 0967 auditor | test/plugins/tdd/services/spec_fuzz_auditor_test.dart | 13 pins: weak/strong fixtures, honest refusals, budget+seed, report shape, restoration — untouched |
+| 0967 mutator | test/plugins/tdd/services/spec_mutator_test.dart | 25 pins: per-operator candidate generation, line surgery, budget+seed selection, P1 gate chain — untouched |
 
 ## Red evidence (pre-fix, this session)
 
-Verbatim runs preserved in
-`.specify/bugs/1664-first-refactor-cli-compile/red-evidence.md`:
+`dart test test/commands/spec_fuzz_command_1147_run_semantics_test.dart`
+→ `00:00 +0 -1: Some tests failed.` — the file fails to LOAD:
 
-- Suite 1 (new, pre-fix):
-  `dart test test/cli/zfa_executable_1664_installed_binary_reuse_test.dart`
-  → `00:00 +0 -1: Some tests failed.` — the file fails to LOAD:
-  `Error: Member not found: 'ZfaExecutable.currentInstalledBinary'`. The
-  compile-error red is the honest first red for a NEW seam: it proves the
-  child binary resolution has NO installed-binary awareness — the issue's
-  root cause. With the API's logic in place pre-fix, U-1664-b1 would have
-  returned null (compile as today) instead of the running binary.
+```
+Error: No named parameter with the name 'runPreflight'.
+            runPreflight: preflight ?? _greenPreflight,
+            ^^^^^^^^^^^^
+lib/src/commands/spec_command.dart:16:3: Context: Found this candidate, but the arguments don't match.
+  SpecCommand() {
+  ^
+```
+
+The compile-error red is the honest first red for a NEW seam: it proves
+the command layer had NO injectable preflight/spawn path — the fast tier
+could not drive the REAL command's run semantics at all (every existing
+CLI-level test stopped at usage/drift refusals; exit 0/1 semantics lived
+only in the slow demo). With the API's logic in place pre-fix, A-1147-b1
+would have returned the real-process result instead of the injected fake.
 
 ## Green evidence (post-fix, this session)
 
-- `dart test test/cli/zfa_executable_1664_installed_binary_reuse_test.dart`
-  → `00:00 +9: All tests passed!`
-- `dart test test/cli/zfa_executable_test.dart
-  test/cli/binary_staleness_test.dart
-  test/plugins/tdd/services/step_runner_test.dart
-  test/plugins/tdd/services/bug_1636_running_binary_tier_test.dart
-  test/plugins/tdd/services/bug_1645_pipeline_running_binary_tier_test.dart
-  test/plugins/tdd/services/refactor_passes_test.dart`
-  → `00:16 +82: All tests passed!`
-- `dart test test/cli/ test/core/ --exclude-tags "flutter || e2e"`
-  → `00:57 +901 (1 skipped): All tests passed!`
-- `dart test test/plugins/tdd/services/`
-  → `01:44 +1135: All tests passed!`
+- `dart test test/commands/spec_fuzz_command_1147_run_semantics_test.dart`
+  → `00:00 +8: All tests passed!`
+- Siblings (no modifications):
+  `dart test test/commands/spec_fuzz_command_test.dart
+  test/plugins/tdd/services/spec_fuzz_auditor_test.dart
+  test/plugins/tdd/services/spec_mutator_test.dart`
+  → `00:01 +50: All tests passed!`
+- Combined lane re-run after `dart format .`:
+  → `00:11 +58: All tests passed!`
