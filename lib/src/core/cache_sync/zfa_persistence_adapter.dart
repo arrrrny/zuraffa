@@ -50,11 +50,14 @@ abstract class ZfaPersistenceAdapter {
   }) async {
     final descriptor = registry.resolve<T>();
     final key = descriptor.principalKeyOf(entity).toString();
+    // Render the wire map once and reuse it. The principal-key guard assumes
+    // the descriptor emits the key under `principalKeyField.name`; if a
+    // descriptor already emits it there, the spread carries it and no extra
+    // key is inserted.
+    final wire = descriptor.toWire(entity);
     await persist(T, <String, Object?>{
-      ...descriptor.toWire(entity),
-      if (!descriptor
-          .toWire(entity)
-          .containsKey(descriptor.principalKeyField.name))
+      ...wire,
+      if (!wire.containsKey(descriptor.principalKeyField.name))
         descriptor.principalKeyField.name: key,
     });
   }

@@ -27,8 +27,8 @@ import 'zfa_middleware.dart';
 ///    `Ok(cached)` and schedule `next`'s fetch in background under
 ///    [ZfaContext.background] (the non-cancelling system context, so the
 ///    revalidation outlives the request scope); when the fresh value lands it
-///    is applied through the descriptor's `diff(cached, fresh)` patch onto
-///    the stored document — the store sees the *change*, not a blind
+///    is applied through the descriptor's `diff(existing.value, fresh)` patch
+///    onto the stored document — the store sees the *change*, not a blind
 ///    overwrite — and persisted. A cache miss degrades to a synchronous
 ///    fetch;
 ///  - **offlineFirst** — serve cache on a hit; run `next` on a miss (cache
@@ -142,7 +142,7 @@ class CacheAndPersistenceMiddleware<I, O extends ZorphyEntityBase<Object?>>
   /// The `staleWhileRevalidate` serve: fire [_revalidateInBackground] and
   /// answer the caller with the cached value immediately — `Ok(cached)`.
   Result<O, AppFailure> _revalidateAndServe(I intent, O cached) {
-    _revalidateInBackground(intent, cached);
+    _revalidateInBackground(intent);
     return Result<O, AppFailure>.success(cached);
   }
 
@@ -206,12 +206,12 @@ class CacheAndPersistenceMiddleware<I, O extends ZorphyEntityBase<Object?>>
   /// The fetch runs under [ZfaContext.background] (the non-cancelling
   /// system context — the revalidation outlives the request scope that
   /// triggered it), then the fresh value is applied through the descriptor's
-  /// `diff(cached, fresh)` patch onto the stored document and persisted.
+  /// `diff(existing.value, fresh)` patch onto the stored document and persisted.
   ///
   /// The background pass never answers the caller: its failures are
   /// swallowed (the served stale value stays authoritative) and the returned
   /// future is deliberately not awaited.
-  void _revalidateInBackground(I intent, O cached) {
+  void _revalidateInBackground(I intent) {
     unawaited(() async {
       try {
         // The revalidation runs under the non-cancelling system context.
@@ -219,7 +219,11 @@ class CacheAndPersistenceMiddleware<I, O extends ZorphyEntityBase<Object?>>
         final fresh = await _fetch(intent);
         final existing = store.get<O>(_entityKeyOf(intent).toString());
         if (existing != null) {
-          final patch = descriptor.diff(cached, fresh);
+          // Diff against the CURRENT store value (the patch's actual target),
+          // not the value read at request start: the store may have diverged
+          // between the request and this background landing, and a patch whose
+          // base no longer matches its target can apply onto the wrong document.
+          final patch = descriptor.diff(existing.value, fresh);
           if (patch.isNotEmpty) {
             store.applyPatch<O>(existing.id, patch);
           }
