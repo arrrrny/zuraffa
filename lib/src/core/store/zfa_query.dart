@@ -42,14 +42,24 @@ final class ZfaQuery<T extends ZorphyEntityBase<Object?>> {
     return true;
   }
 
+  /// The comparator [orderBy] defines: the orderings are evaluated in list
+  /// order and the first nonzero result wins, so every ordering stays
+  /// effective on ties — repeated per-ordering sorts would depend on
+  /// `List.sort` being stable, which Dart does not guarantee.
+  int compareBy(T a, T b) {
+    for (final order in orderBy) {
+      final comparison = order.compare(a, b);
+      if (comparison != 0) return comparison;
+    }
+    return 0;
+  }
+
   /// Orders [items] by [orderBy], preserving input order when [orderBy] is
   /// empty.
   List<T> sort(Iterable<T> items) {
     final result = items.toList();
-    for (final order in orderBy.reversed) {
-      result.sort(order.compare);
-    }
-    return result;
+    if (orderBy.isEmpty) return result;
+    return result..sort(compareBy);
   }
 
   /// The JSON-compatible wire form: `{'where': [...], 'orderBy': [...]}`.

@@ -175,6 +175,134 @@ final class _ProductPatch implements ZorphyPatch<_Product> {
   };
 }
 
+/// A second entity whose descriptor's clean type name deliberately matches
+/// [_Product]'s — the collision case the store's per-`Type` buckets must keep
+/// separate even when both carry the same principal key.
+class _OtherProduct implements ZorphyEntityBase<String> {
+  const _OtherProduct({required this.id, required this.name});
+
+  final String id;
+  final String name;
+
+  _OtherProduct copyWith({String? id, String? name}) =>
+      _OtherProduct(id: id ?? this.id, name: name ?? this.name);
+
+  static const ZorphyEntityDescriptor<_OtherProduct> descriptor =
+      _OtherProductDescriptor();
+}
+
+final class _OtherProductDescriptor
+    implements ZorphyEntityDescriptor<_OtherProduct> {
+  const _OtherProductDescriptor();
+
+  @override
+  String get typeName => '_Product';
+
+  @override
+  Field<_OtherProduct, Object?> get principalKeyField =>
+      Field<_OtherProduct, Object?>(
+        'id',
+        (p) => p.id,
+        (p, v) => p.copyWith(id: v! as String),
+      );
+
+  @override
+  List<Field<_OtherProduct, Object?>> get fields => [
+    Field<_OtherProduct, Object?>(
+      'id',
+      (p) => p.id,
+      (p, v) => p.copyWith(id: v! as String),
+    ),
+    Field<_OtherProduct, Object?>(
+      'name',
+      (p) => p.name,
+      (p, v) => p.copyWith(name: v! as String),
+    ),
+  ];
+
+  @override
+  ZorphyPatch<_OtherProduct> diff(_OtherProduct previous, _OtherProduct next) =>
+      const _OtherProductPatch();
+
+  @override
+  _OtherProduct applyPatch(
+    _OtherProduct entity,
+    ZorphyPatch<_OtherProduct> patch,
+  ) => patch.apply(entity);
+
+  @override
+  Map<String, Object?> toWire(_OtherProduct entity) => {
+    'id': entity.id,
+    'name': entity.name,
+  };
+
+  @override
+  ZorphyBoundaryResult<_OtherProduct> fromWire(Map<String, Object?> raw) {
+    final id = raw['id'];
+    final name = raw['name'];
+    if (id is! String || name is! String) {
+      return BoundaryErr<_OtherProduct>(
+        targetType: '_OtherProduct',
+        violations: const [],
+      );
+    }
+    return BoundaryOk<_OtherProduct>(_OtherProduct(id: id, name: name));
+  }
+
+  @override
+  Object principalKeyOf(_OtherProduct entity) => entity.id;
+
+  @override
+  Field<_OtherProduct, Object?>? fieldByPath(String jsonPointer) {
+    final name = jsonPointer.startsWith('/')
+        ? jsonPointer.substring(1)
+        : jsonPointer;
+    for (final field in fields) {
+      if (field.name == name) return field;
+    }
+    return null;
+  }
+
+  @override
+  Set<String> conflictingPaths(
+    ZorphyPatch<_OtherProduct> a,
+    ZorphyPatch<_OtherProduct> b,
+  ) => a.conflictingPaths(b);
+
+  @override
+  ZorphyPatch<_OtherProduct> composePatches(
+    ZorphyPatch<_OtherProduct> base,
+    ZorphyPatch<_OtherProduct> next,
+  ) => base.compose(next);
+}
+
+/// The always-empty patch [_OtherProductDescriptor] hands back — the
+/// same-name fixture only proves storage separation, it never patches.
+final class _OtherProductPatch implements ZorphyPatch<_OtherProduct> {
+  const _OtherProductPatch();
+
+  @override
+  bool get isEmpty => true;
+
+  @override
+  bool get isNotEmpty => false;
+
+  @override
+  _OtherProduct apply(_OtherProduct target) => target;
+
+  @override
+  ZorphyPatch<_OtherProduct> compose(
+    covariant ZorphyPatch<_OtherProduct> next,
+  ) => next;
+
+  @override
+  ZorphyPatch<_OtherProduct> invert(_OtherProduct before) =>
+      const _OtherProductPatch();
+
+  @override
+  Map<String, Object?> toWire() => const {};
+}
+
 /// The generated `<Entity>Fields` equivalent for the [_Product] fixture.
 abstract final class _ProductFields {
   static const ZorphyField<_Product, String> id = ZorphyField<_Product, String>(
@@ -247,6 +375,7 @@ void main() {
 
     setUp(() {
       registry = ZfaTypeRegistry()..register<_Product>(_Product.descriptor);
+      registry.register<_OtherProduct>(_OtherProduct.descriptor);
       store = ZfaStore(registry: registry);
     });
 
@@ -296,11 +425,56 @@ void main() {
       expect(results.map((d) => d.id), ['a', 'c']);
     });
 
+    test('query applies every ordering in one comparator', () {
+      store.upsert(const _Product(id: 'a', name: 'Widget', price: 30.0));
+      store.upsert(const _Product(id: 'b', name: 'Widget', price: 10.0));
+      store.upsert(const _Product(id: 'c', name: 'Widget', price: 20.0));
+      store.upsert(const _Product(id: 'd', name: 'Anvil', price: 99.0));
+
+      final query = ZfaQuery<_Product>(
+        orderBy: [_ProductFields.name.asc(), _ProductFields.price.asc()],
+      );
+      final results = store.query(query);
+      expect(results.map((d) => d.id), ['d', 'b', 'c', 'a']);
+    });
+
+    test('query keeps equal-valued documents distinct', () {
+      store.upsert(const _Product(id: 'a', name: 'Widget', price: 10.0));
+      store.upsert(const _Product(id: 'b', name: 'Widget', price: 10.0));
+
+      final results = store.query(
+        ZfaQuery<_Product>(orderBy: [_ProductFields.price.asc()]),
+      );
+      expect(results.map((d) => d.id).toSet(), {'a', 'b'});
+    });
+
     test('remove deletes a document', () {
       store.upsert(const _Product(id: 'sku-1', name: 'Widget', price: 9.99));
       expect(store.remove<_Product>('sku-1'), isTrue);
       expect(store.get<_Product>('sku-1'), isNull);
       expect(store.remove<_Product>('sku-1'), isFalse);
+    });
+
+    test('keysOf returns principal keys that get and remove accept', () {
+      store.upsert(const _Product(id: 'sku-1', name: 'Widget', price: 9.99));
+      store.upsert(const _Product(id: 'sku-2', name: 'Gadget', price: 3.5));
+
+      final keys = store.keysOf<_Product>().toList()..sort();
+      expect(keys, ['sku-1', 'sku-2']);
+      for (final key in keys) {
+        expect(store.get<_Product>(key), isNotNull);
+      }
+      expect(store.remove<_Product>(keys.first), isTrue);
+    });
+
+    test('keeps two same-named types with the same principal key separate', () {
+      store.upsert(const _Product(id: 'x', name: 'A', price: 1.0));
+      store.upsert(const _OtherProduct(id: 'x', name: 'B'));
+
+      expect(store.get<_Product>('x')?.value.name, 'A');
+      expect(store.get<_OtherProduct>('x')?.value.name, 'B');
+      expect(store.keysOf<_Product>(), ['x']);
+      expect(store.keysOf<_OtherProduct>(), ['x']);
     });
   });
 
