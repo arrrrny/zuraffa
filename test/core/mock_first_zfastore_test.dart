@@ -7,9 +7,14 @@ import 'package:zuraffa/zuraffa.dart';
 /// private entity maps: a `Mock<Entity>DataSource` reads and writes a
 /// [ZfaStore] partition through [ZfaStore.backend] — `seed`, `query(ZfaQuery)`,
 /// `upsert` and `applyPatch` — with **zero standalone maps** and **zero
-/// `mockito` dependencies**. The [MockScenarioPolicy] union governs how a
-/// scenario routes a `corruptBoundary` payload through the descriptor's
-/// `fromWire`, and every operation honors [ZfaContext.cancellation].
+/// `mockito` dependencies**. The [MockScenarioPolicy] union names the scenario a
+/// mock replays; a `corruptBoundary` payload is routed through the descriptor's
+/// `fromWire` by [ZfaBackend.decodeScenarioPayload].
+///
+/// Cancellation is cooperative and split by layer (ZFA-014): [ZfaBackend.seed]
+/// observes `ctx.cancellation` before any write, and the `Mock<Entity>DataSource`
+/// checks cancellation before each backend mutation — `query`, `upsert` and
+/// `applyPatch` take no context and perform no cancellation check of their own.
 ///
 /// The fixtures are hand-written `@ZorphyEntity`-shaped descriptors (the same
 /// approach `zfa_store_descriptor_and_query_test.dart` uses), so the backend's
@@ -91,7 +96,7 @@ void main() {
       expect(found.single.value.name, 'name-9');
     });
 
-    test('applyPatch mutates the stored document reactively', () {
+    test('applyPatch replaces the stored document (query-visible)', () {
       final backend = store.backend<_Product>();
       backend.seed([_ProductMockData.single(seed: 1)]);
 
@@ -110,9 +115,8 @@ void main() {
       'corruptBoundary routes a raw payload through descriptor.fromWire',
       () {
         final backend = store.backend<_Product>();
-        final policy = MockScenarioPolicy.corruptBoundary();
 
-        final decoded = backend.decodeScenarioPayload(policy, <String, Object?>{
+        final decoded = backend.decodeScenarioPayload(<String, Object?>{
           'id': 'id-1',
           'name': 'name-1',
           'price': 1.0,
@@ -120,7 +124,7 @@ void main() {
         expect(decoded.isOk, isTrue);
         expect(decoded.valueOrNull?.id, 'id-1');
 
-        final corrupt = backend.decodeScenarioPayload(policy, <String, Object?>{
+        final corrupt = backend.decodeScenarioPayload(<String, Object?>{
           'id': 'id-1',
           'name': 'name-1',
           'price': 'free',

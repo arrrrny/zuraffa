@@ -1,7 +1,6 @@
 import 'package:zorphy_annotation/zorphy_annotation.dart';
 
 import '../context/zfa_context.dart';
-import '../mock/mock_scenario_policy.dart';
 import 'zfa_document.dart';
 import 'zfa_query.dart';
 import 'zfa_store.dart';
@@ -13,14 +12,20 @@ import 'zfa_type_registry.dart';
 /// A `Mock<Entity>DataSource` reads and writes through a [ZfaBackend] instead
 /// of a private entity map: [seed] populates the partition from generated
 /// `<Entity>MockData`, [query] evaluates a typed [ZfaQuery], [upsert] writes a
-/// document, and [applyPatch] mutates one reactively. Every operation is a thin
-/// view over the owning [ZfaStore] — there is **no standalone map** and **no
-/// `mockito` dependency**; the store is the single source of truth, so a
-/// mutation through the backend is immediately visible to a query through the
-/// store and to any other backend over the same type.
+/// document, and [applyPatch] replaces one. Every operation is a thin view over
+/// the owning [ZfaStore] — there is **no standalone map** and **no `mockito`
+/// dependency**; the store is the single source of truth, so a mutation through
+/// the backend is immediately visible to a later [query] through the store and
+/// to any other backend over the same type.
 ///
-/// The [MockScenarioPolicy] a scenario replays governs how a raw payload is
-/// decoded: [decodeScenarioPayload] routes a `corruptBoundary` payload through
+/// This primitive owns **query visibility only**, not reactive delivery: a
+/// committed write is seen by the next [query], but no change event is emitted
+/// and [ZfaDocument] is immutable, so a reader holding an earlier document keeps
+/// that snapshot. Reactive push (streams/listeners) is a later layer's concern;
+/// a repository that needs it subscribes above this backend.
+///
+/// The `MockScenarioPolicy` a scenario replays names which behaviour a mock
+/// exercises; [decodeScenarioPayload] routes a `corruptBoundary` payload through
 /// the registered descriptor's `fromWire` trust boundary, so a malformed wire
 /// map becomes a [ZorphyBoundaryResult] instead of throwing.
 ///
@@ -62,17 +67,14 @@ final class ZfaBackend<T extends ZorphyEntityBase<Object?>> {
   ZfaDocument<T> applyPatch(Object key, ZorphyPatch<T> patch) =>
       _store.applyPatch<T>(key, patch);
 
-  /// Decodes [raw] at the trust boundary the [policy] names.
+  /// Decodes [raw] at the registered descriptor's `fromWire` trust boundary.
   ///
-  /// A [MockScenarioPolicy.corruptBoundary] routes the payload through the
-  /// registered descriptor's `fromWire`, so a malformed map decodes to a
-  /// [BoundaryErr] rather than throwing; every other scenario decodes the same
-  /// way (the boundary is always the safe path), so a caller can hand a raw
-  /// wire map to any scenario and branch on the [ZorphyBoundaryResult].
-  ZorphyBoundaryResult<T> decodeScenarioPayload(
-    MockScenarioPolicy policy,
-    Map<String, Object?> raw,
-  ) {
+  /// A malformed map decodes to a [BoundaryErr] rather than throwing, so a
+  /// caller can hand a raw wire map to any scenario and branch on the
+  /// [ZorphyBoundaryResult]. The [MockScenarioPolicy] a scenario replays names
+  /// which behaviour a mock exercises; the decode itself is the same safe
+  /// boundary path for every scenario, so no policy argument is taken here.
+  ZorphyBoundaryResult<T> decodeScenarioPayload(Map<String, Object?> raw) {
     final descriptor = _registry.resolve<T>();
     return descriptor.fromWire(raw);
   }

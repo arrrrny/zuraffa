@@ -105,7 +105,9 @@ class ZfaStore {
   /// The [ZfaBackend] is a thin view that seeds, queries, upserts and patches
   /// the same per-type bucket the store owns — a `Mock<Entity>DataSource` reads
   /// and writes through it with **zero standalone maps**, so a mutation is
-  /// immediately visible to every other reader of the store.
+  /// immediately visible to the next [query] (query visibility only; reactive
+  /// push is a later layer's concern) and to any other backend over the same
+  /// type.
   ///
   /// ```dart
   /// final backend = store.backend<Product>();
