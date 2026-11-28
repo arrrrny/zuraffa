@@ -25,13 +25,13 @@
 
 **The AI-first Clean Architecture framework for Flutter.**
 
-Zuraffa v7 standardizes code generation around one canonical workflow:
+Zuraffa v8 standardizes code generation around one canonical, Zorphy v3-first workflow:
 
 1. `zfa entity create`
 2. `zfa make`
 3. `zfa build`
 
-`zfa make` is the primary generation surface. `zfa feature` still exists, but only as a wrapper over the normalized feature preset.
+`zfa make` is the primary generation surface. `zfa feature` still exists, but only as a wrapper over the normalized feature preset. See the [changelog](CHANGELOG.md) for the `8.0.0-dev.1` prerelease (shipped foundation, breaking removals, and open roadmap) and [AGENTS.md](AGENTS.md) for the authoritative v8 contributor contract.
 
 ---
 
@@ -53,7 +53,7 @@ ZikZak AI is an AI-Powered Price Comparison app that you scan barcodes, and disc
 - **Zorphy-first entities**: immutable, typed entities generated under a fixed domain root.
 - **Deterministic generation**: presets, aliases, `--with`, and `--without` resolve through the same plan system.
 - **Result-based failures**: generated code uses `Result<T, AppFailure>` patterns throughout.
-- **Hermetic-friendly workflows**: docs and tests are aligned around the current v7 surface.
+- **Hermetic-friendly workflows**: docs and tests are aligned around the current v8 surface.
 
 ---
 
@@ -76,11 +76,11 @@ Add Zuraffa to your project:
 
 ```yaml
 dependencies:
-  zuraffa: ^7.6.1
+  zuraffa: ^8.0.0-dev.1
 
 dev_dependencies:
-  zuraffa: ^7.6.1
-  zorphy_annotation: ^2.4.1
+  zuraffa: ^8.0.0-dev.1
+  zorphy_annotation: ^3.0.0-dev.6
   build_runner: ^2.16.1
 ```
 
@@ -92,11 +92,11 @@ dart pub global activate zuraffa
 
 ---
 
-## Quick Start: the canonical v7 flow
+## Quick Start: the canonical v8 flow
 
 ### 1. Create an entity
 
-Entities are always generated under `lib/src/domain/entities` in v7.
+Entities are generated under `lib/src/domain/entities` by default in v8.
 
 ```bash
 zfa entity create -n Product \
@@ -132,13 +132,13 @@ Use `zfa build` instead of calling `build_runner` directly in docs and agent wor
 
 ---
 
-## Core v7 commands
+## Core v8 commands
 
-| Command                | Role in v7                                 |
+| Command                | Role in v8                                 |
 | ---------------------- | ------------------------------------------ |
-| `zfa entity create`    | Define or update Zorphy entities           |
+| `zfa entity create`    | Define or update Zorphy v3 entities        |
 | `zfa make`             | Canonical architecture generator           |
-| `zfa build`            | Run the codegen/build step                 |
+| `zfa build`            | Regenerate colocated `.zorphy.dart` parts  |
 | `zfa feature scaffold` | Wrapper over the normalized feature preset |
 | `zfa package create`   | Scaffold a Zuraffa-native reusable package |
 | `zfa package plugin`   | Scaffold a publish-ready federated plugin monorepo (app package + platform core + android/ios/macos adapters + publish pipeline) |
@@ -148,9 +148,9 @@ Use `zfa build` instead of calling `build_runner` directly in docs and agent wor
 
 ---
 
-## Fixed project layout
+## Project layout
 
-Zuraffa v7 assumes a fixed architecture root:
+Zuraffa v8 keeps the conventional architecture root by default:
 
 ```text
 lib/src/
@@ -179,10 +179,10 @@ lib/src/domain/entities/product/product.dart
 
 ## `.zfa.json` defaults and `.zfa/` project memory
 
-Zuraffa v7 separates **project defaults** from **project memory**:
+Zuraffa v8 separates **project defaults** from **project memory**:
 
 - **`.zfa.json`**: active project configuration such as plugin defaults and entity-first rules.
-- **`.zfa/`**: the canonical v7 project-memory model for plans, runs, decisions, blueprints, manifests, and future agent context.
+- **`.zfa/`**: the canonical project-memory model for plans, runs, decisions, blueprints, manifests, and future agent context.
 
 A useful mental model for humans and AI agents is:
 
@@ -204,7 +204,7 @@ A useful mental model for humans and AI agents is:
 └── context.json
 ```
 
-During the v7 migration, some internal surfaces may still reference older storage paths. Treat the structure above as the public documentation contract going forward.
+During the v8 migration, some internal surfaces may still reference older storage paths. Treat the structure above as the public documentation contract going forward.
 
 ---
 
@@ -292,12 +292,12 @@ zfa feature scaffold Product --plan
 
 ## AI-agent contract
 
-For Zuraffa v7 projects:
+For Zuraffa v8 projects:
 
 - Generate **architecture code** with `zfa`, not by hand.
-- Create entities with `zfa entity create`.
+- Create entities with `zfa entity create` (a Zorphy v3 archetype).
 - Generate layers with `zfa make`.
-- Run `zfa build` after generation.
+- Run `zfa build` after generation to regenerate the colocated `.zorphy.dart` parts; never edit generated parts by hand.
 - Handcraft only manual UI composition/layout zones and normal business implementation details that generation does not own.
 
 ### The pipeline rule
@@ -334,15 +334,20 @@ Every non-zero exit ends with a machine-actionable `--> fix:` line: errors are a
 
 ## Migration notes
 
-If you are coming from pre-v7 guidance:
+If you are coming from pre-v8 guidance:
 
-- the old one-shot generator command is gone,
-- `zfa make` is now the canonical generator,
+- the old one-shot generator command is gone (removed in v8),
+- `zfa make` is the canonical generator,
 - `zfa feature` is a wrapper, not the primary public workflow,
-- the domain root is fixed to `lib/src/domain`, and
-- v7 public docs assume Zorphy-based entities.
+- entities are Zorphy v3-first and `zfa build` regenerates colocated
+  `.zorphy.dart` parts (no standalone file to hand-edit),
+- the legacy untyped hook system is removed — use the typed onion
+  `ZfaMiddleware` / `MiddlewarePipeline` contract, and
+- the conventional domain root is `lib/src/domain` by default.
 
-See `doc/MIGRATION_GUIDE.md` for a focused migration walkthrough.
+See the [8.0.0-dev.1 changelog](CHANGELOG.md) and [AGENTS.md](AGENTS.md) for
+the authoritative v8 migration inventory. A focused v7→v8 codemod and upgrade
+corpus is tracked by issue #2168 (open).
 
 ---
 
