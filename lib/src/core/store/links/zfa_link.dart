@@ -106,7 +106,8 @@ final class ZfaLinkEnvelope {
     if (typeName is! String ||
         id is! String ||
         revision is! int ||
-        snapshot is! Map) {
+        snapshot is! Map ||
+        !snapshot.keys.every((k) => k is String)) {
       throw const FormatException('malformed ZfaLinkEnvelope wire form');
     }
     return ZfaLinkEnvelope(
@@ -114,7 +115,9 @@ final class ZfaLinkEnvelope {
       id: id,
       revision: revision,
       snapshotWire: Map<String, Object?>.from(snapshot),
-      patchWire: patch is Map ? Map<String, Object?>.from(patch) : null,
+      patchWire: patch is Map && patch.keys.every((k) => k is String)
+          ? Map<String, Object?>.from(patch)
+          : null,
     );
   }
 
@@ -160,13 +163,17 @@ final class ZfaRevisionTracker {
 
   /// Records [revision] as the last applied for [id].
   ///
-  /// Returns `true` when the revision is contiguous (the first for [id], or at
-  /// most one past the previous), `false` when it skips a revision (a gap).
+  /// Returns `true` when the revision is contiguous (the first for [id], or
+  /// exactly one past the previous), `false` when it skips a revision (a gap)
+  /// or is a duplicate/regressive delivery (at or below the last applied
+  /// revision). A duplicate/regressive revision never rewinds the frontier, so
+  /// an at-least-once transport's redelivery cannot make a real gap read as
+  /// healed.
   bool observe(String id, int revision) {
     final last = _lastApplied[id];
+    if (last != null && revision <= last) return false; // duplicate/regressive
     _lastApplied[id] = revision;
-    if (last == null) return true;
-    return revision <= last + 1;
+    return last == null || revision == last + 1;
   }
 
   /// The last revision applied for [id], or `null` when none has been.
@@ -177,6 +184,28 @@ final class ZfaRevisionTracker {
   bool hasGap(String id, int revision) {
     final last = _lastApplied[id];
     return last != null && revision > last + 1;
+  }
+
+  /// Whether [revision] for [id] is contiguous with the last applied revision
+  /// (the first for [id], or exactly one past it) — without recording it.
+  bool isContiguous(String id, int revision) {
+    final last = _lastApplied[id];
+    return last == null || revision == last + 1;
+  }
+
+  /// Whether [revision] for [id] is a duplicate/regressive delivery (at or
+  /// below the last applied revision) — without recording it.
+  bool isDuplicateOrRegressive(String id, int revision) {
+    final last = _lastApplied[id];
+    return last != null && revision <= last;
+  }
+
+  /// Records [revision] as the last applied for [id] after a successful apply.
+  ///
+  /// A rejected envelope must never call this, so a lost mutation cannot make a
+  /// later revision read as contiguous.
+  void commit(String id, int revision) {
+    _lastApplied[id] = revision;
   }
 }
 
@@ -232,9 +261,13 @@ final class ZfaLinkBinding<T extends ZorphyEntityBase<Object?>> {
 
   /// Subscribes to the link, applying every envelope for [T] to the store.
   ///
-  /// Idempotent: a second call replaces the subscription.
+  /// Idempotent: a second call while a subscription is active returns without
+  /// replacing it. Re-subscribing would cancel and re-listen the link's
+  /// `incoming` stream, which is single-subscription on the isolate transport
+  /// (a `ReceivePort` cannot be re-listened), so replacing it would stop
+  /// reception. Cancel with [close] first to start a fresh subscription.
   void start() {
-    _subscription?.cancel();
+    if (_subscription != null) return;
     _subscription = _link.incoming.listen((envelope) {
       if (envelope.typeName != typeName) return;
       _apply(envelope);
@@ -268,22 +301,50 @@ final class ZfaLinkBinding<T extends ZorphyEntityBase<Object?>> {
   }
 
   void _apply(ZfaLinkEnvelope envelope) {
-    if (!_tracker.observe(envelope.id, envelope.revision)) gaps++;
+    final id = envelope.id;
+    final revision = envelope.revision;
+    // A duplicate/regressive delivery (the normal shape of an at-least-once
+    // transport): ignore it — never reapply, never rewind the frontier.
+    if (_tracker.isDuplicateOrRegressive(id, revision)) return;
+    final contiguous = _tracker.isContiguous(id, revision);
+    if (!contiguous) gaps++;
     try {
       final wire = envelope.snapshotWire;
       if (wire != null) {
-        final entity = _registry.resolve<T>().fromWire(wire).getOrThrow();
+        final descriptor = _registry.resolve<T>();
+        final entity = descriptor.fromWire(wire).getOrThrow();
+        if (descriptor.principalKeyOf(entity).toString() != id) {
+          throw const FormatException(
+            'snapshot principal key mismatches envelope id',
+          );
+        }
         _store.upsert<T>(entity);
+        _tracker.commit(id, revision);
         return;
       }
       final snapshot = envelope.snapshot;
       if (snapshot != null) {
-        _store.upsert<T>(snapshot.value as T);
+        final value = snapshot.value as T;
+        if (_registry.resolve<T>().principalKeyOf(value).toString() != id) {
+          throw const FormatException(
+            'snapshot principal key mismatches envelope id',
+          );
+        }
+        _store.upsert<T>(value);
+        _tracker.commit(id, revision);
         return;
       }
       final patch = envelope.patch;
       if (patch != null) {
-        _store.applyPatch<T>(envelope.id, patch as ZorphyPatch<T>);
+        // A dependent patch that arrives after a gap would apply on top of a
+        // stale base; reject it (the gap is already counted) and wait for a
+        // full snapshot to resync the entity. A contiguous patch applies.
+        if (!contiguous) {
+          rejected++;
+          return;
+        }
+        _store.applyPatch<T>(id, patch as ZorphyPatch<T>);
+        _tracker.commit(id, revision);
         return;
       }
       rejected++;
