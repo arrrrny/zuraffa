@@ -185,6 +185,11 @@ final class _MemoryAdapter extends ZfaPersistenceAdapter {
   final Map<Type, Map<String, Map<String, Object?>>> _wires = {};
   final Map<Type, Map<String, int>> _storedAt = {};
 
+  /// Completes on the next [persist] call, then clears — a deterministic
+  /// signal a test can await instead of a wall-clock delay for a background
+  /// write to land.
+  Completer<void>? nextPersist;
+
   /// The virtual TTL horizon used by the test adapter's validity records.
   Duration ttl = const Duration(minutes: 5);
 
@@ -193,6 +198,11 @@ final class _MemoryAdapter extends ZfaPersistenceAdapter {
     final key = (document['id'] as String?) ?? '';
     (_wires[entityType] ??= {})[key] = Map<String, Object?>.of(document);
     (_storedAt[entityType] ??= {})[key] = _clock().millisecondsSinceEpoch;
+    final signal = nextPersist;
+    if (signal != null) {
+      nextPersist = null;
+      signal.complete();
+    }
   }
 
   @override
@@ -494,6 +504,11 @@ void main() {
         entity: const _Product(id: 'p1', name: 'stale'),
       );
 
+      // Arm the signal AFTER the seed persist so it fires only for the
+      // background revalidation's write — no wall-clock delay needed.
+      final backgroundPersisted = Completer<void>();
+      adapter.nextPersist = backgroundPersisted;
+
       final mw = _middleware(
         policy: ZfaCachePolicy.staleWhileRevalidate(),
         adapter: adapter,
@@ -519,9 +534,9 @@ void main() {
       );
 
       // The background revalidation refreshes ZfaStore and persists. The
-      // caller was already answered above; when this await completes the
-      // background pass has landed its store write.
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      // caller was already answered above; await the adapter's persist signal
+      // so this test is deterministic under load (no fixed wall-clock delay).
+      await backgroundPersisted.future;
       expect(store.get<_Product>('p1')?.value.name, 'fresh');
       final persisted = await adapter.load(_Product, 'p1');
       expect(persisted?['name'], 'fresh');
@@ -600,15 +615,8 @@ void main() {
         );
         expect(network.calls, isEmpty);
 
-        // Miss: offlineFirst still goes to the network (offline-first means
-        // cache first, not cache only).
-        final miss = await mw.intercept(
-          const _FetchProduct('p1'),
-          ZfaMiddlewareContext(useCaseName: 'x', timestamp: DateTime.now()),
-          (intent, ctx) async =>
-              Result<_Product, AppFailure>.success(await network.fetch(intent)),
-        );
-        // The first dispatch cached 'cached' under p1; clear to force a miss.
+        // Clear the cache to force a miss: offlineFirst still goes to the
+        // network (offline-first means cache first, not cache only).
         await adapter.clear(_Product);
         store.remove<_Product>('p1');
         final missAfterClear = await mw.intercept(
@@ -622,7 +630,6 @@ void main() {
           (error) =>
               fail('expected fetched success after cache clear, got $error'),
         );
-        miss.fold((_) {}, (error) => fail('unexpected $error'));
       },
     );
 
