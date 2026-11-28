@@ -6,6 +6,7 @@
 /// - [ZfaStore] / [ZfaDocument] - principal-keyed entity storage
 /// - [ZfaQuery] - typed `ZorphyField` predicates and orderings
 /// - [ZfaToggleIntent] - a typed single-field toggle intent
+/// - [ZfaLink] and transports - cross-process snapshot/patch sync (ZFA-009)
 library;
 
 export 'zfa_document.dart';
@@ -13,3 +14,6 @@ export 'zfa_query.dart';
 export 'zfa_store.dart';
 export 'zfa_toggle_intent.dart';
 export 'zfa_type_registry.dart';
+
+// Cross-process ZfaLink transports (ZFA-009).
+export 'links/index.dart';
