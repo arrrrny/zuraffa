@@ -54,10 +54,10 @@ class ZfaSyncWorker<T extends ZorphyEntityBase<Object?>> {
   ///
   /// [baseSnapshot] is the common ancestor both sides diverged from;
   /// [serverEntity] is the server's current state. Returns the merged entity as
-  /// [Result.success] when the edits are disjoint, or
-  /// [Result.failure] with [AppFailure.conflict] (carrying
-  /// `localPatchWire` and `remotePatchWire`) when both sides changed the same
-  /// field.
+  /// [Result.success] when the edits are disjoint — or identical on every
+  /// overlapping field — or [Result.failure] with [AppFailure.conflict]
+  /// (carrying `localPatchWire` and `remotePatchWire`) when both sides changed
+  /// the same field to different values.
   Result<T, AppFailure> merge({
     required T baseSnapshot,
     required ZorphyPatch<T> localPatch,
@@ -69,10 +69,17 @@ class ZfaSyncWorker<T extends ZorphyEntityBase<Object?>> {
     //    was computed from — the two patches are now comparable.
     final remotePatch = descriptor.diff(baseSnapshot, serverEntity);
 
-    // 2. The exact fields both sides changed.
-    final conflicts = descriptor.conflictingPaths(remotePatch, localPatch);
+    // 2. The fields both sides changed, minus the paths where the two sides
+    //    wrote the IDENTICAL value — `conflictingPaths` is path-based and
+    //    value-blind, so the common both-agree case would otherwise surface a
+    //    conflict that needs no resolution. Compose carries the agreed value.
+    final conflicts = descriptor
+        .conflictingPaths(remotePatch, localPatch)
+        .where((path) => !_pathsAgree(path, localPatch, remotePatch))
+        .toSet();
 
-    // 4. A true field collision: surface both wire forms for resolution.
+    // 4. A true field collision (a shared path, different values): surface
+    //    both wire forms for resolution.
     if (conflicts.isNotEmpty) {
       return Result<T, AppFailure>.failure(
         AppFailure.conflict(
@@ -97,6 +104,13 @@ class ZfaSyncWorker<T extends ZorphyEntityBase<Object?>> {
   /// Drains the outbox, merging each entry against the server state
   /// [fetchServer] returns for its key.
   ///
+  /// Entries sharing one key are threaded within the pass: once an entry of a
+  /// key merges cleanly, its merged entity becomes the server state every
+  /// later entry of that key merges against — the pass behaves as if each
+  /// merged result were pushed before the next entry of the key is merged, so
+  /// stacked offline edits on one key cannot undo each other through a stale
+  /// server read.
+  ///
   /// A cleanly merged entry is dequeued; a conflicting entry stays in the
   /// outbox so a later pass (or a user resolution) can retry it. Returns one
   /// [Result] per drained entry, in drain order — a [Result.success] carrying
@@ -104,24 +118,93 @@ class ZfaSyncWorker<T extends ZorphyEntityBase<Object?>> {
   /// that kept the entry queued.
   ///
   /// [fetchServer] returns the server's current entity for a key, or `null`
-  /// when the server has no such entity (a delete since the base). A `null`
-  /// server entity is treated as the empty change — `diff(base, base)` — so the
-  /// local patch replays onto the base unchanged.
+  /// when the server has no such entity (a delete since the base). A delete
+  /// since the base is a conflict for a non-empty local patch — replaying the
+  /// patch would resurrect the deleted entity — and a no-op drain for an
+  /// empty one, which has nothing to replay.
   Future<List<Result<T, AppFailure>>> flush({
     required Future<T?> Function(Object key) fetchServer,
   }) async {
     final results = <Result<T, AppFailure>>[];
+    final latestMerged = <Object, T>{};
     for (final entry in outbox.pending) {
-      final serverEntity = await fetchServer(entry.key);
+      final threaded = latestMerged[entry.key];
+      final serverEntity = threaded ?? await fetchServer(entry.key);
+      if (serverEntity == null) {
+        // A delete since the base. An empty local patch has nothing to
+        // replay — drain it as a no-op. A non-empty one would resurrect the
+        // deleted entity, so surface a conflict and keep the entry queued.
+        if (entry.localPatch.isEmpty) {
+          results.add(Result<T, AppFailure>.success(entry.baseSnapshot));
+          outbox.dequeue(entry.id);
+        } else {
+          results.add(
+            Result<T, AppFailure>.failure(
+              AppFailure.conflict(
+                message:
+                    'Sync conflict on key <${entry.key}>: the entity was '
+                    'deleted on the server since the offline edit was made.',
+                localPatchWire: entry.localPatch.toWire(),
+                remotePatchWire: const <String, Object?>{},
+              ),
+            ),
+          );
+        }
+        continue;
+      }
       final result = merge(
         baseSnapshot: entry.baseSnapshot,
         localPatch: entry.localPatch,
-        serverEntity: serverEntity ?? entry.baseSnapshot,
+        serverEntity: serverEntity,
       );
       results.add(result);
-      // Only a clean merge drains the entry; a conflict stays queued.
-      if (result.isSuccess) outbox.dequeue(entry.id);
+      // Only a clean merge drains the entry; a conflict stays queued. A clean
+      // merge also becomes the server state for the key's later entries.
+      if (result.isSuccess) {
+        latestMerged[entry.key] = result.getOrNull() as T;
+        outbox.dequeue(entry.id);
+      }
     }
     return results;
   }
+}
+
+/// Whether the two patches carry the SAME value at [path] — the both-agree
+/// case that is not a real conflict. [path] is a JSON pointer (`/title`);
+/// a patch's wire map is keyed by the bare field name. Generic invariance
+/// keeps the patches apart from `ZorphyPatch<Object?>`, so the values are
+/// read through the wire maps, which are `Map<String, Object?>` for every T.
+bool _pathsAgree<T extends ZorphyEntityBase<Object?>>(
+  String path,
+  ZorphyPatch<T> localPatch,
+  ZorphyPatch<T> remotePatch,
+) {
+  final name = path.startsWith('/') ? path.substring(1) : path;
+  final localWire = localPatch.toWire();
+  final remoteWire = remotePatch.toWire();
+  if (!localWire.containsKey(name) || !remoteWire.containsKey(name)) {
+    return false;
+  }
+  return _deepEquals(localWire[name], remoteWire[name]);
+}
+
+/// Structural equality over patch wire values, which may be nested lists and
+/// maps (atomic list replacements, map deltas), not just scalars.
+bool _deepEquals(Object? a, Object? b) {
+  if (identical(a, b)) return true;
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_deepEquals(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final key in a.keys) {
+      if (!b.containsKey(key) || !_deepEquals(a[key], b[key])) return false;
+    }
+    return true;
+  }
+  return a == b;
 }

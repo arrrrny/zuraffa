@@ -234,6 +234,171 @@ void main() {
       // The conflicting entry stayed in the outbox for a later resolution.
       expect(outbox.pending.map((e) => e.id), contains(conflicting.id));
     });
+
+    test(
+      'flush threads the merged entity across stacked edits on one key',
+      () async {
+        // Two offline edits on d1: the first changes the title, the second (made
+        // against the post-first-edit state) changes the body. The server has
+        // seen NEITHER. Without threading, the second entry would diff its base
+        // against the untouched server, read the title reversion as a remote
+        // change, and silently undo edit 1.
+        final outbox = ZfaSyncOutbox<_Doc>();
+        final worker = ZfaSyncWorker<_Doc>(
+          registry: registry(),
+          outbox: outbox,
+        );
+        final base = const _Doc(
+          id: 'd1',
+          title: 'old',
+          body: 'old body',
+          tags: [],
+        );
+        final afterEdit1 = const _Doc(
+          id: 'd1',
+          title: 'new',
+          body: 'old body',
+          tags: [],
+        );
+        final afterEdit2 = const _Doc(
+          id: 'd1',
+          title: 'new',
+          body: 'new body',
+          tags: [],
+        );
+        outbox.enqueue(
+          key: 'd1',
+          localPatch: _DocPatch.diff(base, afterEdit1),
+          baseSnapshot: base,
+        );
+        outbox.enqueue(
+          key: 'd1',
+          localPatch: _DocPatch.diff(afterEdit1, afterEdit2),
+          baseSnapshot: afterEdit1,
+        );
+
+        var serverReads = 0;
+        final results = await worker.flush(
+          fetchServer: (key) async {
+            serverReads++;
+            return base; // the server has seen neither edit
+          },
+        );
+
+        expect(results, hasLength(2));
+        expect(results.every((r) => r.isSuccess), isTrue);
+        final merged2 = results[1].getOrNull()!;
+        expect(merged2.title, 'new'); // edit 1 survives
+        expect(merged2.body, 'new body'); // edit 2 applied on top
+        // The second entry merged against the threaded result, not a fresh read.
+        expect(serverReads, 1);
+        expect(outbox.isEmpty, isTrue);
+      },
+    );
+
+    test(
+      'a delete since the base conflicts a non-empty patch and keeps it',
+      () async {
+        final outbox = ZfaSyncOutbox<_Doc>();
+        final worker = ZfaSyncWorker<_Doc>(
+          registry: registry(),
+          outbox: outbox,
+        );
+        final base = const _Doc(id: 'd1', title: 'old', body: 'b', tags: []);
+        final entry = outbox.enqueue(
+          key: 'd1',
+          localPatch: _DocPatch.diff(
+            base,
+            const _Doc(id: 'd1', title: 'local', body: 'b', tags: []),
+          ),
+          baseSnapshot: base,
+        );
+
+        final results = await worker.flush(fetchServer: (key) async => null);
+
+        expect(results, hasLength(1));
+        expect(results.first.isFailure, isTrue);
+        final failure = results.first.getFailureOrNull()!;
+        expect(failure, isA<ConflictFailure>());
+        expect(failure.message, contains('deleted'));
+        // The entry stayed queued — replaying it would resurrect the deleted
+        // entity.
+        expect(outbox.pending.map((e) => e.id), contains(entry.id));
+      },
+    );
+
+    test('a delete since the base drains an empty patch as a no-op', () async {
+      final outbox = ZfaSyncOutbox<_Doc>();
+      final worker = ZfaSyncWorker<_Doc>(registry: registry(), outbox: outbox);
+      final base = const _Doc(id: 'd1', title: 'old', body: 'b', tags: []);
+      outbox.enqueue(
+        key: 'd1',
+        localPatch: const _DocPatch(), // nothing to replay
+        baseSnapshot: base,
+      );
+
+      final results = await worker.flush(fetchServer: (key) async => null);
+
+      expect(results, hasLength(1));
+      expect(results.first.isSuccess, isTrue);
+      expect(outbox.isEmpty, isTrue);
+    });
+
+    test(
+      'identical local and server edits on one field merge, not conflict',
+      () {
+        final worker = ZfaSyncWorker<_Doc>(
+          registry: registry(),
+          outbox: ZfaSyncOutbox<_Doc>(),
+        );
+        final base = const _Doc(id: 'd1', title: 'old', body: 'b', tags: []);
+        // Both sides made the SAME title edit — conflictingPaths flags /title,
+        // but the values agree, so there is nothing to resolve.
+        final localPatch = _DocPatch.diff(
+          base,
+          const _Doc(id: 'd1', title: 'agreed', body: 'b', tags: []),
+        );
+        final server = const _Doc(
+          id: 'd1',
+          title: 'agreed',
+          body: 'b',
+          tags: [],
+        );
+
+        final result = worker.merge(
+          baseSnapshot: base,
+          localPatch: localPatch,
+          serverEntity: server,
+        );
+
+        expect(result.isSuccess, isTrue);
+        expect(result.getOrNull()!.title, 'agreed');
+      },
+    );
+
+    test('a genuine value collision on one field still conflicts', () {
+      final worker = ZfaSyncWorker<_Doc>(
+        registry: registry(),
+        outbox: ZfaSyncOutbox<_Doc>(),
+      );
+      final base = const _Doc(id: 'd1', title: 'old', body: 'b', tags: []);
+      final localPatch = _DocPatch.diff(
+        base,
+        const _Doc(id: 'd1', title: 'local', body: 'b', tags: []),
+      );
+      final server = const _Doc(id: 'd1', title: 'server', body: 'b', tags: []);
+
+      final result = worker.merge(
+        baseSnapshot: base,
+        localPatch: localPatch,
+        serverEntity: server,
+      );
+
+      expect(result.isFailure, isTrue);
+      final conflict = result.getFailureOrNull()! as ConflictFailure;
+      expect(conflict.localPatchWire, {'title': 'local'});
+      expect(conflict.remotePatchWire, {'title': 'server'});
+    });
   });
 }
 
