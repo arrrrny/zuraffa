@@ -5,6 +5,11 @@ import 'zfa_document.dart';
 import 'zfa_query.dart';
 import 'zfa_type_registry.dart';
 
+/// The erased element type every store map uses. A bare `Object?` does not
+/// satisfy [ZfaDocument]'s bound, so the erased document is declared at the
+/// bound itself and every read narrows it back to [ZfaDocument]<T>.
+typedef _ErasedDocument = ZfaDocument<ZorphyEntityBase<Object?>>;
+
 /// A generic, reflection-free entity store keyed by principal key (v8,
 /// ZFA-008).
 ///
@@ -29,12 +34,15 @@ class ZfaStore {
 
   final ZfaTypeRegistry _registry;
 
-  /// The documents, keyed by `(type, principal key)`.
+  /// The documents, indexed per registered entity type by principal key.
   ///
-  /// The type is part of the key so two entity types that happen to share a
-  /// principal-key value never collide.
-  final Map<String, ZfaDocument<Object?>> _documents =
-      <String, ZfaDocument<Object?>>{};
+  /// The outer map is keyed by the entity's [Type] — not its display name —
+  /// so two entity types from different libraries that share a clean
+  /// descriptor name (two `Product`s) and a principal-key value stay separate
+  /// documents. Types resolve through [ZfaTypeRegistry], so reads and writes
+  /// use the same identity a generated descriptor was registered under.
+  final Map<Type, Map<String, _ErasedDocument>> _documents =
+      <Type, Map<String, _ErasedDocument>>{};
 
   /// Stores [value], returning the [ZfaDocument] it is indexed under.
   ///
@@ -48,13 +56,13 @@ class ZfaStore {
       value: value,
       typeName: descriptor.typeName,
     );
-    _documents[_storageKey<T>(key)] = document as ZfaDocument<Object?>;
+    _bucket<T>()[key] = document;
     return document;
   }
 
   /// The document stored for [id], or `null` when nothing is stored.
   ZfaDocument<T>? get<T extends ZorphyEntityBase<Object?>>(String id) {
-    final document = _documents[_storageKey<T>(id)];
+    final document = _bucket<T>()[id];
     if (document == null) return null;
     return document as ZfaDocument<T>;
   }
@@ -108,33 +116,41 @@ class ZfaStore {
   /// Every document matching [query], ordered by its [ZfaQuery.orderBy].
   ///
   /// The query is evaluated in memory over the documents of the queried type —
-  /// [ZfaQuery.matches] then [ZfaQuery.sort].
+  /// [ZfaQuery.matches] then [ZfaQuery.compareBy] — sorting the documents
+  /// themselves, never their values alone. Sorting values and re-associating
+  /// them through a value-keyed map would collapse two equal-valued documents
+  /// into one and would silently require the principal key to participate in
+  /// the entity's `==`.
   List<ZfaDocument<T>> query<T extends ZorphyEntityBase<Object?>>(
     ZfaQuery<T> query,
   ) {
     final matches = <ZfaDocument<T>>[];
-    for (final document in _documents.values) {
-      if (document is! ZfaDocument<T>) continue;
-      if (query.matches(document.value)) matches.add(document);
+    for (final document in _bucket<T>().values) {
+      final typed = document as ZfaDocument<T>;
+      if (query.matches(typed.value)) matches.add(typed);
     }
-    final values = query.sort(matches.map((d) => d.value));
-    final byValue = <T, ZfaDocument<T>>{
-      for (final document in matches) document.value: document,
-    };
-    return [for (final value in values) byValue[value]!];
+    return matches..sort((a, b) => query.compareBy(a.value, b.value));
   }
 
   /// Removes the document stored for [id], returning whether one was present.
   bool remove<T extends ZorphyEntityBase<Object?>>(String id) =>
-      _documents.remove(_storageKey<T>(id)) != null;
+      _bucket<T>().remove(id) != null;
 
   /// Every principal key currently stored for the entity type [T].
+  ///
+  /// The keys are the ids callers pass to [get] and [remove] — the bucket is
+  /// keyed by principal key directly, so no storage prefix ever leaks into
+  /// the result.
   Iterable<String> keysOf<T extends ZorphyEntityBase<Object?>>() =>
-      _documents.keys.where((key) => key.startsWith('${_typeTag<T>()}:'));
+      _bucket<T>().keys.toList();
 
-  String _storageKey<T extends ZorphyEntityBase<Object?>>(String id) =>
-      '${_typeTag<T>()}:$id';
-
-  String _typeTag<T extends ZorphyEntityBase<Object?>>() =>
-      _registry.isRegistered<T>() ? _registry.resolve<T>().typeName : '$T';
+  /// The store's per-type bucket for [T], created on first use.
+  ///
+  /// A read on an unregistered type creates nothing: the empty map is
+  /// transient until a write arrives, and a [ZfaStore] that never upserts [T]
+  /// never holds a bucket for it.
+  Map<String, _ErasedDocument> _bucket<T extends ZorphyEntityBase<Object?>>() {
+    final type = T;
+    return _documents.putIfAbsent(type, () => <String, _ErasedDocument>{});
+  }
 }
