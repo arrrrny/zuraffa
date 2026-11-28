@@ -399,6 +399,63 @@ void main() {
       expect(conflict.localPatchWire, {'title': 'local'});
       expect(conflict.remotePatchWire, {'title': 'server'});
     });
+
+    test('flush blocks subsequent same-key entries when an earlier entry conflicts (CR-A)', () async {
+      final outbox = ZfaSyncOutbox<_Doc>();
+      final worker = ZfaSyncWorker<_Doc>(registry: registry(), outbox: outbox);
+      final base = const _Doc(id: 'd1', title: 'old', body: 'b', tags: []);
+      
+      // Entry 1 for d1 will conflict
+      outbox.enqueue(
+        key: 'd1',
+        localPatch: _DocPatch.diff(base, const _Doc(id: 'd1', title: 'local1', body: 'b', tags: [])),
+        baseSnapshot: base,
+      );
+      // Entry 2 for d1 would otherwise merge
+      outbox.enqueue(
+        key: 'd1',
+        localPatch: _DocPatch.diff(base, const _Doc(id: 'd1', title: 'local2', body: 'b', tags: [])),
+        baseSnapshot: base,
+      );
+
+      final results = await worker.flush(
+        fetchServer: (key) async => const _Doc(id: 'd1', title: 'server', body: 'b', tags: []),
+      );
+
+      expect(results, hasLength(1)); // only entry 1 processed, entry 2 blocked by unresolved key
+      expect(results.first.isFailure, isTrue);
+      expect(outbox.pending, hasLength(2)); // both remain queued
+    });
+
+    test('flush preserves accumulated results and stops gracefully when fetchServer throws (CR-B)', () async {
+      final outbox = ZfaSyncOutbox<_Doc>();
+      final worker = ZfaSyncWorker<_Doc>(registry: registry(), outbox: outbox);
+      final base = const _Doc(id: 'd1', title: 'old', body: 'b', tags: []);
+
+      outbox.enqueue(
+        key: 'd1',
+        localPatch: _DocPatch.diff(base, const _Doc(id: 'd1', title: 'new1', body: 'b', tags: [])),
+        baseSnapshot: base,
+      );
+      outbox.enqueue(
+        key: 'd2',
+        localPatch: _DocPatch.diff(base, const _Doc(id: 'd2', title: 'new2', body: 'b', tags: [])),
+        baseSnapshot: base,
+      );
+
+      var calls = 0;
+      final results = await worker.flush(
+        fetchServer: (key) async {
+          calls++;
+          if (key == 'd2') throw Exception('Network error');
+          return base;
+        },
+      );
+
+      expect(results, hasLength(1));
+      expect(results.first.isSuccess, isTrue);
+      expect(calls, 2);
+    });
   });
 }
 
