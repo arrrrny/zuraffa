@@ -280,7 +280,7 @@ final class ZfaLinkBinding<T extends ZorphyEntityBase<Object?>> {
     _link.send(
       ZfaLinkEnvelope(
         typeName: typeName,
-        id: snapshot.id,
+        id: snapshot.key.toString(),
         revision: revision,
         snapshot: snapshot,
       ),
