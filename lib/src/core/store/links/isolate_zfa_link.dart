@@ -32,8 +32,10 @@ final class IsolateZfaLink implements ZfaLink {
   Stream<ZfaLinkEnvelope>? _incoming;
 
   @override
-  Stream<ZfaLinkEnvelope> get incoming =>
-      _incoming ??= _receive.cast<ZfaLinkEnvelope>();
+  Stream<ZfaLinkEnvelope> get incoming => _incoming ??= _receive
+      .map<ZfaLinkEnvelope?>((m) => m is ZfaLinkEnvelope ? m : null)
+      .where((m) => m != null)
+      .cast<ZfaLinkEnvelope>();
 
   @override
   void send(ZfaLinkEnvelope envelope) => _send.send(envelope);

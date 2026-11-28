@@ -186,6 +186,20 @@ Future<void> _pump([int turns = 12]) async {
   }
 }
 
+/// Waits until [condition] holds, pumping the event loop with short real
+/// delays, bounded by [timeout]. A real socket's delivery is an I/O event that
+/// a fixed turn count cannot deterministically await under host load, so the
+/// socket round-trip asserts against this instead of a turn count.
+Future<void> _pumpUntil(
+  bool Function() condition, {
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (!condition() && DateTime.now().isBefore(deadline)) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
 ZfaTypeRegistry _registry() =>
     ZfaTypeRegistry()..register<_Product>(_Product.descriptor);
 
@@ -197,6 +211,23 @@ void main() {
       expect(tracker.observe('sku-1', 2), isTrue); // contiguous
       expect(tracker.observe('sku-1', 4), isFalse); // gap: 3 was missed
       expect(tracker.lastApplied('sku-1'), 4);
+    });
+
+    test('treats a duplicate/regressive revision as non-contiguous and never '
+        'rewinds the frontier', () {
+      final tracker = ZfaRevisionTracker();
+      expect(tracker.observe('sku-1', 1), isTrue); // first envelope
+      expect(tracker.observe('sku-1', 5), isFalse); // gap: 2-4 missed
+      expect(tracker.lastApplied('sku-1'), 5);
+      // A redelivery of an at-or-below revision is non-contiguous and must not
+      // rewind the frontier (which would make the 2-4 gap read as healed).
+      expect(tracker.observe('sku-1', 2), isFalse); // regressive
+      expect(tracker.lastApplied('sku-1'), 5);
+      expect(tracker.observe('sku-1', 5), isFalse); // duplicate
+      expect(tracker.lastApplied('sku-1'), 5);
+      // The next genuinely contiguous revision is 6, not 3.
+      expect(tracker.observe('sku-1', 6), isTrue);
+      expect(tracker.lastApplied('sku-1'), 6);
     });
   });
 
@@ -253,7 +284,10 @@ void main() {
         revision: 1,
       );
 
-      await _pump();
+      // The isolate fast path is the zero-serialization path: delivery must
+      // settle within ONE event-loop turn, so assert exactly one turn here
+      // rather than _pump()'s lenient twelve-turn default.
+      await _pump(1);
 
       expect(mainStore.get<_Product>('sku-1')!.value.price, 19.99);
       expect(mainBinding.tracker.lastApplied('sku-1'), 1);
@@ -300,7 +334,7 @@ void main() {
           ).toWire(),
         ),
       );
-      await _pump();
+      await _pumpUntil(() => store.get<_Product>('sku-1') != null);
       expect(store.get<_Product>('sku-1')?.value.price, 9.99);
 
       // A malformed snapshot is rejected at the boundary, never applied and
@@ -313,9 +347,28 @@ void main() {
           snapshotWire: const {'id': 'bad', 'name': 123, 'price': 'free'},
         ),
       );
-      await _pump();
+      await _pumpUntil(() => binding.rejected >= 1);
       expect(store.get<_Product>('bad'), isNull);
       expect(binding.rejected, 1);
+
+      // A snapshot whose principal key disagrees with envelope.id is rejected:
+      // the tracker must not record progress under the frame id while the store
+      // keys the entity under its own.
+      sender.send(
+        ZfaLinkEnvelope(
+          typeName: '_Product',
+          id: 'sku-A',
+          revision: 3,
+          snapshotWire: const _Product(
+            id: 'sku-B',
+            name: 'Widget',
+            price: 5.0,
+          ).toWire(),
+        ),
+      );
+      await _pumpUntil(() => binding.rejected >= 2);
+      expect(store.get<_Product>('sku-B'), isNull);
+      expect(binding.rejected, 2);
 
       await binding.close();
       await sender.close();
@@ -365,6 +418,63 @@ void main() {
       await _pump();
 
       expect(store.get<_Product>('sku-1')?.value.price, 19.99);
+
+      await binding.close();
+      await mainLink.close();
+      await backgroundLink.close();
+      await mainChannel.close();
+      await backgroundChannel.close();
+    });
+  });
+
+  group('VmServiceRpcZfaLink', () {
+    test('unwraps streamNotify events and frames outgoing envelopes as '
+        'JSON-RPC requests', () async {
+      // The raw VM-service channel: JSON-RPC objects both ways.
+      final mainChannel = StreamController<Map<String, Object?>>.broadcast();
+      final backgroundChannel =
+          StreamController<Map<String, Object?>>.broadcast();
+
+      final mainLink = VmServiceRpcZfaLink(
+        incoming: mainChannel.stream,
+        outgoing: backgroundChannel.sink,
+      );
+      final backgroundLink = VmServiceRpcZfaLink(
+        incoming: backgroundChannel.stream,
+        outgoing: mainChannel.sink,
+      );
+
+      final registry = _registry();
+      final store = ZfaStore(registry: registry);
+      final binding = ZfaLinkBinding<_Product>(
+        link: mainLink,
+        registry: registry,
+        store: store,
+      )..start();
+
+      // A non-streamNotify JSON-RPC message (e.g. a response) is not a link
+      // event and must be ignored, not decoded as an envelope.
+      backgroundChannel.add(<String, Object?>{
+        'jsonrpc': '2.0',
+        'id': 99,
+        'result': <String, Object?>{'ok': true},
+      });
+
+      // The outgoing envelope is wrapped as a JSON-RPC request; the receiver
+      // unwraps params.event and applies the fromWire-validated snapshot.
+      final patched = const _Product(id: 'sku-1', name: 'Widget', price: 19.99);
+      backgroundLink.send(
+        ZfaLinkEnvelope(
+          typeName: '_Product',
+          id: 'sku-1',
+          revision: 1,
+          snapshotWire: patched.toWire(),
+        ),
+      );
+      await _pump();
+
+      expect(store.get<_Product>('sku-1')?.value.price, 19.99);
+      expect(binding.rejected, 0);
 
       await binding.close();
       await mainLink.close();
