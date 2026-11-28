@@ -1,0 +1,376 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:test/test.dart';
+import 'package:zuraffa/zuraffa.dart';
+
+/// ZFA-009 — cross-process [ZfaLink] transports.
+///
+/// A [ZfaLink] synchronizes [ZfaDocument] snapshots and [ZorphyPatch] streams
+/// between two [ZfaStore]s across a process boundary. The store operates purely
+/// on a [ZorphyEntityDescriptor<T>], so these tests supply a hand-written
+/// `@ZorphyEntity`-shaped fixture (the same shape the ZFA-008 store tests use)
+/// rather than a code-generation round-trip.
+class _Product implements ZorphyEntityBase<String> {
+  const _Product({required this.id, required this.name, required this.price});
+
+  final String id;
+  final String name;
+  final double price;
+
+  _Product copyWith({String? id, String? name, double? price}) => _Product(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    price: price ?? this.price,
+  );
+
+  Map<String, Object?> toWire() => {'id': id, 'name': name, 'price': price};
+
+  static ZorphyBoundaryResult<_Product> fromWire(Map<String, Object?> raw) {
+    final id = raw['id'];
+    final name = raw['name'];
+    final price = raw['price'];
+    if (id is! String || name is! String || price is! double) {
+      return BoundaryErr<_Product>(
+        targetType: '_Product',
+        violations: const [],
+      );
+    }
+    return BoundaryOk<_Product>(_Product(id: id, name: name, price: price));
+  }
+
+  static const ZorphyEntityDescriptor<_Product> descriptor =
+      _ProductDescriptor();
+}
+
+final class _ProductDescriptor implements ZorphyEntityDescriptor<_Product> {
+  const _ProductDescriptor();
+
+  @override
+  String get typeName => '_Product';
+
+  @override
+  Field<_Product, Object?> get principalKeyField => Field<_Product, Object?>(
+    'id',
+    (p) => p.id,
+    (p, v) => p.copyWith(id: v! as String),
+  );
+
+  @override
+  List<Field<_Product, Object?>> get fields => [
+    Field<_Product, Object?>(
+      'id',
+      (p) => p.id,
+      (p, v) => p.copyWith(id: v! as String),
+    ),
+    Field<_Product, Object?>(
+      'name',
+      (p) => p.name,
+      (p, v) => p.copyWith(name: v! as String),
+    ),
+    Field<_Product, Object?>(
+      'price',
+      (p) => p.price,
+      (p, v) => p.copyWith(price: v! as double),
+    ),
+  ];
+
+  @override
+  ZorphyPatch<_Product> diff(_Product previous, _Product next) =>
+      _ProductPatch.diff(previous, next);
+
+  @override
+  _Product applyPatch(_Product entity, ZorphyPatch<_Product> patch) =>
+      patch.apply(entity);
+
+  @override
+  Map<String, Object?> toWire(_Product entity) => entity.toWire();
+
+  @override
+  ZorphyBoundaryResult<_Product> fromWire(Map<String, Object?> raw) =>
+      _Product.fromWire(raw);
+
+  @override
+  Object principalKeyOf(_Product entity) => entity.id;
+
+  @override
+  Field<_Product, Object?>? fieldByPath(String jsonPointer) {
+    final name = jsonPointer.startsWith('/')
+        ? jsonPointer.substring(1)
+        : jsonPointer;
+    for (final field in fields) {
+      if (field.name == name) return field;
+    }
+    return null;
+  }
+
+  @override
+  Set<String> conflictingPaths(
+    ZorphyPatch<_Product> a,
+    ZorphyPatch<_Product> b,
+  ) => a.conflictingPaths(b);
+
+  @override
+  ZorphyPatch<_Product> composePatches(
+    ZorphyPatch<_Product> base,
+    ZorphyPatch<_Product> next,
+  ) => base.compose(next);
+}
+
+final class _ProductPatch implements ZorphyPatch<_Product> {
+  const _ProductPatch({
+    this.name = const PatchUnchanged<String>(),
+    this.price = const PatchUnchanged<double>(),
+  });
+
+  final PatchValue<String> name;
+  final PatchValue<double> price;
+
+  static _ProductPatch diff(_Product previous, _Product next) => _ProductPatch(
+    name: previous.name == next.name
+        ? const PatchUnchanged<String>()
+        : PatchSet<String>(next.name),
+    price: previous.price == next.price
+        ? const PatchUnchanged<double>()
+        : PatchSet<double>(next.price),
+  );
+
+  @override
+  bool get isEmpty => name.isUnchanged && price.isUnchanged;
+
+  @override
+  bool get isNotEmpty => !isEmpty;
+
+  @override
+  _Product apply(_Product target) {
+    if (isEmpty) return target;
+    var result = target;
+    name.fold(() {}, (v) => result = result.copyWith(name: v));
+    price.fold(() {}, (v) => result = result.copyWith(price: v));
+    return result;
+  }
+
+  @override
+  ZorphyPatch<_Product> compose(covariant ZorphyPatch<_Product> next) {
+    if (next is! _ProductPatch) return next;
+    if (next.isEmpty) return this;
+    if (isEmpty) return next;
+    return _ProductPatch(
+      name: next.name.isSet ? next.name : name,
+      price: next.price.isSet ? next.price : price,
+    );
+  }
+
+  @override
+  ZorphyPatch<_Product> invert(_Product before) => _ProductPatch(
+    name: name.isSet ? PatchSet<String>(before.name) : const PatchUnchanged(),
+    price: price.isSet
+        ? PatchSet<double>(before.price)
+        : const PatchUnchanged(),
+  );
+
+  @override
+  Map<String, Object?> toWire() => {
+    if (name case PatchSet<String>(:final value)) 'name': value,
+    if (price case PatchSet<double>(:final value)) 'price': value,
+  };
+}
+
+/// Pumps the event queue a bounded number of turns so a [SendPort] delivery or
+/// a socket frame settles without a wall-clock sleep — the deterministic way to
+/// assert "within one event-loop turn".
+Future<void> _pump([int turns = 12]) async {
+  for (var i = 0; i < turns; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+ZfaTypeRegistry _registry() =>
+    ZfaTypeRegistry()..register<_Product>(_Product.descriptor);
+
+void main() {
+  group('ZfaRevisionTracker', () {
+    test('flags a gap when a revision skips a number', () {
+      final tracker = ZfaRevisionTracker();
+      expect(tracker.observe('sku-1', 1), isTrue); // first envelope
+      expect(tracker.observe('sku-1', 2), isTrue); // contiguous
+      expect(tracker.observe('sku-1', 4), isFalse); // gap: 3 was missed
+      expect(tracker.lastApplied('sku-1'), 4);
+    });
+  });
+
+  group('IsolateZfaLink', () {
+    test('propagates a ZorphyPatch from a background store to the main store '
+        'within one event-loop turn', () async {
+      final registry = _registry();
+      final mainStore = ZfaStore(registry: registry);
+      mainStore.upsert(
+        const _Product(id: 'sku-1', name: 'Widget', price: 9.99),
+      );
+
+      // Two connected SendPort/ReceivePort pairs are the isolate transport:
+      // in production each end belongs to a real isolate, here both ends are
+      // wired loopback so the delivery is deterministic.
+      final mainToBackground = ReceivePort();
+      final backgroundToMain = ReceivePort();
+      final mainLink = IsolateZfaLink(
+        receive: backgroundToMain,
+        send: mainToBackground.sendPort,
+      );
+      final backgroundLink = IsolateZfaLink(
+        receive: mainToBackground,
+        send: backgroundToMain.sendPort,
+      );
+
+      final mainBinding = ZfaLinkBinding<_Product>(
+        link: mainLink,
+        registry: registry,
+        store: mainStore,
+      )..start();
+
+      final backgroundRegistry = _registry();
+      final backgroundStore = ZfaStore(registry: backgroundRegistry);
+      backgroundStore.upsert(
+        const _Product(id: 'sku-1', name: 'Widget', price: 9.99),
+      );
+      final backgroundBinding = ZfaLinkBinding<_Product>(
+        link: backgroundLink,
+        registry: backgroundRegistry,
+        store: backgroundStore,
+      )..start();
+
+      // A mutation in the background store, sent as a live typed patch.
+      final before = backgroundStore.get<_Product>('sku-1')!.value;
+      backgroundStore.applyPatch<_Product>(
+        'sku-1',
+        const _ProductPatch(price: PatchSet<double>(19.99)),
+      );
+      final after = backgroundStore.get<_Product>('sku-1')!.value;
+      backgroundBinding.sendPatch(
+        'sku-1',
+        _Product.descriptor.diff(before, after),
+        revision: 1,
+      );
+
+      await _pump();
+
+      expect(mainStore.get<_Product>('sku-1')!.value.price, 19.99);
+      expect(mainBinding.tracker.lastApplied('sku-1'), 1);
+
+      await mainBinding.close();
+      await backgroundBinding.close();
+      mainToBackground.close();
+      backgroundToMain.close();
+    });
+  });
+
+  group('SocketZfaLink', () {
+    test('round-trips a snapshot envelope over NDJSON and validates it via '
+        'fromWire at the trust boundary', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final accepted = server.first;
+      final client = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        server.port,
+      );
+      final serverSide = await accepted;
+
+      final sender = SocketZfaLink(socket: client);
+      final receiver = SocketZfaLink(socket: serverSide);
+
+      final registry = _registry();
+      final store = ZfaStore(registry: registry);
+      final binding = ZfaLinkBinding<_Product>(
+        link: receiver,
+        registry: registry,
+        store: store,
+      )..start();
+
+      // A valid snapshot applies.
+      sender.send(
+        ZfaLinkEnvelope(
+          typeName: '_Product',
+          id: 'sku-1',
+          revision: 1,
+          snapshotWire: const _Product(
+            id: 'sku-1',
+            name: 'Widget',
+            price: 9.99,
+          ).toWire(),
+        ),
+      );
+      await _pump();
+      expect(store.get<_Product>('sku-1')?.value.price, 9.99);
+
+      // A malformed snapshot is rejected at the boundary, never applied and
+      // never leaking a raw TypeError.
+      sender.send(
+        ZfaLinkEnvelope(
+          typeName: '_Product',
+          id: 'bad',
+          revision: 2,
+          snapshotWire: const {'id': 'bad', 'name': 123, 'price': 'free'},
+        ),
+      );
+      await _pump();
+      expect(store.get<_Product>('bad'), isNull);
+      expect(binding.rejected, 1);
+
+      await binding.close();
+      await sender.close();
+      await receiver.close();
+      await server.close();
+    });
+  });
+
+  group('VmServiceZfaLink', () {
+    test('bridges a patch envelope over the RPC channel and applies the '
+        'fromWire-validated snapshot', () async {
+      final mainChannel = StreamController<Map<String, Object?>>.broadcast();
+      final backgroundChannel =
+          StreamController<Map<String, Object?>>.broadcast();
+
+      final mainLink = VmServiceZfaLink(
+        incoming: mainChannel.stream,
+        outgoing: backgroundChannel.sink,
+      );
+      final backgroundLink = VmServiceZfaLink(
+        incoming: backgroundChannel.stream,
+        outgoing: mainChannel.sink,
+      );
+
+      final registry = _registry();
+      final store = ZfaStore(registry: registry);
+      final binding = ZfaLinkBinding<_Product>(
+        link: mainLink,
+        registry: registry,
+        store: store,
+      )..start();
+
+      // A patch envelope carries the patch wire form plus the post-patch
+      // snapshot the receiver validates via fromWire.
+      final patched = const _Product(id: 'sku-1', name: 'Widget', price: 19.99);
+      backgroundLink.send(
+        ZfaLinkEnvelope(
+          typeName: '_Product',
+          id: 'sku-1',
+          revision: 1,
+          patchWire: const _ProductPatch(
+            price: PatchSet<double>(19.99),
+          ).toWire(),
+          snapshotWire: patched.toWire(),
+        ),
+      );
+      await _pump();
+
+      expect(store.get<_Product>('sku-1')?.value.price, 19.99);
+
+      await binding.close();
+      await mainLink.close();
+      await backgroundLink.close();
+      await mainChannel.close();
+      await backgroundChannel.close();
+    });
+  });
+}
