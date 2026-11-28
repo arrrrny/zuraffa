@@ -115,15 +115,20 @@ final class _ProductDescriptor implements ZorphyEntityDescriptor<_Product> {
 
 final class _ProductPatch implements ZorphyPatch<_Product> {
   const _ProductPatch({
+    this.id = const PatchUnchanged<String>(),
     this.name = const PatchUnchanged<String>(),
     this.price = const PatchUnchanged<double>(),
   });
 
+  final PatchValue<String> id;
   final PatchValue<String> name;
   final PatchValue<double> price;
 
   static _ProductPatch diff(_Product previous, _Product next) {
     final patch = _ProductPatch(
+      id: previous.id == next.id
+          ? const PatchUnchanged<String>()
+          : PatchSet<String>(next.id),
       name: previous.name == next.name
           ? const PatchUnchanged<String>()
           : PatchSet<String>(next.name),
@@ -135,7 +140,7 @@ final class _ProductPatch implements ZorphyPatch<_Product> {
   }
 
   @override
-  bool get isEmpty => name.isUnchanged && price.isUnchanged;
+  bool get isEmpty => id.isUnchanged && name.isUnchanged && price.isUnchanged;
 
   @override
   bool get isNotEmpty => !isEmpty;
@@ -144,6 +149,7 @@ final class _ProductPatch implements ZorphyPatch<_Product> {
   _Product apply(_Product target) {
     if (isEmpty) return target;
     var result = target;
+    id.fold(() {}, (v) => result = result.copyWith(id: v));
     name.fold(() {}, (v) => result = result.copyWith(name: v));
     price.fold(() {}, (v) => result = result.copyWith(price: v));
     return result;
@@ -155,6 +161,7 @@ final class _ProductPatch implements ZorphyPatch<_Product> {
     if (next.isEmpty) return this;
     if (isEmpty) return next;
     return _ProductPatch(
+      id: next.id.isSet ? next.id : id,
       name: next.name.isSet ? next.name : name,
       price: next.price.isSet ? next.price : price,
     );
@@ -162,6 +169,7 @@ final class _ProductPatch implements ZorphyPatch<_Product> {
 
   @override
   ZorphyPatch<_Product> invert(_Product before) => _ProductPatch(
+    id: id.isSet ? PatchSet<String>(before.id) : const PatchUnchanged(),
     name: name.isSet ? PatchSet<String>(before.name) : const PatchUnchanged(),
     price: price.isSet
         ? PatchSet<double>(before.price)
@@ -170,6 +178,7 @@ final class _ProductPatch implements ZorphyPatch<_Product> {
 
   @override
   Map<String, Object?> toWire() => {
+    if (id case PatchSet<String>(:final value)) 'id': value,
     if (name case PatchSet<String>(:final value)) 'name': value,
     if (price case PatchSet<double>(:final value)) 'price': value,
   };
@@ -303,6 +312,137 @@ final class _OtherProductPatch implements ZorphyPatch<_OtherProduct> {
   Map<String, Object?> toWire() => const {};
 }
 
+/// An entity whose principal key is an arbitrary [Object] — the fixture that
+/// proves two legal keys with the same `toString()` rendering (an `int` `1` and
+/// a `String` `'1'`) stay distinct documents and read back as their original
+/// type (issue #2223).
+class _ArbitraryKeyed implements ZorphyEntityBase<Object> {
+  const _ArbitraryKeyed({required this.key, required this.label});
+
+  final Object key;
+  final String label;
+
+  _ArbitraryKeyed copyWith({Object? key, String? label}) =>
+      _ArbitraryKeyed(key: key ?? this.key, label: label ?? this.label);
+
+  static const ZorphyEntityDescriptor<_ArbitraryKeyed> descriptor =
+      _ArbitraryKeyedDescriptor();
+}
+
+final class _ArbitraryKeyedDescriptor
+    implements ZorphyEntityDescriptor<_ArbitraryKeyed> {
+  const _ArbitraryKeyedDescriptor();
+
+  @override
+  String get typeName => '_ArbitraryKeyed';
+
+  @override
+  Field<_ArbitraryKeyed, Object?> get principalKeyField =>
+      Field<_ArbitraryKeyed, Object?>(
+        'key',
+        (p) => p.key,
+        (p, v) => p.copyWith(key: v!),
+      );
+
+  @override
+  List<Field<_ArbitraryKeyed, Object?>> get fields => [
+    Field<_ArbitraryKeyed, Object?>(
+      'key',
+      (p) => p.key,
+      (p, v) => p.copyWith(key: v!),
+    ),
+    Field<_ArbitraryKeyed, Object?>(
+      'label',
+      (p) => p.label,
+      (p, v) => p.copyWith(label: v! as String),
+    ),
+  ];
+
+  @override
+  ZorphyPatch<_ArbitraryKeyed> diff(
+    _ArbitraryKeyed previous,
+    _ArbitraryKeyed next,
+  ) => const _ArbitraryKeyedPatch();
+
+  @override
+  _ArbitraryKeyed applyPatch(
+    _ArbitraryKeyed entity,
+    ZorphyPatch<_ArbitraryKeyed> patch,
+  ) => patch.apply(entity);
+
+  @override
+  Map<String, Object?> toWire(_ArbitraryKeyed entity) => {
+    'key': entity.key,
+    'label': entity.label,
+  };
+
+  @override
+  ZorphyBoundaryResult<_ArbitraryKeyed> fromWire(Map<String, Object?> raw) {
+    final key = raw['key'];
+    final label = raw['label'];
+    if (key == null || label is! String) {
+      return const BoundaryErr<_ArbitraryKeyed>(
+        targetType: '_ArbitraryKeyed',
+        violations: [],
+      );
+    }
+    return BoundaryOk<_ArbitraryKeyed>(_ArbitraryKeyed(key: key, label: label));
+  }
+
+  @override
+  Object principalKeyOf(_ArbitraryKeyed entity) => entity.key;
+
+  @override
+  Field<_ArbitraryKeyed, Object?>? fieldByPath(String jsonPointer) {
+    final name = jsonPointer.startsWith('/')
+        ? jsonPointer.substring(1)
+        : jsonPointer;
+    for (final field in fields) {
+      if (field.name == name) return field;
+    }
+    return null;
+  }
+
+  @override
+  Set<String> conflictingPaths(
+    ZorphyPatch<_ArbitraryKeyed> a,
+    ZorphyPatch<_ArbitraryKeyed> b,
+  ) => a.conflictingPaths(b);
+
+  @override
+  ZorphyPatch<_ArbitraryKeyed> composePatches(
+    ZorphyPatch<_ArbitraryKeyed> base,
+    ZorphyPatch<_ArbitraryKeyed> next,
+  ) => base.compose(next);
+}
+
+/// The always-empty patch for [_ArbitraryKeyed] — the same-string-render keys
+/// fixture only proves storage separation, it never patches.
+final class _ArbitraryKeyedPatch implements ZorphyPatch<_ArbitraryKeyed> {
+  const _ArbitraryKeyedPatch();
+
+  @override
+  bool get isEmpty => true;
+
+  @override
+  bool get isNotEmpty => false;
+
+  @override
+  _ArbitraryKeyed apply(_ArbitraryKeyed target) => target;
+
+  @override
+  ZorphyPatch<_ArbitraryKeyed> compose(
+    covariant ZorphyPatch<_ArbitraryKeyed> next,
+  ) => next;
+
+  @override
+  ZorphyPatch<_ArbitraryKeyed> invert(_ArbitraryKeyed before) =>
+      const _ArbitraryKeyedPatch();
+
+  @override
+  Map<String, Object?> toWire() => const {};
+}
+
 /// The generated `<Entity>Fields` equivalent for the [_Product] fixture.
 abstract final class _ProductFields {
   static const ZorphyField<_Product, String> id = ZorphyField<_Product, String>(
@@ -361,6 +501,42 @@ void main() {
       expect(() => registry.resolve<_Product>(), throwsStateError);
     });
 
+    test('re-registering the identical descriptor is a harmless no-op', () {
+      final registry = ZfaTypeRegistry();
+      registry.register<_Product>(_Product.descriptor);
+      // The same generated `static const` descriptor again — canonicalized to
+      // the identical instance — must not throw.
+      registry.register<_Product>(_Product.descriptor);
+      expect(
+        identical(registry.resolve<_Product>(), _Product.descriptor),
+        isTrue,
+      );
+    });
+
+    test('a different descriptor for the same type throws StateError', () {
+      final registry = ZfaTypeRegistry();
+      registry.register<_Product>(_Product.descriptor);
+      // A fresh, non-canonicalized instance is a DIFFERENT descriptor for the
+      // same T — accidental duplicate wiring must fail explicitly.
+      expect(
+        () => registry.register<_Product>(_ProductDescriptor()),
+        throwsStateError,
+      );
+      // The original registration is untouched.
+      expect(
+        identical(registry.resolve<_Product>(), _Product.descriptor),
+        isTrue,
+      );
+    });
+
+    test('replace swaps the descriptor for the same type explicitly', () {
+      final registry = ZfaTypeRegistry();
+      registry.register<_Product>(_Product.descriptor);
+      final replacement = _ProductDescriptor();
+      registry.replace<_Product>(replacement);
+      expect(identical(registry.resolve<_Product>(), replacement), isTrue);
+    });
+
     test('resolves a field by pointer from the Fields.all registry', () {
       final byPointer = _ProductFields.all.byPointer;
       expect(byPointer('/price')?.name, 'price');
@@ -376,6 +552,7 @@ void main() {
     setUp(() {
       registry = ZfaTypeRegistry()..register<_Product>(_Product.descriptor);
       registry.register<_OtherProduct>(_OtherProduct.descriptor);
+      registry.register<_ArbitraryKeyed>(_ArbitraryKeyed.descriptor);
       store = ZfaStore(registry: registry);
     });
 
@@ -383,7 +560,7 @@ void main() {
       final doc = store.upsert(
         const _Product(id: 'sku-1', name: 'Widget', price: 9.99),
       );
-      expect(doc.id, 'sku-1');
+      expect(doc.key, 'sku-1');
       expect(store.get<_Product>('sku-1')?.value.name, 'Widget');
     });
 
@@ -422,7 +599,7 @@ void main() {
         orderBy: [_ProductFields.price.asc()],
       );
       final results = store.query(query);
-      expect(results.map((d) => d.id), ['a', 'c']);
+      expect(results.map((d) => d.key), ['a', 'c']);
     });
 
     test('query applies every ordering in one comparator', () {
@@ -435,7 +612,7 @@ void main() {
         orderBy: [_ProductFields.name.asc(), _ProductFields.price.asc()],
       );
       final results = store.query(query);
-      expect(results.map((d) => d.id), ['d', 'b', 'c', 'a']);
+      expect(results.map((d) => d.key), ['d', 'b', 'c', 'a']);
     });
 
     test('query keeps equal-valued documents distinct', () {
@@ -445,7 +622,7 @@ void main() {
       final results = store.query(
         ZfaQuery<_Product>(orderBy: [_ProductFields.price.asc()]),
       );
-      expect(results.map((d) => d.id).toSet(), {'a', 'b'});
+      expect(results.map((d) => d.key).toSet(), {'a', 'b'});
     });
 
     test('remove deletes a document', () {
@@ -475,6 +652,68 @@ void main() {
       expect(store.get<_OtherProduct>('x')?.value.name, 'B');
       expect(store.keysOf<_Product>(), ['x']);
       expect(store.keysOf<_OtherProduct>(), ['x']);
+    });
+
+    test('keeps keys with the same string rendering distinct', () {
+      store.upsert(const _ArbitraryKeyed(key: 1, label: 'int'));
+      store.upsert(const _ArbitraryKeyed(key: '1', label: 'string'));
+
+      // `1.toString() == '1'.toString()`, but the original objects differ, so
+      // the two documents never collapse and each reads back its own type.
+      expect(store.get<_ArbitraryKeyed>(1)?.value.label, 'int');
+      expect(store.get<_ArbitraryKeyed>('1')?.value.label, 'string');
+      final keys = store.keysOf<_ArbitraryKeyed>().toList();
+      expect(keys.length, 2);
+      expect(keys.contains(1), isTrue);
+      expect(keys.contains('1'), isTrue);
+    });
+
+    test('rejects a principal-key-changing patch atomically', () {
+      store.upsert(const _Product(id: 'sku-1', name: 'Widget', price: 9.99));
+
+      expect(
+        () => store.applyPatch<_Product>(
+          'sku-1',
+          const _ProductPatch(id: PatchSet<String>('sku-2')),
+        ),
+        throwsStateError,
+      );
+
+      // The old document is intact and no new-key document appeared.
+      expect(store.get<_Product>('sku-1')?.value.name, 'Widget');
+      expect(store.get<_Product>('sku-2'), isNull);
+      expect(store.keysOf<_Product>().toList(), ['sku-1']);
+    });
+
+    test('query preserves insertion order for equal sort keys', () {
+      store.upsert(const _Product(id: 'a', name: 'X', price: 10.0));
+      store.upsert(const _Product(id: 'b', name: 'X', price: 10.0));
+      store.upsert(const _Product(id: 'c', name: 'X', price: 10.0));
+
+      final results = store.query(
+        ZfaQuery<_Product>(orderBy: [_ProductFields.price.asc()]),
+      );
+      expect(results.map((d) => d.key), ['a', 'b', 'c']);
+    });
+
+    test('remove isolates one key from the others', () {
+      store.upsert(const _Product(id: 'a', name: 'A', price: 1.0));
+      store.upsert(const _Product(id: 'b', name: 'B', price: 2.0));
+
+      expect(store.remove<_Product>('a'), isTrue);
+      expect(store.get<_Product>('a'), isNull);
+      expect(store.get<_Product>('b')?.value.name, 'B');
+      expect(store.keysOf<_Product>().toList(), ['b']);
+    });
+
+    test('applyPatch throws when nothing is stored for the key', () {
+      expect(
+        () => store.applyPatch<_Product>(
+          'missing',
+          const _ProductPatch(name: PatchSet<String>('x')),
+        ),
+        throwsA(isA<AppFailure>()),
+      );
     });
   });
 
