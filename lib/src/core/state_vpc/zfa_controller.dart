@@ -65,10 +65,11 @@ class ZfaController<D extends ZorphyStateBase, U extends ZorphyStateBase> {
        _bus = bus,
        domainState = ZfaStateSignal<D>(initialDomain, owner: owner),
        uiState = ZfaStateSignal<U>(initialUi, owner: owner) {
-    // When the owner disposes the domain signal, cancel any in-flight context
-    // so no use case keeps running against a dead scope. The hook is idempotent
-    // with [dispose] (both funnel through [_cancelActiveContexts]).
-    domainState.onDispose(_cancelActiveContexts);
+    // When the owner disposes the domain signal, run the controller's terminal
+    // transition so in-flight contexts are cancelled, both signals are disposed,
+    // and later dispatches are rejected. Idempotent with an explicit [dispose]
+    // (both guard on [_disposed]).
+    domainState.onDispose(dispose);
   }
 
   final ReactionRunner _runner;
@@ -81,7 +82,7 @@ class ZfaController<D extends ZorphyStateBase, U extends ZorphyStateBase> {
   final ZfaStateSignal<U> uiState;
 
   final Map<String, int> _inFlightIntentDigests = <String, int>{};
-  final Set<ZfaContext> _activeContexts = <ZfaContext>{};
+  final List<ZfaContext> _activeContexts = <ZfaContext>[];
   bool _disposed = false;
 
   /// The canonical digests of the intents currently executing.
@@ -119,8 +120,13 @@ class ZfaController<D extends ZorphyStateBase, U extends ZorphyStateBase> {
   }) async {
     _assertNotDisposed();
     final base = ctx ?? ZfaContext.root();
+    // Every dispatch runs in its own derived scope with a cancellation token
+    // linked to the caller's, so disposing this controller cancels only this
+    // dispatch — never the caller's token or other work sharing the caller
+    // context. The stamped path also opens a child span; the unstamped path
+    // keeps the caller's span (no new span).
     final active = sourceContractId == null
-        ? base
+        ? base.childScope()
         : base.childSpan(
             operation: 'dispatch',
             attributes: {'sourceContractId': sourceContractId},
@@ -151,9 +157,10 @@ class ZfaController<D extends ZorphyStateBase, U extends ZorphyStateBase> {
           _inFlightIntentDigests[digest] = remaining;
         }
       }
-      // A contract-stamped dispatch runs in a fresh child span with its own
-      // ledger; roll that spend back into the caller's ledger, the same way the
-      // reaction bus absorbs a child's cost in its `_advance`.
+      // A dispatch runs in a derived scope (a child span when stamped, a child
+      // scope otherwise) with its own ledger; roll that spend back into the
+      // caller's ledger, the same way the reaction bus absorbs a child's cost in
+      // its `_advance`.
       if (active != base) base.cost.absorb(active.cost);
     }
     return result.fold((value) {
@@ -184,7 +191,7 @@ class ZfaController<D extends ZorphyStateBase, U extends ZorphyStateBase> {
   }
 
   void _cancelActiveContexts() {
-    for (final context in _activeContexts.toList(growable: false)) {
+    for (final context in _activeContexts.toSet()) {
       context.cancellation.cancel('ZfaController disposed');
     }
     _activeContexts.clear();

@@ -256,6 +256,43 @@ void main() {
       await pending;
     });
 
+    test(
+      'dispose cancels the dispatch scope but not the caller context',
+      () async {
+        final caller = ZfaContext.root();
+        final gate = Completer<void>();
+        ZfaContext? activeCtx;
+        final controller = ZfaController<CounterDomain, FormUi>(
+          initialDomain: const CounterDomain(0),
+          initialUi: const FormUi(''),
+          runner: (intent, ctx) async {
+            activeCtx = ctx;
+            // Hold the dispatch open until the test releases it.
+            await gate.future;
+            return Result.success(0);
+          },
+        );
+
+        final pending = controller.dispatch<IncrementIntent, int>(
+          const IncrementIntent(1),
+          ctx: caller,
+        );
+        // Let the runner reach its await.
+        await Future<void>.delayed(Duration.zero);
+        expect(activeCtx, isNotNull);
+        expect(caller.cancellation.isCancelled, isFalse);
+
+        // Disposing the controller cancels the dispatch's own scope ...
+        controller.dispose();
+        expect(activeCtx!.cancellation.isCancelled, isTrue);
+        // ... but never the caller's token, which other work may share.
+        expect(caller.cancellation.isCancelled, isFalse);
+
+        gate.complete();
+        await pending;
+      },
+    );
+
     test('dispatch through a reaction bus chains choreography', () async {
       final bus = ZfaReactionBus();
       bus.onSuccess<IncrementIntent, int, DoneIntent>(
