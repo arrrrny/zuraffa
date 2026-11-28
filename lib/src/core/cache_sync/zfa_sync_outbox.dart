@@ -40,13 +40,21 @@ class ZfaSyncEntry<T extends ZorphyEntityBase<Object?>> {
 /// An offline-first queue of [ZfaSyncEntry]s waiting to be merged and pushed
 /// (v8, ZFA-011).
 ///
-/// The outbox is the durable side of offline-first sync: a mutation made with
+/// The outbox is the staging side of offline-first sync: a mutation made with
 /// no connectivity is [enqueue]d here instead of being dropped, and a
 /// [ZfaSyncWorker] later drains it with a deterministic three-way merge. It is
 /// reflection-free and generic over the entity type [T]; every entry's patch
 /// and base snapshot flow through the registered
 /// [ZorphyEntityDescriptor] the worker resolves, so the same outbox serves any
 /// `@ZorphyEntity` under Dart AOT.
+///
+/// The queue is **in-memory** — entries and their snapshots live in a plain
+/// list, and ids are assigned from a counter that restarts per instance, so a
+/// process restart loses the queue and ids are unique only within one outbox
+/// instance. An app that needs mutations to survive a restart must persist
+/// them itself (e.g. snapshot `pending` through each entry's `toWire()`-able
+/// patch and base into its own store and re-`enqueue` on boot); this class
+/// deliberately ships no storage backend so the host chooses its own.
 ///
 /// Ordering is insertion order, and ids are unique within one outbox, so
 /// [dequeue] removes exactly the named entry and leaves the rest untouched.
