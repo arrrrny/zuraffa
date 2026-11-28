@@ -550,6 +550,10 @@ export 'src/core/state_vpc/zfa_feature_state.dart';
 // generated ZorphyEntityDescriptor<T>.
 export 'src/core/store/index.dart';
 
+// MockScenarioPolicy (ZFA-014) — the closed @ZorphyUnion a mock-first ZfaStore
+// backend replays (nominal, failing, corruptBoundary, crashAfter).
+export 'src/core/mock/mock_scenario_policy.dart';
+
 // DualLayerPresenter — strict domain/view state separation.
 export 'src/state/presenter/dual_layer_presenter.dart';
 
