@@ -554,6 +554,26 @@ export 'src/core/store/index.dart';
 // backend replays (nominal, failing, corruptBoundary, crashAfter).
 export 'src/core/mock/mock_scenario_policy.dart';
 
+// Cache & persistence layer (ZFA-010) — the @ZorphyUnion ZfaCachePolicy, the
+// reflection-free ZfaPersistenceAdapter and the CacheAndPersistenceMiddleware
+// that hydrates a ZfaStore from the adapter. The union ships as
+// `ZfaCachePolicy` because the name `CachePolicy` is already exported by the
+// v7 validity-strategy interface (the surface generated consumer code and the
+// import-resolution checker emit), and two bare same-name exports are an
+// ambiguous_export error — the #2153 precedent (ZfaMiddlewareContext) resolved
+// this collision class the same way.
+export 'src/core/cache_sync/cache_policy.dart'
+    show
+        ZfaCachePolicy,
+        ZfaCachePolicyNetworkOnly,
+        ZfaCachePolicyCacheFirst,
+        ZfaCachePolicyStaleWhileRevalidate,
+        ZfaCachePolicyOfflineFirst;
+export 'src/core/cache_sync/zfa_persistence_adapter.dart'
+    show ZfaPersistenceAdapter;
+export 'src/core/middleware/cache_and_persistence_middleware.dart'
+    show CacheAndPersistenceMiddleware;
+
 // DualLayerPresenter — strict domain/view state separation.
 export 'src/state/presenter/dual_layer_presenter.dart';
 
