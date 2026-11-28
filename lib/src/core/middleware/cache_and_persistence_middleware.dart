@@ -225,7 +225,7 @@ class CacheAndPersistenceMiddleware<I, O extends ZorphyEntityBase<Object?>>
           // base no longer matches its target can apply onto the wrong document.
           final patch = descriptor.diff(existing.value, fresh);
           if (patch.isNotEmpty) {
-            store.applyPatch<O>(existing.id, patch);
+            store.applyPatch<O>(existing.key, patch);
           }
         } else {
           store.upsert<O>(fresh);
