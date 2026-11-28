@@ -44,62 +44,23 @@ final class ToggleParams<I extends Object, F> implements ZorphyValueBase {
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
     return other is ToggleParams &&
-        ToggleParams._zorphyCollectionEquals(this.id, other.id) &&
-        ToggleParams._zorphyCollectionEquals(this.field, other.field) &&
+        ZorphyCollections.equals(this.id, other.id) &&
+        ZorphyCollections.equals(this.field, other.field) &&
         this.value == other.value &&
-        ToggleParams._zorphyCollectionEquals(this.params, other.params);
+        ZorphyCollections.equals(this.params, other.params);
   }
 
   @override
   int get hashCode => Object.hashAll([
-    ToggleParams._zorphyCollectionHash(id),
-    ToggleParams._zorphyCollectionHash(field),
+    ZorphyCollections.hash(id),
+    ZorphyCollections.hash(field),
     value,
-    ToggleParams._zorphyCollectionHash(params),
+    ZorphyCollections.hash(params),
   ]);
 
   @override
   String toString() =>
       'ToggleParams(id: $id, field: $field, value: $value, params: $params)';
-
-  static bool _zorphyCollectionEquals(Object? a, Object? b) {
-    if (identical(a, b)) return true;
-    if (a is List && b is List) {
-      if (a.length != b.length) return false;
-      for (var i = 0; i < a.length; i++) {
-        if (a[i] != b[i]) return false;
-      }
-      return true;
-    }
-    if (a is Set && b is Set) {
-      if (a.length != b.length) return false;
-      return a.every(b.contains);
-    }
-    if (a is Map && b is Map) {
-      if (a.length != b.length) return false;
-      for (final entry in a.entries) {
-        if (!b.containsKey(entry.key) || b[entry.key] != entry.value) {
-          return false;
-        }
-      }
-      return true;
-    }
-    return false;
-  }
-
-  static int _zorphyCollectionHash(Object? value) {
-    if (value is List) return Object.hashAll(value);
-    if (value is Set) {
-      return value.fold<int>(0, (hash, element) => hash + element.hashCode);
-    }
-    if (value is Map) {
-      return value.entries.fold<int>(
-        0,
-        (hash, entry) => hash + Object.hash(entry.key, entry.value),
-      );
-    }
-    return value.hashCode;
-  }
 
   static ZorphyBoundaryResult<ToggleParams<I, F>> fromWire<I extends Object, F>(
     Map<String, Object?> raw,

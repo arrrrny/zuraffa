@@ -1023,10 +1023,7 @@ final class BoundaryViolationFailure extends AppFailure
         this.traceId == other.traceId &&
         this.isRetryable == other.isRetryable &&
         this.code == other.code &&
-        BoundaryViolationFailure._zorphyCollectionEquals(
-          this.violations,
-          other.violations,
-        );
+        ZorphyCollections.equals(this.violations, other.violations);
   }
 
   @override
@@ -1035,51 +1032,12 @@ final class BoundaryViolationFailure extends AppFailure
     traceId,
     isRetryable,
     code,
-    BoundaryViolationFailure._zorphyCollectionHash(violations),
+    ZorphyCollections.hash(violations),
   ]);
 
   @override
   String toString() =>
       'BoundaryViolationFailure(message: $message, traceId: $traceId, isRetryable: $isRetryable, code: $code, violations: $violations)';
-
-  static bool _zorphyCollectionEquals(Object? a, Object? b) {
-    if (identical(a, b)) return true;
-    if (a is List && b is List) {
-      if (a.length != b.length) return false;
-      for (var i = 0; i < a.length; i++) {
-        if (a[i] != b[i]) return false;
-      }
-      return true;
-    }
-    if (a is Set && b is Set) {
-      if (a.length != b.length) return false;
-      return a.every(b.contains);
-    }
-    if (a is Map && b is Map) {
-      if (a.length != b.length) return false;
-      for (final entry in a.entries) {
-        if (!b.containsKey(entry.key) || b[entry.key] != entry.value) {
-          return false;
-        }
-      }
-      return true;
-    }
-    return false;
-  }
-
-  static int _zorphyCollectionHash(Object? value) {
-    if (value is List) return Object.hashAll(value);
-    if (value is Set) {
-      return value.fold<int>(0, (hash, element) => hash + element.hashCode);
-    }
-    if (value is Map) {
-      return value.entries.fold<int>(
-        0,
-        (hash, entry) => hash + Object.hash(entry.key, entry.value),
-      );
-    }
-    return value.hashCode;
-  }
 
   static ZorphyBoundaryResult<BoundaryViolationFailure> fromWire(
     Map<String, Object?> raw,
@@ -1660,14 +1618,8 @@ final class ConflictFailure extends AppFailure implements ZorphyValueBase {
         this.traceId == other.traceId &&
         this.isRetryable == other.isRetryable &&
         this.code == other.code &&
-        ConflictFailure._zorphyCollectionEquals(
-          this.localPatchWire,
-          other.localPatchWire,
-        ) &&
-        ConflictFailure._zorphyCollectionEquals(
-          this.remotePatchWire,
-          other.remotePatchWire,
-        );
+        ZorphyCollections.equals(this.localPatchWire, other.localPatchWire) &&
+        ZorphyCollections.equals(this.remotePatchWire, other.remotePatchWire);
   }
 
   @override
@@ -1676,52 +1628,13 @@ final class ConflictFailure extends AppFailure implements ZorphyValueBase {
     traceId,
     isRetryable,
     code,
-    ConflictFailure._zorphyCollectionHash(localPatchWire),
-    ConflictFailure._zorphyCollectionHash(remotePatchWire),
+    ZorphyCollections.hash(localPatchWire),
+    ZorphyCollections.hash(remotePatchWire),
   ]);
 
   @override
   String toString() =>
       'ConflictFailure(message: $message, traceId: $traceId, isRetryable: $isRetryable, code: $code, localPatchWire: $localPatchWire, remotePatchWire: $remotePatchWire)';
-
-  static bool _zorphyCollectionEquals(Object? a, Object? b) {
-    if (identical(a, b)) return true;
-    if (a is List && b is List) {
-      if (a.length != b.length) return false;
-      for (var i = 0; i < a.length; i++) {
-        if (a[i] != b[i]) return false;
-      }
-      return true;
-    }
-    if (a is Set && b is Set) {
-      if (a.length != b.length) return false;
-      return a.every(b.contains);
-    }
-    if (a is Map && b is Map) {
-      if (a.length != b.length) return false;
-      for (final entry in a.entries) {
-        if (!b.containsKey(entry.key) || b[entry.key] != entry.value) {
-          return false;
-        }
-      }
-      return true;
-    }
-    return false;
-  }
-
-  static int _zorphyCollectionHash(Object? value) {
-    if (value is List) return Object.hashAll(value);
-    if (value is Set) {
-      return value.fold<int>(0, (hash, element) => hash + element.hashCode);
-    }
-    if (value is Map) {
-      return value.entries.fold<int>(
-        0,
-        (hash, entry) => hash + Object.hash(entry.key, entry.value),
-      );
-    }
-    return value.hashCode;
-  }
 
   static ZorphyBoundaryResult<ConflictFailure> fromWire(
     Map<String, Object?> raw,
