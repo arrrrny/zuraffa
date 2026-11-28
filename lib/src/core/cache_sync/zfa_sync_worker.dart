@@ -127,9 +127,18 @@ class ZfaSyncWorker<T extends ZorphyEntityBase<Object?>> {
   }) async {
     final results = <Result<T, AppFailure>>[];
     final latestMerged = <Object, T>{};
+    final unresolvedKeys = <Object>{};
     for (final entry in outbox.pending) {
-      final threaded = latestMerged[entry.key];
-      final serverEntity = threaded ?? await fetchServer(entry.key);
+      if (unresolvedKeys.contains(entry.key)) {
+        continue;
+      }
+      T? serverEntity;
+      try {
+        final threaded = latestMerged[entry.key];
+        serverEntity = threaded ?? await fetchServer(entry.key);
+      } catch (_) {
+        break;
+      }
       if (serverEntity == null) {
         // A delete since the base. An empty local patch has nothing to
         // replay — drain it as a no-op. A non-empty one would resurrect the
@@ -138,6 +147,7 @@ class ZfaSyncWorker<T extends ZorphyEntityBase<Object?>> {
           results.add(Result<T, AppFailure>.success(entry.baseSnapshot));
           outbox.dequeue(entry.id);
         } else {
+          unresolvedKeys.add(entry.key);
           results.add(
             Result<T, AppFailure>.failure(
               AppFailure.conflict(
@@ -163,6 +173,8 @@ class ZfaSyncWorker<T extends ZorphyEntityBase<Object?>> {
       if (result.isSuccess) {
         latestMerged[entry.key] = result.getOrNull() as T;
         outbox.dequeue(entry.id);
+      } else {
+        unresolvedKeys.add(entry.key);
       }
     }
     return results;
