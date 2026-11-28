@@ -80,17 +80,18 @@ class ZfaController<D extends ZorphyStateBase, U extends ZorphyStateBase> {
   /// The transient UI state slice.
   final ZfaStateSignal<U> uiState;
 
-  final Set<String> _inFlightIntentDigests = <String>{};
+  final Map<String, int> _inFlightIntentDigests = <String, int>{};
   final Set<ZfaContext> _activeContexts = <ZfaContext>{};
   bool _disposed = false;
 
   /// The canonical digests of the intents currently executing.
   ///
   /// A digest is present for the whole duration of its [dispatch] and removed
-  /// once the run settles. Intents that expose no `intentDigest()` are not
-  /// tracked here.
+  /// once the run settles. Concurrent dispatches of the same intent are
+  /// reference-counted, so a digest stays present until the last of them
+  /// settles. Intents that expose no `intentDigest()` are not tracked here.
   Set<String> get inFlightIntentDigests =>
-      Set<String>.unmodifiable(_inFlightIntentDigests);
+      Set<String>.unmodifiable(_inFlightIntentDigests.keys);
 
   /// Replace the UI state with [updater]'s result.
   void patchUiState(U Function(U current) updater) {
@@ -105,9 +106,12 @@ class ZfaController<D extends ZorphyStateBase, U extends ZorphyStateBase> {
   /// Dispatch [intent] under a context derived from [ctx] (or a fresh root).
   ///
   /// When [sourceContractId] is given it is propagated into the active
-  /// context's span attributes and [ZfaContext.baggage]. The intent's digest is
-  /// tracked in [inFlightIntentDigests] while it runs. The runner's (or the
-  /// reaction bus's) [Result] is returned unchanged.
+  /// context's span attributes and [ZfaContext.baggage], and the child span's
+  /// cost is absorbed back into the caller's ledger once the run settles. The
+  /// intent's digest is tracked in [inFlightIntentDigests] while it runs. The
+  /// runner's (or the reaction bus's) [Result] is returned with its success
+  /// value cast to [O]; a value that does not match [O] becomes a
+  /// [Result.failure] rather than a thrown exception.
   Future<Result<O, AppFailure>> dispatch<I extends ZorphyIntentBase, O>(
     I intent, {
     ZfaContext? ctx,
@@ -124,7 +128,10 @@ class ZfaController<D extends ZorphyStateBase, U extends ZorphyStateBase> {
           );
 
     final digest = zfaIntentDigest(intent);
-    if (digest != null) _inFlightIntentDigests.add(digest);
+    if (digest != null) {
+      _inFlightIntentDigests[digest] =
+          (_inFlightIntentDigests[digest] ?? 0) + 1;
+    }
     _activeContexts.add(active);
     final Result<Object?, AppFailure> result;
     try {
@@ -136,12 +143,32 @@ class ZfaController<D extends ZorphyStateBase, U extends ZorphyStateBase> {
       }
     } finally {
       _activeContexts.remove(active);
-      if (digest != null) _inFlightIntentDigests.remove(digest);
+      if (digest != null) {
+        final remaining = (_inFlightIntentDigests[digest] ?? 1) - 1;
+        if (remaining <= 0) {
+          _inFlightIntentDigests.remove(digest);
+        } else {
+          _inFlightIntentDigests[digest] = remaining;
+        }
+      }
+      // A contract-stamped dispatch runs in a fresh child span with its own
+      // ledger; roll that spend back into the caller's ledger, the same way the
+      // reaction bus absorbs a child's cost in its `_advance`.
+      if (active != base) base.cost.absorb(active.cost);
     }
-    return result.fold(
-      (value) => Result<O, AppFailure>.success(value as O),
-      (failure) => Result<O, AppFailure>.failure(failure),
-    );
+    return result.fold((value) {
+      try {
+        return Result<O, AppFailure>.success(value as O);
+      } catch (e, st) {
+        return Result<O, AppFailure>.failure(
+          AppFailure.unexpected(
+            message: 'Dispatch result did not match the expected type $O.',
+            cause: e.toString(),
+            stackTrace: st.toString(),
+          ),
+        );
+      }
+    }, (failure) => Result<O, AppFailure>.failure(failure));
   }
 
   /// Cancel every in-flight context and dispose both state signals.

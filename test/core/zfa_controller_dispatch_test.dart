@@ -97,6 +97,31 @@ void main() {
       expect(controller.inFlightIntentDigests, isEmpty);
     });
 
+    test('dispatch runs an intent without replay metadata untracked', () async {
+      var ran = false;
+      final seenInFlight = <List<String>>[];
+      late final ZfaController<CounterDomain, FormUi> controller;
+      controller = ZfaController<CounterDomain, FormUi>(
+        initialDomain: const CounterDomain(0),
+        initialUi: const FormUi(''),
+        runner: (intent, ctx) async {
+          ran = true;
+          // A bare intent has no digest, so nothing is tracked mid-flight.
+          seenInFlight.add(controller.inFlightIntentDigests.toList());
+          return Result.success(0);
+        },
+      );
+
+      final result = await controller.dispatch<BareIntent, int>(
+        const BareIntent(),
+      );
+
+      expect(ran, isTrue);
+      expect(result.isSuccess, isTrue);
+      expect(seenInFlight.single, isEmpty);
+      expect(controller.inFlightIntentDigests, isEmpty);
+    });
+
     test(
       'dispatch propagates sourceContractId into span and baggage',
       () async {
@@ -142,6 +167,50 @@ void main() {
       // No sourceContractId → the caller's context flows through unchanged.
       expect(capturedCtx!.span, isNull);
     });
+
+    test(
+      'dispatch absorbs the child span cost into the caller ledger',
+      () async {
+        final root = ZfaContext.root();
+        final controller = ZfaController<CounterDomain, FormUi>(
+          initialDomain: const CounterDomain(0),
+          initialUi: const FormUi(''),
+          runner: (intent, ctx) async {
+            ctx.cost.record(inputTokens: 5, outputTokens: 7, cost: 0.25);
+            return Result.success(0);
+          },
+        );
+
+        await controller.dispatch<IncrementIntent, int>(
+          const IncrementIntent(1),
+          ctx: root,
+          sourceContractId: 'contract-99',
+        );
+
+        expect(root.cost.inputTokens, equals(5));
+        expect(root.cost.outputTokens, equals(7));
+        expect(root.cost.cost, equals(0.25));
+      },
+    );
+
+    test(
+      'dispatch returns a failure when the result type is mismatched',
+      () async {
+        final controller = ZfaController<CounterDomain, FormUi>(
+          initialDomain: const CounterDomain(0),
+          initialUi: const FormUi(''),
+          // The runner yields a String payload while the caller expects an int.
+          runner: (intent, ctx) async => Result.success('not-an-int'),
+        );
+
+        final result = await controller.dispatch<IncrementIntent, int>(
+          const IncrementIntent(1),
+        );
+
+        expect(result.isFailure, isTrue);
+        expect(result.getOrNull(), isNull);
+      },
+    );
 
     test('patchUiState updates the uiState signal', () async {
       final controller = ZfaController<CounterDomain, FormUi>(
