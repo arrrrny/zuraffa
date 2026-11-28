@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -79,11 +80,20 @@ class ZfaWalRecord {
   };
 
   /// Decodes a record from its JSON map form.
+  ///
+  /// Throws a [FormatException] when the `type` discriminator is missing or
+  /// unknown: an unrecognized record must be surfaced, never silently coerced
+  /// into an open `intent` that the supervisor might auto-replay. [ZfaWalJournal]
+  /// skips such lines when reading the log, so a torn or future record never
+  /// crashes recovery.
   factory ZfaWalRecord.fromJson(Map<String, Object?> json) {
     final type = ZfaWalRecordType.fromWire(json['type']);
+    if (type == null) {
+      throw FormatException('Unknown WAL record type: ${json['type']}');
+    }
     final rawWire = json['wire'];
     return ZfaWalRecord(
-      type: type ?? ZfaWalRecordType.intent,
+      type: type,
       intentDigest: json['intentDigest']! as String,
       sequence: (json['sequence']! as num).toInt(),
       timestamp: DateTime.parse(json['at']! as String),
@@ -120,35 +130,75 @@ class ZfaWalJournal {
   /// The run's write-ahead log file (`{runDir}/wal.jsonl`).
   File get walFile => File(p.join(runDir.path, 'wal.jsonl'));
 
+  /// The next sequence number to stamp, seeded once from the log's last record.
+  int _nextSeq = 0;
+
+  /// Whether [_nextSeq] has been seeded from the existing log.
+  bool _seqSeeded = false;
+
+  /// Serializes appends so sequence numbers stay unique and one writer at a
+  /// time touches the file (the middleware does not serialize `intercept`).
+  bool _writing = false;
+  final List<Completer<void>> _writeWaiters = <Completer<void>>[];
+
+  /// Runs [body] under the append lock, so concurrent appends never read the
+  /// same length and stamp the same sequence.
+  Future<T> _withWriteLock<T>(Future<T> Function() body) async {
+    if (_writing) {
+      final waiter = Completer<void>();
+      _writeWaiters.add(waiter);
+      await waiter.future;
+    } else {
+      _writing = true;
+    }
+    try {
+      return await body();
+    } finally {
+      if (_writeWaiters.isNotEmpty) {
+        _writeWaiters.removeAt(0).complete();
+      } else {
+        _writing = false;
+      }
+    }
+  }
+
   /// Appends a pre-execution intent record and flushes it to disk.
   Future<void> appendIntent({
     required String intentDigest,
     required bool replaySafe,
     Map<String, Object?>? wire,
   }) async {
-    final record = ZfaWalRecord(
-      type: ZfaWalRecordType.intent,
-      intentDigest: intentDigest,
-      replaySafe: replaySafe,
-      wire: wire,
-      sequence: await _nextSequence(),
-      timestamp: DateTime.now().toUtc(),
-    );
-    await _append(record);
+    await _withWriteLock(() async {
+      final record = ZfaWalRecord(
+        type: ZfaWalRecordType.intent,
+        intentDigest: intentDigest,
+        replaySafe: replaySafe,
+        wire: wire,
+        sequence: await _nextSequence(),
+        timestamp: DateTime.now().toUtc(),
+      );
+      await _append(record);
+    });
   }
 
   /// Appends a commit record for [intentDigest] and flushes it to disk.
   Future<void> appendCommitted({required String intentDigest}) async {
-    final record = ZfaWalRecord(
-      type: ZfaWalRecordType.committed,
-      intentDigest: intentDigest,
-      sequence: await _nextSequence(),
-      timestamp: DateTime.now().toUtc(),
-    );
-    await _append(record);
+    await _withWriteLock(() async {
+      final record = ZfaWalRecord(
+        type: ZfaWalRecordType.committed,
+        intentDigest: intentDigest,
+        sequence: await _nextSequence(),
+        timestamp: DateTime.now().toUtc(),
+      );
+      await _append(record);
+    });
   }
 
   /// Reads every record in the log, in order.
+  ///
+  /// A line whose `type` discriminator is missing or unknown is skipped rather
+  /// than coerced into an open intent, so a torn or future record can never be
+  /// auto-replayed by the supervisor.
   Future<List<ZfaWalRecord>> readRecords() async {
     final file = walFile;
     if (!file.existsSync()) return <ZfaWalRecord>[];
@@ -157,9 +207,9 @@ class ZfaWalJournal {
     for (final line in lines) {
       if (line.trim().isEmpty) continue;
       final decoded = jsonDecode(line);
-      if (decoded is Map<String, Object?>) {
-        records.add(ZfaWalRecord.fromJson(decoded));
-      }
+      if (decoded is! Map<String, Object?>) continue;
+      if (ZfaWalRecordType.fromWire(decoded['type']) == null) continue;
+      records.add(ZfaWalRecord.fromJson(decoded));
     }
     return records;
   }
@@ -186,23 +236,29 @@ class ZfaWalJournal {
     return open;
   }
 
-  /// Whether [intentDigest] has a commit record at or after its intent record.
+  /// Whether [intentDigest] has no open intent record — i.e. every journalled
+  /// intent with this digest has a matching commit.
+  ///
+  /// Defined as the complement of [uncommittedIntents] so it can never disagree
+  /// with it: a later re-journalled same-digest intent that is still open keeps
+  /// the digest *uncommitted*, even if an earlier same-digest intent committed.
   Future<bool> isCommitted(String intentDigest) async {
-    final records = await readRecords();
-    var sawIntent = false;
-    for (final record in records) {
-      if (record.intentDigest != intentDigest) continue;
-      switch (record.type) {
-        case ZfaWalRecordType.intent:
-          sawIntent = true;
-        case ZfaWalRecordType.committed:
-          if (sawIntent) return true;
-      }
-    }
-    return false;
+    final open = await uncommittedIntents();
+    return !open.any((record) => record.intentDigest == intentDigest);
   }
 
-  Future<int> _nextSequence() async => (await readRecords()).length;
+  /// The next sequence number: a monotonic counter seeded once from the last
+  /// record's `sequence + 1`, then advanced in memory — O(1) per append instead
+  /// of re-reading and JSON-decoding the whole log. Callers hold the write lock,
+  /// so concurrent appends get unique, gap-free sequence numbers.
+  Future<int> _nextSequence() async {
+    if (!_seqSeeded) {
+      final records = await readRecords();
+      _nextSeq = records.isEmpty ? 0 : records.last.sequence + 1;
+      _seqSeeded = true;
+    }
+    return _nextSeq++;
+  }
 
   Future<void> _append(ZfaWalRecord record) async {
     final file = walFile;

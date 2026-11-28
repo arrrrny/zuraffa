@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -97,6 +98,89 @@ void main() {
         expect(uncommitted.single.intentDigest, 'open');
       },
     );
+
+    test(
+      'isCommitted is false for a re-journalled digest still open',
+      () async {
+        final root = _tempRunRoot();
+        addTearDown(() => root.deleteSync(recursive: true));
+        final journal = ZfaWalJournal(runId: 'run-rejournal', baseDir: root);
+
+        // intent A, committed A, intent A again — the latest A is still open.
+        await journal.appendIntent(intentDigest: 'A', replaySafe: true);
+        await journal.appendCommitted(intentDigest: 'A');
+        await journal.appendIntent(intentDigest: 'A', replaySafe: true);
+
+        // isCommitted must agree with uncommittedIntents: the last A is open.
+        expect(await journal.isCommitted('A'), isFalse);
+        expect(
+          (await journal.uncommittedIntents()).map((r) => r.intentDigest),
+          <String>['A'],
+        );
+
+        // Committing the open A closes it.
+        await journal.appendCommitted(intentDigest: 'A');
+        expect(await journal.isCommitted('A'), isTrue);
+      },
+    );
+
+    test('sequence numbers are monotonic and unique across appends', () async {
+      final root = _tempRunRoot();
+      addTearDown(() => root.deleteSync(recursive: true));
+      final journal = ZfaWalJournal(runId: 'run-seq', baseDir: root);
+
+      await journal.appendIntent(intentDigest: 'a', replaySafe: true);
+      await journal.appendCommitted(intentDigest: 'a');
+      await journal.appendIntent(intentDigest: 'b', replaySafe: true);
+
+      final sequences = (await journal.readRecords())
+          .map((r) => r.sequence)
+          .toList();
+      expect(sequences, <int>[0, 1, 2]);
+    });
+
+    test('concurrent appends get unique sequence numbers', () async {
+      final root = _tempRunRoot();
+      addTearDown(() => root.deleteSync(recursive: true));
+      final journal = ZfaWalJournal(runId: 'run-conc', baseDir: root);
+
+      // No serialization at the call site — the journal's write lock must keep
+      // sequence numbers unique.
+      await Future.wait(
+        List.generate(
+          8,
+          (i) => journal.appendIntent(intentDigest: 'd$i', replaySafe: true),
+        ),
+      );
+
+      final sequences = (await journal.readRecords())
+          .map((r) => r.sequence)
+          .toList();
+      expect(sequences.toSet(), hasLength(8));
+      expect(sequences.reduce((a, b) => a > b ? a : b), 7);
+    });
+
+    test('readRecords skips a line with an unknown record type', () async {
+      final root = _tempRunRoot();
+      addTearDown(() => root.deleteSync(recursive: true));
+      final journal = ZfaWalJournal(runId: 'run-unknown', baseDir: root);
+
+      await journal.appendIntent(intentDigest: 'known', replaySafe: true);
+      // A future/unknown discriminator must not be coerced into an open intent.
+      journal.walFile.writeAsStringSync(
+        '${jsonEncode(<String, Object?>{'type': 'future-type', 'sequence': 99, 'intentDigest': 'mystery', 'at': DateTime.utc(2026, 1, 1).toIso8601String()})}\n',
+        mode: FileMode.append,
+      );
+
+      final records = await journal.readRecords();
+      expect(records, hasLength(1));
+      expect(records.single.intentDigest, 'known');
+      // The unknown record is not surfaced as an uncommitted intent to replay.
+      expect(
+        (await journal.uncommittedIntents()).map((r) => r.intentDigest),
+        <String>['known'],
+      );
+    });
   });
 
   group('WalReplayMiddleware', () {
@@ -296,6 +380,34 @@ void main() {
         // 1 initial attempt + restartLimit restarts.
         expect(attempts, 4);
         expect(supervisor.crashCount, 4);
+      },
+    );
+
+    test(
+      'a torn WAL line yields AppFailure.interrupted, never a throw',
+      () async {
+        final root = _tempRunRoot();
+        addTearDown(() => root.deleteSync(recursive: true));
+        final journal = ZfaWalJournal(runId: 'run-torn', baseDir: root);
+        // A crash mid-write leaves a partial, non-decodable last line.
+        journal.walFile
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync('{"type":"intent","intentDigest":"x"');
+
+        final supervisor = ZfaSupervisor<String>(journal: journal);
+
+        var bodyRan = false;
+        final result = await supervisor.supervise(() async {
+          bodyRan = true;
+          return Result.success('ok');
+        });
+
+        expect(result.isFailure, isTrue);
+        final failure = result.getFailureOrNull();
+        expect(failure, isA<InterruptedFailure>());
+        expect(failure!.code, 'wal_replay_failed');
+        // Recovery failed before the body ran — and it returned, did not throw.
+        expect(bodyRan, isFalse);
       },
     );
   });

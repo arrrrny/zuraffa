@@ -49,12 +49,13 @@ class ZfaSupervisor<O> {
   ///
   /// Returns [body]'s successful [Result] (resetting [crashCount]), its
   /// non-crash failure [Result] unchanged, an [AppFailure.interrupted] when an
-  /// uncommitted non-replay-safe intent blocks recovery, or an
+  /// uncommitted non-replay-safe intent blocks recovery (or when a torn /
+  /// unreadable WAL makes reconciliation fail), or an
   /// [AppFailure.interrupted] naming the restart limit once it is exceeded.
   Future<Result<O, AppFailure>> supervise(
     Future<Result<O, AppFailure>> Function() body,
   ) async {
-    final recovered = await _reconcile();
+    final recovered = await _safeReconcile();
     if (recovered case final blocked?) return blocked;
 
     while (true) {
@@ -73,7 +74,7 @@ class ZfaSupervisor<O> {
             ),
           );
         }
-        final blocked = await _reconcile();
+        final blocked = await _safeReconcile();
         if (blocked case final b?) return b;
         continue;
       }
@@ -83,6 +84,22 @@ class ZfaSupervisor<O> {
         _crashCount = 0;
       }
       return result;
+    }
+  }
+
+  /// Wraps [_reconcile] so a torn or unreadable WAL becomes a blocking
+  /// [AppFailure.interrupted] instead of an unhandled throw — the crash-recovery
+  /// path must return a [Result] exactly when a crash left a bad log.
+  Future<Result<O, AppFailure>?> _safeReconcile() async {
+    try {
+      return await _reconcile();
+    } on Object catch (error) {
+      return Result.failure(
+        AppFailure.interrupted(
+          message: 'WAL reconcile failed: $error',
+          code: 'wal_replay_failed',
+        ),
+      );
     }
   }
 
