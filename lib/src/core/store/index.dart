@@ -4,11 +4,13 @@
 /// surface:
 /// - [ZfaTypeRegistry] - maps an entity type to its generated descriptor
 /// - [ZfaStore] / [ZfaDocument] - principal-keyed entity storage
+/// - [ZfaBackend] - a mock-first partition over a store for one entity type
 /// - [ZfaQuery] - typed `ZorphyField` predicates and orderings
 /// - [ZfaToggleIntent] - a typed single-field toggle intent
 /// - [ZfaLink] and transports - cross-process snapshot/patch sync (ZFA-009)
 library;
 
+export 'zfa_backend_partition.dart';
 export 'zfa_document.dart';
 export 'zfa_query.dart';
 export 'zfa_store.dart';
