@@ -5,11 +5,6 @@ import 'zfa_document.dart';
 import 'zfa_query.dart';
 import 'zfa_type_registry.dart';
 
-/// The erased element type every store map uses. A bare `Object?` does not
-/// satisfy [ZfaDocument]'s bound, so the erased document is declared at the
-/// bound itself and every read narrows it back to [ZfaDocument]<T>.
-typedef _ErasedDocument = ZfaDocument<ZorphyEntityBase<Object?>>;
-
 /// A generic, reflection-free entity store keyed by principal key (v8,
 /// ZFA-008).
 ///
@@ -19,6 +14,11 @@ typedef _ErasedDocument = ZfaDocument<ZorphyEntityBase<Object?>>;
 /// `runtimeType` switch. It owns an in-memory index of [ZfaDocument]s and the
 /// three operations the v8 surfaces need: [upsert], [applyPatch], and the
 /// optimistic [preview] overlay.
+///
+/// Identity is structured, never stringified (issue #2223): the outer index is
+/// keyed by the entity's [Type] and each per-type bucket is keyed by the
+/// **original** principal-key object, so two same-named types from different
+/// libraries and two keys with the same `toString()` stay distinct documents.
 ///
 /// ```dart
 /// final store = ZfaStore(registry: registry);
@@ -34,123 +34,203 @@ class ZfaStore {
 
   final ZfaTypeRegistry _registry;
 
-  /// The documents, indexed per registered entity type by principal key.
-  ///
-  /// The outer map is keyed by the entity's [Type] — not its display name —
-  /// so two entity types from different libraries that share a clean
-  /// descriptor name (two `Product`s) and a principal-key value stay separate
-  /// documents. Types resolve through [ZfaTypeRegistry], so reads and writes
-  /// use the same identity a generated descriptor was registered under.
-  final Map<Type, Map<String, _ErasedDocument>> _documents =
-      <Type, Map<String, _ErasedDocument>>{};
+  /// The per-type buckets, indexed by the entity's [Type] — not its display
+  /// name — so two entity types from different libraries that share a clean
+  /// descriptor name (two `Product`s) never collide. The original
+  /// principal-key object is the inner key, so no `toString()` identity is ever
+  /// formed (issue #2223).
+  final Map<Type, _ErasedBucket> _buckets = <Type, _ErasedBucket>{};
 
   /// Stores [value], returning the [ZfaDocument] it is indexed under.
   ///
-  /// The principal key is read through the registered descriptor, so an
-  /// upsert of an already-present key replaces the existing document.
+  /// The principal key is read through the registered descriptor and kept as
+  /// the original object, so an upsert of an already-present key replaces the
+  /// existing document.
   ZfaDocument<T> upsert<T extends ZorphyEntityBase<Object?>>(T value) {
     final descriptor = _registry.resolve<T>();
-    final key = descriptor.principalKeyOf(value).toString();
-    final document = ZfaDocument<T>(
-      id: key,
-      value: value,
-      typeName: descriptor.typeName,
-    );
-    _bucket<T>()[key] = document;
-    return document;
+    return _bucket<T>().upsert(value, descriptor);
   }
 
-  /// The document stored for [id], or `null` when nothing is stored.
-  ZfaDocument<T>? get<T extends ZorphyEntityBase<Object?>>(String id) {
-    final document = _bucket<T>()[id];
-    if (document == null) return null;
-    return document as ZfaDocument<T>;
-  }
+  /// The document stored for [key], or `null` when nothing is stored.
+  ZfaDocument<T>? get<T extends ZorphyEntityBase<Object?>>(Object key) =>
+      _bucket<T>().get(key);
 
-  /// Applies [patch] to the stored entity [id], returning the updated
+  /// Applies [patch] to the stored entity [key], returning the updated
   /// document.
   ///
-  /// Throws a [StateError] via [AppFailure.notFound] when nothing is stored
-  /// for [id] — a patch against a missing entity is a caller bug, not a
+  /// A patch that would change the principal key is rejected **before** any
+  /// write (issue #2223): the old document stays intact and no new-key document
+  /// appears. Throws a [StateError] via [AppFailure.notFound] when nothing is
+  /// stored for [key] — a patch against a missing entity is a caller bug, not a
   /// silent no-op.
   ZfaDocument<T> applyPatch<T extends ZorphyEntityBase<Object?>>(
-    String id,
+    Object key,
     ZorphyPatch<T> patch,
   ) {
-    final existing = get<T>(id);
-    if (existing == null) {
-      throw AppFailure.notFound(
-        message: 'No <$T> stored for id "$id".',
-        resourceType: _registry.resolve<T>().typeName,
-        resourceId: id,
-      );
-    }
     final descriptor = _registry.resolve<T>();
-    final next = descriptor.applyPatch(existing.value, patch);
-    return upsert<T>(next);
+    return _bucket<T>().applyPatch(key, patch, descriptor);
   }
 
-  /// Overlays [draftPatch] on the stored entity [id] without committing it,
+  /// Overlays [draftPatch] on the stored entity [key] without committing it,
   /// returning the optimistic [ZfaDocument] a view renders.
   ///
   /// The committed document is left untouched: a [preview] is the signal a
   /// reactive view shows while a real [applyPatch] is in flight, so it must
-  /// never write through to the store. Throws when nothing is stored for [id].
+  /// never write through to the store. A preview that would move the principal
+  /// key is rejected for the same reason [applyPatch] rejects it. Throws when
+  /// nothing is stored for [key].
   ZfaDocument<T> preview<T extends ZorphyEntityBase<Object?>>(
-    String id,
+    Object key,
     ZorphyPatch<T> draftPatch,
   ) {
-    final existing = get<T>(id);
-    if (existing == null) {
-      throw AppFailure.notFound(
-        message: 'No <$T> stored for id "$id".',
-        resourceType: _registry.resolve<T>().typeName,
-        resourceId: id,
-      );
-    }
     final descriptor = _registry.resolve<T>();
-    final draft = descriptor.applyPatch(existing.value, draftPatch);
-    return ZfaDocument<T>(id: id, value: draft, typeName: descriptor.typeName);
+    return _bucket<T>().preview(key, draftPatch, descriptor);
   }
 
   /// Every document matching [query], ordered by its [ZfaQuery.orderBy].
   ///
   /// The query is evaluated in memory over the documents of the queried type —
   /// [ZfaQuery.matches] then [ZfaQuery.compareBy] — sorting the documents
-  /// themselves, never their values alone. Sorting values and re-associating
-  /// them through a value-keyed map would collapse two equal-valued documents
-  /// into one and would silently require the principal key to participate in
-  /// the entity's `==`.
+  /// themselves, never their values alone, so two equal-valued documents keep
+  /// their cardinality. The sort is **stable**: documents whose sort keys
+  /// compare equal keep their insertion order (issue #2223), which a bare
+  /// `List.sort` does not guarantee.
   List<ZfaDocument<T>> query<T extends ZorphyEntityBase<Object?>>(
     ZfaQuery<T> query,
-  ) {
-    final matches = <ZfaDocument<T>>[];
-    for (final document in _bucket<T>().values) {
-      final typed = document as ZfaDocument<T>;
-      if (query.matches(typed.value)) matches.add(typed);
-    }
-    return matches..sort((a, b) => query.compareBy(a.value, b.value));
-  }
+  ) => _bucket<T>().query(query);
 
-  /// Removes the document stored for [id], returning whether one was present.
-  bool remove<T extends ZorphyEntityBase<Object?>>(String id) =>
-      _bucket<T>().remove(id) != null;
+  /// Removes the document stored for [key], returning whether one was present.
+  bool remove<T extends ZorphyEntityBase<Object?>>(Object key) =>
+      _bucket<T>().remove(key);
 
-  /// Every principal key currently stored for the entity type [T].
+  /// Every original principal-key object currently stored for the entity type
+  /// [T].
   ///
-  /// The keys are the ids callers pass to [get] and [remove] — the bucket is
-  /// keyed by principal key directly, so no storage prefix ever leaks into
-  /// the result.
-  Iterable<String> keysOf<T extends ZorphyEntityBase<Object?>>() =>
-      _bucket<T>().keys.toList();
+  /// The keys are the objects callers pass to [get] and [remove] — the bucket
+  /// is keyed by the original principal key, so no storage prefix or
+  /// `toString()` rendering ever leaks into the result.
+  Iterable<Object> keysOf<T extends ZorphyEntityBase<Object?>>() =>
+      _bucket<T>().keys();
 
   /// The store's per-type bucket for [T], created on first use.
   ///
-  /// A read on an unregistered type creates nothing: the empty map is
-  /// transient until a write arrives, and a [ZfaStore] that never upserts [T]
-  /// never holds a bucket for it.
-  Map<String, _ErasedDocument> _bucket<T extends ZorphyEntityBase<Object?>>() {
-    final type = T;
-    return _documents.putIfAbsent(type, () => <String, _ErasedDocument>{});
+  /// A read on an unregistered type creates nothing observable: the empty
+  /// bucket is transient until a write arrives, and a [ZfaStore] that never
+  /// upserts [T] holds no documents for it. The single narrowing from the
+  /// erased bucket back to [_Bucket]<T> is the one encapsulated adapter cast
+  /// (issue #2223, requirement 6) — every per-[T] operation below is fully
+  /// typed with no further cast and no `dynamic`.
+  _Bucket<T> _bucket<T extends ZorphyEntityBase<Object?>>() {
+    final existing = _buckets[T];
+    if (existing != null) return existing as _Bucket<T>;
+    final created = _Bucket<T>();
+    _buckets[T] = created;
+    return created;
+  }
+}
+
+/// The erased base every per-type bucket is stored as, so the store holds a
+/// homogeneous `Map<Type, _ErasedBucket>` and the only narrowing is the single
+/// adapter cast in [ZfaStore._bucket].
+abstract class _ErasedBucket {}
+
+/// The private typed bucket adapter (issue #2223, requirement 6): one entity
+/// type's documents keyed by their original principal-key object, with every
+/// per-[T] operation expressed at the real type [T] — no `as ZfaDocument<T>`
+/// cast and no `dynamic` payload anywhere in the algorithms. [ZfaStore._bucket]
+/// hands back a [_Bucket]<T> already narrowed to the concrete entity type, so
+/// [T] here IS that type and the body runs cast-free.
+final class _Bucket<T extends ZorphyEntityBase<Object?>> extends _ErasedBucket {
+  final Map<Object, ZfaDocument<T>> _documents = <Object, ZfaDocument<T>>{};
+
+  ZfaDocument<T> upsert(T value, ZorphyEntityDescriptor<T> descriptor) {
+    final key = descriptor.principalKeyOf(value);
+    final document = ZfaDocument<T>(
+      key: key,
+      value: value,
+      typeName: descriptor.typeName,
+    );
+    _documents[key] = document;
+    return document;
+  }
+
+  ZfaDocument<T>? get(Object key) => _documents[key];
+
+  bool remove(Object key) => _documents.remove(key) != null;
+
+  Iterable<Object> keys() => _documents.keys.toList();
+
+  ZfaDocument<T> applyPatch(
+    Object key,
+    ZorphyPatch<T> patch,
+    ZorphyEntityDescriptor<T> descriptor,
+  ) {
+    final existing = _documents[key];
+    if (existing == null) {
+      throw AppFailure.notFound(
+        message: 'No <$T> stored for key "$key".',
+        resourceType: descriptor.typeName,
+        resourceId: '$key',
+      );
+    }
+    final next = descriptor.applyPatch(existing.value, patch);
+    final nextKey = descriptor.principalKeyOf(next);
+    if (nextKey != existing.key) {
+      throw StateError(
+        'Patch would change the principal key of <${descriptor.typeName}> '
+        'from "${existing.key}" to "$nextKey". A principal-key change is not '
+        'atomic in place; use a separate move operation if movable identities '
+        'are required.',
+      );
+    }
+    final updated = ZfaDocument<T>(
+      key: existing.key,
+      value: next,
+      typeName: descriptor.typeName,
+    );
+    _documents[existing.key] = updated;
+    return updated;
+  }
+
+  ZfaDocument<T> preview(
+    Object key,
+    ZorphyPatch<T> draftPatch,
+    ZorphyEntityDescriptor<T> descriptor,
+  ) {
+    final existing = _documents[key];
+    if (existing == null) {
+      throw AppFailure.notFound(
+        message: 'No <$T> stored for key "$key".',
+        resourceType: descriptor.typeName,
+        resourceId: '$key',
+      );
+    }
+    final draft = descriptor.applyPatch(existing.value, draftPatch);
+    final draftKey = descriptor.principalKeyOf(draft);
+    if (draftKey != existing.key) {
+      throw StateError(
+        'Preview would change the principal key of '
+        '<${descriptor.typeName}> from "${existing.key}" to "$draftKey".',
+      );
+    }
+    return ZfaDocument<T>(
+      key: existing.key,
+      value: draft,
+      typeName: descriptor.typeName,
+    );
+  }
+
+  List<ZfaDocument<T>> query(ZfaQuery<T> query) {
+    final matched = <(int, ZfaDocument<T>)>[];
+    var index = 0;
+    for (final document in _documents.values) {
+      if (query.matches(document.value)) matched.add((index++, document));
+    }
+    matched.sort((a, b) {
+      final byValue = query.compareBy(a.$2.value, b.$2.value);
+      if (byValue != 0) return byValue;
+      return a.$1.compareTo(b.$1);
+    });
+    return <ZfaDocument<T>>[for (final entry in matched) entry.$2];
   }
 }
