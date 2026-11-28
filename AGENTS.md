@@ -150,14 +150,19 @@ the primary checkout. The pool's lanes already mint their clones this way
 when the task settles.
 <!-- tmp-clone:end -->
 
-## Generation contract: use the canonical v7 workflow
+## Generation contract: the v8 Zorphy-first workflow
 
-When you need to create or evolve architecture code, use this sequence:
+Zuraffa v8 is Zorphy v3-first. Entities are declared with the five Zorphy v3
+class archetypes — `@ZorphyEntity`, `@ZorphyState`, `@ZorphyUnion`,
+`@ZorphyIntent`, `@ZorphyValue` — and the generator contributes a **colocated
+shared part** (a `<library>.part.dart` under build_runner's reserved `_br_`
+directory), never a standalone `<name>.zorphy.dart` you edit by hand. The
+canonical regeneration flow is:
 
-1. `zfa entity create`
-2. `zfa make`
-3. `zfa cache adapter <EntityName>` (if entity needs cache/local storage)
-4. `zfa build`
+1. `zfa entity create` — declare the entity and its Zorphy v3 archetype.
+2. `zfa make` — generate the architecture around it.
+3. `zfa cache adapter <EntityName>` (only when the entity needs cache/local storage).
+4. `zfa build` — regenerate the colocated `.zorphy.dart` parts via build_runner.
 
 ### Canonical example
 
@@ -180,13 +185,22 @@ zfa cache adapter Product   # optional: register Hive adapters if caching needed
 zfa build
 ```
 
+### Regeneration is colocated, never hand-edited
+
+A v8 source declares ONE archetype and the builder writes the generated part
+beside it (resolved through `sharedPartUri` / `sharedPartPath` in
+`lib/src/utils/zorphy_annotations.dart`). **Never edit a `.zorphy.dart` part or
+any other generator output by hand** — change the entity source and re-run
+`zfa build`. If a generated part is wrong, that is a zuraffa bug to report,
+not a file to patch.
+
 ## Hard rules
 
-- **Do not use the removed legacy one-shot generator.**
+- **Do not use the removed legacy one-shot generator (`zfa generate`); it is gone in v8.**
 - **Prefer `zfa make` over `zfa feature`.** `zfa feature scaffold` is only a wrapper over the feature preset.
-- **Do not hand-create entities.** Use `zfa entity create`.
+- **Do not hand-create entities.** Use `zfa entity create` with a Zorphy v3 archetype.
 - **Do not call `build_runner` directly in normal agent flows.** Use `zfa build`.
-- **Do not invent alternate folder structures.** Zuraffa v7 assumes a fixed domain root.
+- **Do not edit generated `.zorphy.dart` parts by hand.** Re-run `zfa build`.
 - **Never name a class or file with `Impl` (issue #2196).** The `*Impl` suffix (and a
   bare `class Impl`, or an `impl` token in a file name like `local_generator_impl.dart`)
   describes WHAT a class is mechanically instead of its ROLE, and reads horribly. Use the
@@ -259,9 +273,75 @@ This rule takes precedence over any desire to keep making incremental progress. 
 single un-fixed zfa gap invalidates the entire "zfa-only" contract, so one roadblock
 stops the whole workflow until zuraffa itself is repaired.
 
-## Fixed layout assumptions
+## v8 architecture: shipped foundation vs open roadmap
 
-Zuraffa v7 public docs assume:
+Documentation follows code and CI, not roadmap aspiration. Do not turn an open
+roadmap item into a shipped claim — link its issue and status instead.
+
+### Shipped in `8.0.0-dev.1`
+
+- **ZfaContext** (`lib/src/core/context/zfa_context.dart`) — the typed request
+  baggage carried through a use-case dispatch.
+- **Signals** (`lib/src/core/signals/`) — `Signal` / `SignalResult`, the
+  fine-grained reactive primitive behind view state.
+- **Typed onion middleware** (`lib/src/core/middleware/`) — `ZfaMiddleware`,
+  `MiddlewarePipeline`, `ZfaContext`, `NextUseCase`, plus the built-in
+  policy-gate / timeout-retry / telemetry-cost / cache-and-persistence
+  middleware, all exported from the public barrel.
+- **Reaction bus** (`lib/src/core/reactions/`) — `ZfaReaction` /
+  `ZfaReactionBus`.
+- **ID-slice + AsyncSlice state foundation** (`lib/src/core/state_vpc/`) —
+  `AsyncSlice<T>` (idle/loading/ready/failed) and the ID-sliced
+  `ZfaFeatureState` / `ZfaController` with typed
+  `dispatch(ZorphyIntent, ZfaContext)`.
+- **ZfaStore / ZfaTypeRegistry / typed `ZfaQuery<T>`**
+  (`lib/src/core/store/`) — the Zorphy-typed store, type registry and query
+  surface (issue #2156, **merged**), with cross-process `ZfaLink` transports
+  (issue #2157), the `ZfaCachePolicy` / `ZfaPersistenceAdapter` /
+  `CacheAndPersistenceMiddleware` (issue #2158), and identity/query correctness
+  invariants (issue #2223).
+- **Zorphy v3 codegen** — `zorphy` / `zorphy_annotation` `^3.0.0-dev.6`,
+  colocated `.zorphy.dart` parts (issue #2212).
+
+### Planned / under review — NOT shipped
+
+- **`<Entity>UiState` with `FormDraft<Patch>`** — the UiState acceptance tail
+  of #2160 is **unfinished**: `FormDraft` is not in the tree, and
+  `ZfaFeatureState` documents the `<Entity>UiState` pairing as a contract the
+  concrete state still has to fulfil. Do not claim UiState/FormDraft is done.
+- **v7→v8 migration codemod + upgrade corpus** (issue #2168, **open**) — the
+  migration gate is not shipped.
+- **`<500 LOC zfa verify` + speckit-tdd skills, deterministic structural guards
+  and the `8.0.0-dev.1` tag** (issue #2169, **open**) — the release gate is not
+  shipped. `plugins/tdd` is still present.
+- **Master roadmap** #2148 (epic, **open**) tracks the whole v8 program.
+
+### Removed in v8 (intentional breaks) and their replacements
+
+- **Legacy untyped hook system deleted** (issue #2176): `Hook`, `HookPhase`,
+  `HookContext`, `HookErrorPolicy`, `HookVetoException`, `HookRegistry`, and the
+  backward-compatible `FailureHook` / `FailureHookManager` / `FailureContext`,
+  plus the `Zuraffa.registerHook` / `unregisterHook` / `hooksEnabled` /
+  `registerFailureHook` / `unregisterFailureHook` / `disposeFailureHooks`
+  shims. **Replace with** the typed onion `ZfaMiddleware` / `MiddlewarePipeline`
+  / `ZfaContext` / `NextUseCase` contract from the public barrel. `UseCase.call`
+  now runs `execute` with cancellation and error wrapping only — no hook
+  metadata bag, no blocking/veto pre phase.
+- **`zfa generate` one-shot generator removed** (pre-v7, still gone). **Replace
+  with** `zfa entity create` → `zfa make` → `zfa build`.
+- **Standalone mock maps dissolved** (issue #2162). **Replace with**
+  `ZfaStore.backend<T>()` + `MockScenarioPolicy`.
+- **`ZfaDocument.id` (String) dropped** in favour of a typed `key` (v8 identity
+  change). Use `ZfaDocument.key`.
+
+The full v7→v8 migration walkthrough is tracked by #2168; until it lands, this
+section is the authoritative inventory.
+
+## Layout
+
+v8 keeps the conventional Zuraffa layout but no longer documents a single
+"fixed domain root" as a hard contract — the Zorphy-first archetypes and the
+colocated part generation are the contract:
 
 ```text
 lib/src/domain/entities/{entity_snake}/{entity_snake}.dart
@@ -273,11 +353,8 @@ Example:
 lib/src/domain/entities/product/product.dart
 ```
 
-Also assume:
-
-- fixed domain root: `lib/src/domain`
-- entities are Zorphy-first on public v7 surfaces
-- output examples should target `lib/src`, not custom architecture roots
+Output examples target `lib/src`. The entity source declares one Zorphy v3
+archetype; `zfa build` writes the colocated `.zorphy.dart` part.
 
 ## Spec Kit: Branch Naming
 
@@ -353,7 +430,7 @@ Handcraft only the parts that are intentionally manual, such as:
 Agents should treat these as the project memory surfaces:
 
 - **`.zfa.json`**: project defaults, plugin defaults, entity-first settings
-- **`.zfa/`**: canonical v7 memory for plans, runs, decisions, blueprints, manifests, and context
+- **`.zfa/`**: canonical project memory for plans, runs, decisions, blueprints, manifests, and context
 
 Canonical memory layout:
 
@@ -455,7 +532,7 @@ If you encounter older guidance, normalize it to:
 
 For a user coming from older Zuraffa docs, the shortest correct explanation is:
 
-> In v7, create the entity first, generate architecture with `zfa make`, and finish with `zfa build`. Treat `zfa feature` as a wrapper, not the primary workflow.
+> In v8, declare the entity with a Zorphy v3 archetype (`zfa entity create`), generate architecture with `zfa make`, and finish with `zfa build` to regenerate the colocated `.zorphy.dart` parts. Treat `zfa feature` as a wrapper, not the primary workflow.
 
 
 # Shared terminal (`herdr`)
@@ -554,6 +631,30 @@ for `dart test`; pass the flag anyway when you override it, and never raise
 the number on a host that also runs the forklift pool. CI carries the same
 flags in `.github/workflows`.
 <!-- test-concurrency:end -->
+
+<!-- repo-test-concurrency-override:begin -->
+## Test concurrency — THIS repo overrides the fleet `-j 2` default (issue #1994)
+
+The fleet guard above caps concurrency at 2 for `flutter test` and shows
+`dart test -j 2`. **This repository is the documented exception and MUST run
+its fast tier SERIAL.** `dart test` runs suites as isolates of one process, so
+`Directory.current` and `dart:io exitCode` are process-global; a parallel lane
+lets one suite's chdir window redirect every concurrent suite's relative-path
+I/O into its temp fixture (`dart_test.yaml` pins `concurrency: 1` for exactly
+this reason, and a CLI `-j 2` overrides that pin SILENTLY — issue #1994). Run
+the fast tier through the entrypoint, which owns the cap and refuses a parallel
+request:
+
+```sh
+dart run tools/run_fast_suite.dart          # fast tier, serial (CI's dart_core lane)
+dart test --preset=regression               # a slow tier, run directly when asked
+```
+
+Do NOT pass `-j 2` to `dart test` here. The fleet block is preserved verbatim
+above as fleet-owned governance; this note is the repo-specific correction the
+fleet file's own "MORE restrictive for this repo" clause allows. See
+`test/README.md` → "Loaded hosts: the serial fast lane and the budget ladder".
+<!-- repo-test-concurrency-override:end -->
 
 <!-- dependency-bump-rule:begin -->
 ## Publishing without a dependency bump is a no-op — file the upgrade chore
