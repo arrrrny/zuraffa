@@ -78,72 +78,27 @@ final class FeatureContract implements ZorphyEntityBase<String> {
     return other is FeatureContract &&
         this.id == other.id &&
         this.displayName == other.displayName &&
-        FeatureContract._zorphyCollectionEquals(
-          this.entities,
-          other.entities,
-        ) &&
+        ZorphyCollections.equals(this.entities, other.entities) &&
         this.boundary == other.boundary &&
-        FeatureContract._zorphyCollectionEquals(this.routes, other.routes) &&
+        ZorphyCollections.equals(this.routes, other.routes) &&
         this.xrayLayer == other.xrayLayer &&
-        FeatureContract._zorphyCollectionEquals(
-          this.argSchema,
-          other.argSchema,
-        );
+        ZorphyCollections.equals(this.argSchema, other.argSchema);
   }
 
   @override
   int get hashCode => Object.hashAll([
     id,
     displayName,
-    FeatureContract._zorphyCollectionHash(entities),
+    ZorphyCollections.hash(entities),
     boundary,
-    FeatureContract._zorphyCollectionHash(routes),
+    ZorphyCollections.hash(routes),
     xrayLayer,
-    FeatureContract._zorphyCollectionHash(argSchema),
+    ZorphyCollections.hash(argSchema),
   ]);
 
   @override
   String toString() =>
       'FeatureContract(id: $id, displayName: $displayName, entities: $entities, boundary: $boundary, routes: $routes, xrayLayer: $xrayLayer, argSchema: $argSchema)';
-
-  static bool _zorphyCollectionEquals(Object? a, Object? b) {
-    if (identical(a, b)) return true;
-    if (a is List && b is List) {
-      if (a.length != b.length) return false;
-      for (var i = 0; i < a.length; i++) {
-        if (a[i] != b[i]) return false;
-      }
-      return true;
-    }
-    if (a is Set && b is Set) {
-      if (a.length != b.length) return false;
-      return a.every(b.contains);
-    }
-    if (a is Map && b is Map) {
-      if (a.length != b.length) return false;
-      for (final entry in a.entries) {
-        if (!b.containsKey(entry.key) || b[entry.key] != entry.value) {
-          return false;
-        }
-      }
-      return true;
-    }
-    return false;
-  }
-
-  static int _zorphyCollectionHash(Object? value) {
-    if (value is List) return Object.hashAll(value);
-    if (value is Set) {
-      return value.fold<int>(0, (hash, element) => hash + element.hashCode);
-    }
-    if (value is Map) {
-      return value.entries.fold<int>(
-        0,
-        (hash, entry) => hash + Object.hash(entry.key, entry.value),
-      );
-    }
-    return value.hashCode;
-  }
 
   String get principalKey => id;
 
@@ -274,7 +229,7 @@ final class FeatureContract implements ZorphyEntityBase<String> {
     }
     final _xrayLayer = this.xrayLayer;
     if (_xrayLayer != null) {
-      map['xrayLayer'] = _xrayLayer is Enum ? _xrayLayer.name : _xrayLayer;
+      map['xrayLayer'] = _xrayLayer.name;
     }
     final _argSchema = this.argSchema;
     if (_argSchema != null) {
@@ -554,11 +509,17 @@ final class FeatureContractPatch implements ZorphyPatch<FeatureContract> {
     if (this.id.isSet) wire['id'] = this.id.valueOrNull;
     if (this.displayName.isSet)
       wire['displayName'] = this.displayName.valueOrNull;
-    if (this.entities.isSet) wire['entities'] = this.entities.valueOrNull;
+    if (this.entities.isSet)
+      wire['entities'] = this.entities.valueOrNull
+          ?.map((element) => element)
+          .toList();
     if (this.boundary.isSet) wire['boundary'] = this.boundary.valueOrNull;
     if (this.routes.isSet) wire['routes'] = this.routes.valueOrNull;
     if (this.xrayLayer.isSet) wire['xrayLayer'] = this.xrayLayer.valueOrNull;
-    if (this.argSchema.isSet) wire['argSchema'] = this.argSchema.valueOrNull;
+    if (this.argSchema.isSet)
+      wire['argSchema'] = this.argSchema.valueOrNull?.map(
+        (key, value) => MapEntry(key, value),
+      );
     return wire;
   }
 
@@ -580,15 +541,15 @@ final class FeatureContractPatch implements ZorphyPatch<FeatureContract> {
     if (previous.id != next.id) changes = changes.withId(next.id);
     if (previous.displayName != next.displayName)
       changes = changes.withDisplayName(next.displayName);
-    if (previous.entities != next.entities)
+    if (!zorphyCollectionEquals(previous.entities, next.entities))
       changes = changes.withEntities(next.entities);
     if (previous.boundary != next.boundary)
       changes = changes.withBoundary(next.boundary);
-    if (previous.routes != next.routes)
+    if (!zorphyCollectionEquals(previous.routes, next.routes))
       changes = changes.withRoutes(next.routes);
     if (previous.xrayLayer != next.xrayLayer)
       changes = changes.withXrayLayer(next.xrayLayer);
-    if (previous.argSchema != next.argSchema)
+    if (!zorphyCollectionEquals(previous.argSchema, next.argSchema))
       changes = changes.withArgSchema(next.argSchema);
     return changes;
   }
@@ -642,10 +603,12 @@ final class FeatureContractPatch implements ZorphyPatch<FeatureContract> {
       );
       entitiesValue = (() {
         if (rawValue == null) return PatchValue<List<String>?>.set(null);
-        final entitiesDecoded = ZorphyPatchWire.as<List<String>?>(
+        final entitiesDecoded = ZorphyPatchWire.listValue<String>(
           rawValue,
           '$prefix/entities',
           violations,
+          (element, elementPath, violations) =>
+              ZorphyPatchWire.as<String>(element, elementPath, violations),
         );
         return entitiesDecoded == null
             ? null
@@ -661,7 +624,7 @@ final class FeatureContractPatch implements ZorphyPatch<FeatureContract> {
       );
       boundaryValue = (() {
         if (rawValue == null) return PatchValue<SliceBoundary?>.set(null);
-        final boundaryDecoded = ZorphyPatchWire.as<SliceBoundary?>(
+        final boundaryDecoded = ZorphyPatchWire.as<SliceBoundary>(
           rawValue,
           '$prefix/boundary',
           violations,
@@ -680,7 +643,7 @@ final class FeatureContractPatch implements ZorphyPatch<FeatureContract> {
       );
       routesValue = (() {
         if (rawValue == null) return PatchValue<Set<String>?>.set(null);
-        final routesDecoded = ZorphyPatchWire.as<Set<String>?>(
+        final routesDecoded = ZorphyPatchWire.as<Set<String>>(
           rawValue,
           '$prefix/routes',
           violations,
@@ -699,7 +662,7 @@ final class FeatureContractPatch implements ZorphyPatch<FeatureContract> {
       );
       xrayLayerValue = (() {
         if (rawValue == null) return PatchValue<XRayLayer?>.set(null);
-        final xrayLayerDecoded = ZorphyPatchWire.as<XRayLayer?>(
+        final xrayLayerDecoded = ZorphyPatchWire.as<XRayLayer>(
           rawValue,
           '$prefix/xrayLayer',
           violations,
@@ -719,10 +682,14 @@ final class FeatureContractPatch implements ZorphyPatch<FeatureContract> {
       argSchemaValue = (() {
         if (rawValue == null)
           return PatchValue<Map<String, dynamic>?>.set(null);
-        final argSchemaDecoded = ZorphyPatchWire.as<Map<String, dynamic>?>(
+        final argSchemaDecoded = ZorphyPatchWire.mapValue<String, dynamic>(
           rawValue,
           '$prefix/argSchema',
           violations,
+          decodeKey: (key, keyPath, violations) =>
+              ZorphyPatchWire.as<String>(key, keyPath, violations),
+          decodeValue: (entry, entryPath, violations) =>
+              ZorphyPatchWire.as<dynamic>(entry, entryPath, violations),
         );
         return argSchemaDecoded == null
             ? null
