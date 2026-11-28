@@ -501,7 +501,19 @@ export 'src/core/middleware/telemetry_cost_middleware.dart'
         ZfaIntentMetadata,
         zfaIntentReplaySafe,
         zfaIntentName,
-        zfaIntentDigest;
+        zfaIntentDigest,
+        zfaIntentToWire;
+
+/// Pre-execution write-ahead journaling and crash-restart supervision
+/// (ZFA-015): the WAL journal, the journaling middleware, and the bounded
+/// supervisor. Exported here so the feature is reachable to consumers (lean
+/// core barrel check, #1661).
+export 'src/core/supervisor/zfa_wal_journal.dart'
+    show ZfaWalJournal, ZfaWalRecord, ZfaWalRecordType;
+export 'src/core/middleware/wal_replay_middleware.dart'
+    show WalReplayMiddleware;
+export 'src/core/supervisor/zfa_supervisor.dart'
+    show ZfaSupervisor, ZfaReplayHandler;
 
 /// DIGenerator — code_builder-based DI registration generation.
 export 'src/dda/plugins/di/di_generator.dart';
