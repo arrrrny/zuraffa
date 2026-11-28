@@ -72,7 +72,7 @@ class ZfaContext {
       cascadeDepth: 0,
       deadline: deadline,
       isBackground: false,
-      baggage: Map<String, String>.of(baggage),
+      baggage: Map<String, String>.unmodifiable(baggage),
     );
   }
 
@@ -156,7 +156,28 @@ class ZfaContext {
       cascadeDepth: cascadeDepth + cascadeIncrement,
       deadline: timeout != null ? Deadline.after(timeout) : deadline,
       isBackground: false,
-      baggage: {...this.baggage, ...baggage},
+      baggage: Map<String, String>.unmodifiable({...this.baggage, ...baggage}),
+    );
+  }
+
+  /// Create a child scope that links cancellation to this one but keeps this
+  /// scope's [span] (no new span) and baggage.
+  ///
+  /// Use this to give a unit of work its own cancellation scope — so disposing
+  /// the owner cancels only that work, never the caller's token or other work
+  /// sharing the caller context — without opening a telemetry span. The child
+  /// gets a fresh [ZfaCostLedger]; roll its spend back with
+  /// [ZfaCostLedger.absorb] once the work settles, the same way [childSpan]
+  /// does.
+  ZfaContext childScope() {
+    return ZfaContext._(
+      cancellation: cancellation.child(),
+      span: span,
+      cost: ZfaCostLedger(),
+      cascadeDepth: cascadeDepth,
+      deadline: deadline,
+      isBackground: isBackground,
+      baggage: Map<String, String>.unmodifiable(baggage),
     );
   }
 
