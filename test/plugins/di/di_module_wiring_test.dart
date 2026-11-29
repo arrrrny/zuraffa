@@ -47,10 +47,10 @@ void main() {
     );
   }
 
-  Future<void> generateDi() async {
+  Future<void> generateDi({bool force = true}) async {
     await DiPlugin(
       outputDir: outputDir,
-      options: const GeneratorOptions(dryRun: false, force: true),
+      options: GeneratorOptions(dryRun: false, force: force),
     ).generate(
       GeneratorConfig(
         name: 'Product',
@@ -104,4 +104,46 @@ void main() {
           'registry (#2254)',
     );
   });
+
+  test('the incremental (force:false) path connects the module seam exactly '
+      'once on re-run', () async {
+    // First pass (full regeneration) emits the module and writes the index.
+    await writeZorphyEntity();
+    await generateDi();
+
+    // Second pass over the existing index takes the incremental
+    // `_updateIndexFile` branch (force:false). The shared `moduleStatements`
+    // feed that branch too (via `extraStatements`), and the duplicate-statement
+    // no-op in `FunctionStatementAppendStrategy` must keep the re-run from
+    // double-appending — so each statement appears exactly once.
+    await generateDi(force: false);
+
+    final index = File('$outputDir/di/index.dart').readAsStringSync();
+
+    expect(
+      _countOccurrences(index, 'final registry = ZfaTypeRegistry();'),
+      1,
+      reason:
+          'the registry construction must appear exactly once after a '
+          'force:false re-run (#2254)',
+    );
+    expect(
+      _countOccurrences(index, 'registerSingleton<ZfaTypeRegistry>'),
+      1,
+      reason:
+          'the registry registration must appear exactly once after a '
+          'force:false re-run (#2254)',
+    );
+    expect(
+      _countOccurrences(index, 'registerProductModule(registry);'),
+      1,
+      reason:
+          'the module invocation must appear exactly once after a force:false '
+          're-run (#2254)',
+    );
+  });
 }
+
+/// Number of non-overlapping occurrences of [needle] in [haystack].
+int _countOccurrences(String haystack, String needle) =>
+    needle.allMatches(haystack).length;
