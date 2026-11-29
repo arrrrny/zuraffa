@@ -300,13 +300,17 @@ Future<void> main() async {
     // must carry the explicit bound.
     expect(
       testRun,
-      contains('--concurrency=2'),
+      contains('--concurrency=1'),
       reason:
-          'the pure-Dart unit lane must carry the bounded concurrency '
-          'flag: Directory.current and exitCode are no longer written by '
-          'the fast lane (pins B15/B16/B17, #2221), but the fleet\'s '
-          'shared-host resource ceiling still caps the fan at 2 — an '
-          'unbounded lane reproduces the #1994 spawn ceilings',
+          'the pure-Dart unit lane must run SERIAL (--concurrency=1): '
+          '#2221 flipped it to bounded-parallel on the premise that the '
+          'process-global CWD/exitCode causes were gone, but 15+ fast-lane '
+          'suites still resolve the package root through the process-global '
+          'Directory.current, and CwdMutex serializes only the writer '
+          'windows — a reader that does not hold the lock observes a '
+          "writer's chdir window, so the parallel lane reds the base "
+          'nondeterministically. The serial lane is the invariant '
+          'test/helpers/cwd_mutex.dart and AGENTS.md already document.',
     );
     expect(
       testRun,
@@ -412,12 +416,17 @@ Future<void> main() async {
     final doc = loadYaml(configFile.readAsStringSync()) as YamlMap;
     expect(
       doc['concurrency'],
-      2,
+      1,
       reason:
-          'the fast tier runs BOUNDED PARALLEL by default (#2221): the '
-          'process-global CWD/exitCode causes are gone (pins B15/B16/B17) '
-          'and the overlap regression (B18) proves isolation at the named '
-          'levels — the fleet shared-host cap is 2',
+          'the fast tier runs SERIAL by default (post-#2221 base repair): '
+          '#2221 flipped it to bounded parallel on the premise that the '
+          'process-global CWD causes were gone, but 15+ fast-lane suites '
+          'still resolve the package root through the process-global '
+          'Directory.current and CwdMutex serializes only the writer '
+          'windows — a reader that does not hold the lock observes a '
+          "writer's chdir window, so parallel reds the base "
+          'nondeterministically. The serial invariant is what '
+          'test/helpers/cwd_mutex.dart and AGENTS.md document',
     );
 
     // The sanctioned entrypoint owns the cap. Its logic is a pure
@@ -430,24 +439,27 @@ Future<void> main() async {
       reason:
           'the fast tier needs an entrypoint that owns the concurrency cap '
           '(issue #1994): `dart test -j 4` overrides dart_test.yaml\'s '
-          '`concurrency: 2` silently, so the cap is only real where it is '
+          '`concurrency: 1` silently, so the cap is only real where it is '
           'enforced',
     );
 
-    // The DEFAULT is the bounded parallel lane; the serial lane survives
-    // as the debugging option (issue #2221). The decision function is the
-    // one `main` takes, so this asserts the shipped path, not a copy.
+    // The DEFAULT and `--serial` are both the serial lane (`-j 1`) until the
+    // reader-hermeticity migration is complete; a parallel request above the
+    // bound is refused. The decision function is the one `main` takes, so
+    // this asserts the shipped path, not a copy.
     final parallel = decideFastSuite(['-j', '2']);
     expect(
       parallel.refusal,
-      isNull,
-      reason: 'the bounded parallel lane (-j 2) must RUN (#2221)',
+      isNotNull,
+      reason:
+          'a parallel request above the serial bound must be REFUSED '
+          '(#2221 migration incomplete): $parallel',
     );
-    final serial = decideFastSuite(['--serial']);
+    final serial = decideFastSuite(['-j', '1']);
     expect(
       serial.refusal,
       isNull,
-      reason: 'the serial debugging lane must RUN (#2221)',
+      reason: 'the serial fast lane (-j 1) must RUN',
     );
     expect(
       fastSuiteCommand(['test'], serial: true),
@@ -562,7 +574,7 @@ Future<void> main() async {
     final command = fastSuiteCommand(['test']);
     expect(
       command,
-      containsAllInOrder(['--exclude-tags', '-j', '2']),
+      containsAllInOrder(['--exclude-tags', '-j', '1']),
       reason:
           'the fast-tier run must pin the concurrency flag AND the CI '
           'lane\'s tag selector: $command',
@@ -601,10 +613,10 @@ Future<void> main() async {
     }
     expect(
       spawnedConcurrency,
-      ['2'],
+      ['1'],
       reason:
           'the spawned argv must carry EXACTLY ONE concurrency flag and it '
-          'must be the bounded value (-j 2) — a second flag (e.g. '
+          'must be the serial value (-j 1) — a second flag (e.g. '
           '--concurrency 8) would run the fast tier above the cap, the '
           'exact #1994 failure: '
           '$argv',
