@@ -56,6 +56,14 @@ class ZfaReactionBus {
 
   final List<ZfaReaction<dynamic, dynamic, dynamic>> _reactions = [];
 
+  /// The registered reactions, in registration order (the choreography graph).
+  ///
+  /// Exposed read-only so an MCP inspector can render the bus's wiring without
+  /// reaching into private state. The list is unmodifiable — a caller reads the
+  /// graph, it never rewires the bus through this view.
+  List<ZfaReaction<dynamic, dynamic, dynamic>> get reactions =>
+      List<ZfaReaction<dynamic, dynamic, dynamic>>.unmodifiable(_reactions);
+
   /// Register a reaction that fires when a use case of input [I] succeeds with
   /// output [O], mapping `(intent, output)` to the next intent.
   ZfaReaction<I, O, N>
