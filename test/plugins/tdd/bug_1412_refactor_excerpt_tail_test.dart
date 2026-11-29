@@ -77,7 +77,6 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   test('U-1412-1: a failing refactor step shows the failing-pass tail in the '

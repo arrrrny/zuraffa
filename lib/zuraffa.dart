@@ -501,7 +501,19 @@ export 'src/core/middleware/telemetry_cost_middleware.dart'
         ZfaIntentMetadata,
         zfaIntentReplaySafe,
         zfaIntentName,
-        zfaIntentDigest;
+        zfaIntentDigest,
+        zfaIntentToWire;
+
+/// Pre-execution write-ahead journaling and crash-restart supervision
+/// (ZFA-015): the WAL journal, the journaling middleware, and the bounded
+/// supervisor. Exported here so the feature is reachable to consumers (lean
+/// core barrel check, #1661).
+export 'src/core/supervisor/zfa_wal_journal.dart'
+    show ZfaWalJournal, ZfaWalRecord, ZfaWalRecordType;
+export 'src/core/middleware/wal_replay_middleware.dart'
+    show WalReplayMiddleware;
+export 'src/core/supervisor/zfa_supervisor.dart'
+    show ZfaSupervisor, ZfaReplayHandler;
 
 /// DIGenerator — code_builder-based DI registration generation.
 export 'src/dda/plugins/di/di_generator.dart';
@@ -544,11 +556,46 @@ export 'src/core/state_vpc/async_slice.dart';
 
 // ZfaFeatureState — ID-keyed AsyncSlice registry contract.
 export 'src/core/state_vpc/zfa_feature_state.dart';
+export 'src/core/state_vpc/zfa_ui_state.dart';
 
 // ZfaStore layer (ZFA-008) — descriptor-driven entity store, typed ZfaQuery<T>
 // and ZfaToggleIntent<T>, and the ZfaTypeRegistry that bridges T to its
 // generated ZorphyEntityDescriptor<T>.
 export 'src/core/store/index.dart';
+
+// MockScenarioPolicy (ZFA-014) — the closed @ZorphyUnion a mock-first ZfaStore
+// backend replays (nominal, failing, corruptBoundary, crashAfter).
+export 'src/core/mock/mock_scenario_policy.dart';
+
+// Cache & persistence layer (ZFA-010) — the @ZorphyUnion ZfaCachePolicy, the
+// reflection-free ZfaPersistenceAdapter and the CacheAndPersistenceMiddleware
+// that hydrates a ZfaStore from the adapter. The union ships as
+// `ZfaCachePolicy` because the name `CachePolicy` is already exported by the
+// v7 validity-strategy interface (the surface generated consumer code and the
+// import-resolution checker emit), and two bare same-name exports are an
+// ambiguous_export error — the #2153 precedent (ZfaMiddlewareContext) resolved
+// this collision class the same way.
+export 'src/core/cache_sync/cache_policy.dart'
+    show
+        ZfaCachePolicy,
+        ZfaCachePolicyNetworkOnly,
+        ZfaCachePolicyCacheFirst,
+        ZfaCachePolicyStaleWhileRevalidate,
+        ZfaCachePolicyOfflineFirst;
+export 'src/core/cache_sync/zfa_persistence_adapter.dart'
+    show ZfaPersistenceAdapter;
+export 'src/core/middleware/cache_and_persistence_middleware.dart'
+    show CacheAndPersistenceMiddleware;
+
+// Offline-first sync layer (ZFA-011) — the ZfaSyncOutbox that queues offline
+// `ZorphyPatch<T>` + `intentDigest()` mutations and the ZfaSyncWorker that
+// drains it with a deterministic three-way merge over the descriptor's
+// `conflictingPaths` / `composePatches` seam, emitting AppFailure.conflict on a
+// true field collision. Exported here so the feature is reachable to consumers
+// (lean core barrel check, #1661).
+export 'src/core/cache_sync/zfa_sync_outbox.dart'
+    show ZfaSyncOutbox, ZfaSyncEntry;
+export 'src/core/cache_sync/zfa_sync_worker.dart' show ZfaSyncWorker;
 
 // DualLayerPresenter — strict domain/view state separation.
 export 'src/state/presenter/dual_layer_presenter.dart';

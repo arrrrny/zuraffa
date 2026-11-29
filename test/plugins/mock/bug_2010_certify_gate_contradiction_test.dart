@@ -38,16 +38,13 @@ import 'mock_cli_guard.dart';
 
 void main() {
   late Directory tempDir;
-  var exitCodeAtEntry = 0;
 
   setUp(() async {
-    exitCodeAtEntry = CliRunner.lastDispatchedExitCode;
     tempDir = await Directory.systemTemp.createTemp('zfa_2010_');
     _scaffoldProduct(tempDir.path);
   });
 
   tearDown(() async {
-    exitCode = exitCodeAtEntry;
     // Restore the production analyze runner (static test seam).
     MockCertifier.analyzeRunnerOverride = null;
     if (tempDir.existsSync()) {

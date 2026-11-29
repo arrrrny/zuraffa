@@ -45,7 +45,6 @@ import '../helpers/tdd_fixture.dart';
 /// uses).
 int takeExitCode() {
   final code = CliRunner.lastDispatchedExitCode;
-  exitCode = 0;
   return code;
 }
 
@@ -211,7 +210,6 @@ void main() {
 
     tearDown(() {
       fx.dispose();
-      exitCode = 0;
     });
 
     test('the park note names the SUBJECT, not the generated test', () async {
@@ -343,7 +341,6 @@ void main() {
 
     tearDown(() {
       fx.dispose();
-      exitCode = 0;
     });
 
     /// Backdate every watched input (the #1544 watch set) behind [verdictAt]

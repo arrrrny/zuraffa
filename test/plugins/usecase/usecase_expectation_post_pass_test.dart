@@ -35,11 +35,9 @@ environment:
   sdk: ^3.11.0
 ''');
     runner = CliRunner(exitOnCompletion: false);
-    exitCode = 0;
   });
 
   tearDown(() {
-    exitCode = 0;
     if (workspace.existsSync()) {
       try {
         workspace.deleteSync(recursive: true);

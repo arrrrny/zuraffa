@@ -160,7 +160,6 @@ class $name {
 
   tearDown(() {
     if (tmp.existsSync()) tmp.deleteSync(recursive: true);
-    exitCode = 0;
   });
 
   test(

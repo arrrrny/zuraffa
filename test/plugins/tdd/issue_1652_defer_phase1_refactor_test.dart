@@ -77,7 +77,6 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   group('A1 — forward-run deferral', () {

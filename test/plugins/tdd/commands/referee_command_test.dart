@@ -90,7 +90,6 @@ void main() {
 
   tearDown(() {
     if (root.existsSync()) root.deleteSync(recursive: true);
-    exitCode = 0;
   });
 
   Future<String> run(List<String> args) async {

@@ -22,6 +22,8 @@ import 'package:args/command_runner.dart';
 import 'package:test/test.dart';
 import 'package:zuraffa/src/commands/route_verify_command.dart';
 
+import '../../helpers/exit_code_scope.dart';
+
 const _cliFixture = '''
 import 'package:go_router/go_router.dart';
 
@@ -120,32 +122,34 @@ Future<Directory> _writeProject({
   return project;
 }
 
-Future<Map<String, Object?>> _runVerify(
+Future<(Map<String, Object?>, int)> _runVerify(
   Directory project, {
   List<String> extraArgs = const [],
 }) async {
   final output = File('${project.path}/route-table.json');
-  exitCode = 0;
-  final runner = CommandRunner<void>('verify-test', 'test')
-    ..addCommand(RouteVerifyCommand(projectRoot: project.path));
-  await runner.run(['verify', '--json', '--out', output.path, ...extraArgs]);
+  final code = await withCapturedExitCode(() async {
+    final runner = CommandRunner<void>('verify-test', 'test')
+      ..addCommand(RouteVerifyCommand(projectRoot: project.path));
+    await runner.run(['verify', '--json', '--out', output.path, ...extraArgs]);
+  });
   final payload = jsonDecode(output.readAsStringSync()) as Map<String, Object?>;
-  return payload;
+  return (payload, code);
 }
 
 Future<String> _runVerifyPlain(Directory project) async {
   final stdoutCapture = StringBuffer();
-  exitCode = 0;
-  final runner = CommandRunner<void>('verify-test', 'test')
-    ..addCommand(RouteVerifyCommand(projectRoot: project.path));
-  await IOOverrides.runZoned(
-    () async {
-      await runner.run(['verify', '--plain']);
-    },
-    // The command writes via `stdout.writeln`, which routes through the
-    // overridden global `stdout` getter inside this zone.
-    stdout: () => _StringSinkStdout(stdoutCapture),
-  );
+  await withCapturedExitCode(() async {
+    final runner = CommandRunner<void>('verify-test', 'test')
+      ..addCommand(RouteVerifyCommand(projectRoot: project.path));
+    await IOOverrides.runZoned(
+      () async {
+        await runner.run(['verify', '--plain']);
+      },
+      // The command writes via `stdout.writeln`, which routes through the
+      // overridden global `stdout` getter inside this zone.
+      stdout: () => _StringSinkStdout(stdoutCapture),
+    );
+  });
   return stdoutCapture.toString();
 }
 
@@ -221,10 +225,6 @@ class _StringSinkStdout implements Stdout {
 }
 
 void main() {
-  tearDown(() {
-    exitCode = 0;
-  });
-
   group('bug 1060: honest verdicts', () {
     test('V1 (a): matching systems → verdict match, exit 0', () async {
       final project = await _writeProject(
@@ -233,9 +233,9 @@ void main() {
       );
       addTearDown(() => project.delete(recursive: true));
 
-      final payload = await _runVerify(project);
+      final (payload, code) = await _runVerify(project);
 
-      expect(exitCode, equals(0), reason: 'match must exit 0');
+      expect(code, equals(0), reason: 'match must exit 0');
       expect(payload['verdict'], equals('match'));
       expect(payload['drift'], hasLength(0));
       expect(payload['oneSided'], hasLength(0));
@@ -251,9 +251,9 @@ void main() {
         );
         addTearDown(() => project.delete(recursive: true));
 
-        final payload = await _runVerify(project);
+        final (payload, code) = await _runVerify(project);
 
-        expect(exitCode, equals(1), reason: 'drift must exit 1');
+        expect(code, equals(1), reason: 'drift must exit 1');
         expect(payload['verdict'], equals('drift'));
         final oneSided = (payload['oneSided']! as List)
             .cast<Map<String, Object?>>();
@@ -276,9 +276,9 @@ void main() {
       );
       addTearDown(() => project.delete(recursive: true));
 
-      final payload = await _runVerify(project);
+      final (payload, code) = await _runVerify(project);
 
-      expect(exitCode, equals(1), reason: 'drift must exit 1');
+      expect(code, equals(1), reason: 'drift must exit 1');
       expect(payload['verdict'], equals('drift'));
       final oneSided = (payload['oneSided']! as List)
           .cast<Map<String, Object?>>();
@@ -294,9 +294,9 @@ void main() {
       final project = await _writeProject(cliModules: {'product': _cliFixture});
       addTearDown(() => project.delete(recursive: true));
 
-      final payload = await _runVerify(project);
+      final (payload, code) = await _runVerify(project);
 
-      expect(exitCode, equals(2), reason: 'insufficient-input must exit 2');
+      expect(code, equals(2), reason: 'insufficient-input must exit 2');
       expect(payload['verdict'], equals('insufficient-input'));
       // The missing input is named, never a silent PASS.
       expect(
@@ -309,9 +309,9 @@ void main() {
       final project = await _writeProject(ddaRouter: _ddaFixture);
       addTearDown(() => project.delete(recursive: true));
 
-      final payload = await _runVerify(project);
+      final (payload, code) = await _runVerify(project);
 
-      expect(exitCode, equals(2), reason: 'insufficient-input must exit 2');
+      expect(code, equals(2), reason: 'insufficient-input must exit 2');
       expect(payload['verdict'], equals('insufficient-input'));
       expect(payload['missingInput'] as String?, isNotNull);
     });
@@ -322,9 +322,9 @@ void main() {
         final project = await _writeProject();
         addTearDown(() => project.delete(recursive: true));
 
-        final payload = await _runVerify(project);
+        final (payload, code) = await _runVerify(project);
 
-        expect(exitCode, equals(2), reason: 'insufficient-input must exit 2');
+        expect(code, equals(2), reason: 'insufficient-input must exit 2');
         expect(payload['verdict'], equals('insufficient-input'));
       },
     );
@@ -337,9 +337,9 @@ void main() {
         );
         addTearDown(() => project.delete(recursive: true));
 
-        await _runVerify(project, extraArgs: ['--strict']);
+        final (_, code) = await _runVerify(project, extraArgs: ['--strict']);
 
-        expect(exitCode, equals(1), reason: '--strict must fail the run');
+        expect(code, equals(1), reason: '--strict must fail the run');
       },
     );
 
@@ -417,12 +417,12 @@ List<RouteBase> homeShellRoute() => [
 ''',
       );
 
-      final payload = await _runVerify(project);
+      final (payload, code) = await _runVerify(project);
 
       // The shell branch routes count as CLI-side input, so the project is
       // no longer missing an input and the path sets agree → match.
       expect(payload['verdict'], equals('match'));
-      expect(exitCode, equals(0));
+      expect(code, equals(0));
     });
   });
 }

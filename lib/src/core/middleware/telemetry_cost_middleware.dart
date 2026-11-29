@@ -69,6 +69,27 @@ String? zfaIntentDigest(Object intent) {
   return null;
 }
 
+/// Reads the wire form from [intent]'s `toWire()`, or `null` when the intent
+/// exposes no `toWire()` map (ZFA-015).
+///
+/// Generated `@ZorphyIntent` classes carry a `toWire()` map; a hand-written
+/// intent may not. A non-map `toWire()` result is ignored, and a missing member
+/// yields `null` — the WAL journal records the intent without a wire payload
+/// rather than failing the call.
+Map<String, Object?>? zfaIntentToWire(Object intent) {
+  try {
+    final dynamic value = intent;
+    final wire = value.toWire();
+    if (wire is Map<String, Object?>) return wire;
+    if (wire is Map) {
+      return wire.map((key, value) => MapEntry('$key', value));
+    }
+  } on NoSuchMethodError {
+    // No `toWire()` — the intent carries no wire form.
+  }
+  return null;
+}
+
 /// Built-in middleware that opens a child [TelemetrySpan] around `next`
 /// (ZFA-006).
 ///

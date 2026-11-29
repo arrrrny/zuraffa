@@ -73,7 +73,6 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   test('gen keeps the plain package:test import surface for a pure-Dart '
