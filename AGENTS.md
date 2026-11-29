@@ -293,7 +293,9 @@ roadmap item into a shipped claim — link its issue and status instead.
 - **ID-slice + AsyncSlice state foundation** (`lib/src/core/state_vpc/`) —
   `AsyncSlice<T>` (idle/loading/ready/failed) and the ID-sliced
   `ZfaFeatureState` / `ZfaController` with typed
-  `dispatch(ZorphyIntent, ZfaContext)`.
+  `dispatch(ZorphyIntent, ZfaContext)`, plus the typed `ZfaUiState<T>` active-query,
+  principal-key, edit-draft, non-committing preview, atomic commit, invert-based undo,
+  and signal-disposal contract (issue #2224).
 - **ZfaStore / ZfaTypeRegistry / typed `ZfaQuery<T>`**
   (`lib/src/core/store/`) — the Zorphy-typed store, type registry and query
   surface (issue #2156, **merged**), with cross-process `ZfaLink` transports
@@ -305,10 +307,6 @@ roadmap item into a shipped claim — link its issue and status instead.
 
 ### Planned / under review — NOT shipped
 
-- **`<Entity>UiState` with `FormDraft<Patch>`** — the UiState acceptance tail
-  of #2160 is **unfinished**: `FormDraft` is not in the tree, and
-  `ZfaFeatureState` documents the `<Entity>UiState` pairing as a contract the
-  concrete state still has to fulfil. Do not claim UiState/FormDraft is done.
 - **v7→v8 migration codemod + upgrade corpus** (issue #2168, **open**) — the
   migration gate is not shipped.
 - **`<500 LOC zfa verify` + speckit-tdd skills, deterministic structural guards

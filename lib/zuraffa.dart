@@ -556,6 +556,7 @@ export 'src/core/state_vpc/async_slice.dart';
 
 // ZfaFeatureState — ID-keyed AsyncSlice registry contract.
 export 'src/core/state_vpc/zfa_feature_state.dart';
+export 'src/core/state_vpc/zfa_ui_state.dart';
 
 // ZfaStore layer (ZFA-008) — descriptor-driven entity store, typed ZfaQuery<T>
 // and ZfaToggleIntent<T>, and the ZfaTypeRegistry that bridges T to its
