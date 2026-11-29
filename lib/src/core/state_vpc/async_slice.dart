@@ -24,7 +24,7 @@ part 'async_slice.zorphy.dart';
 ///   asyncSliceIdle: (_) => 'idle',
 ///   asyncSliceLoading: (_) => 'loading',
 ///   asyncSliceReady: (s) => 'ready:${s.data}',
-///   asyncSliceFailed: (s) => 'failed:${s.appFailure.message}',
+///   asyncSliceFailed: (s) => 'failed:${s.failure.message}',
 /// );
 /// ```
 ///
@@ -41,7 +41,7 @@ abstract class $AsyncSlice<T> {
     @ZorphyDomainBool() bool isRefreshing = false,
   }) => $AsyncSliceReady<T>(data: data, isRefreshing: isRefreshing);
 
-  factory $AsyncSlice.failed(Object? failure, {Object? staleData}) =>
+  factory $AsyncSlice.failed(AppFailure failure, {T? staleData}) =>
       $AsyncSliceFailed<T>(failure: failure, staleData: staleData);
 }
 
@@ -71,41 +71,11 @@ class $AsyncSliceReady<T> implements $AsyncSlice<T> {
 
 /// The load failed. [staleData] carries the last known value, when any, so a
 /// view can keep rendering it through the error.
-///
-/// WORKAROUND (zuraffa/zorphy#351): zorphy's `@ZorphyUnion` emitter renders a
-/// variant field whose type is another union root (`AppFailure`) as
-/// `InvalidType`, and drops the `?` on a nullable generic field (`T?` becomes
-/// `T`), so both [failure] and [staleData] are stored as `Object?` and
-/// re-typed through [appFailure] / [stale]. The public factory still accepts
-/// the same values.
 @ZorphyValue()
 class $AsyncSliceFailed<T> implements $AsyncSlice<T> {
-  final Object? failure;
+  final AppFailure failure;
 
-  final Object? staleData;
+  final T? staleData;
 
   const $AsyncSliceFailed({required this.failure, this.staleData});
-}
-
-/// Typed views of [AsyncSliceFailed]'s `Object?` fields (see the workaround
-/// note on the variant): [appFailure] is the carried [AppFailure], [stale] the
-/// last known value.
-extension AsyncSliceFailedAccessors<T> on AsyncSliceFailed<T> {
-  AppFailure get appFailure {
-    assert(
-      failure is AppFailure,
-      'AsyncSliceFailed.failure must be an AppFailure, got '
-      '${failure.runtimeType}.',
-    );
-    return failure as AppFailure;
-  }
-
-  T? get stale {
-    assert(
-      staleData == null || staleData is T,
-      'AsyncSliceFailed.staleData must be a T?, got '
-      '${staleData.runtimeType}.',
-    );
-    return staleData as T?;
-  }
 }
