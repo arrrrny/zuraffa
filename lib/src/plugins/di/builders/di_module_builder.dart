@@ -28,9 +28,12 @@ class DiModuleBuilder {
   /// Builds the `di/<entitySnake>_module.dart` content for [entityName].
   ///
   /// The emitted library imports the entity source (resolved relative to the
-  /// `di/` directory) and the zuraffa barrel, and exposes
+  /// `di/` directory) and the flavor-resolved core [coreImport] barrel (see
+  /// `DiPlugin._resolveCoreImport` — `zuraffa_flutter` for Flutter targets,
+  /// issue #512), and exposes
   /// `void register<Entity>Module(ZfaTypeRegistry registry)`.
   String buildModuleFile({
+    String coreImport = 'package:zuraffa/zuraffa.dart',
     required String entityName,
     required String entitySnake,
   }) {
@@ -58,7 +61,7 @@ class DiModuleBuilder {
     final library = specLibrary.library(
       specs: [module],
       directives: [
-        Directive.import('package:zuraffa/zuraffa.dart'),
+        Directive.import(coreImport),
         Directive.import('../domain/entities/$entitySnake/$entitySnake.dart'),
       ],
     );

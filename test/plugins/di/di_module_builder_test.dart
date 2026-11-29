@@ -65,7 +65,28 @@ void main() {
       }
     });
 
+    /// Writes the fixture entity at the canonical path the module imports.
+    /// [zorphy] declares the `@ZorphyEntity` archetype — the precondition for
+    /// `<Entity>descriptor` to exist.
+    Future<void> writeEntity({bool zorphy = true}) async {
+      final file = File('$outputDir/domain/entities/product/product.dart');
+      await file.create(recursive: true);
+      await file.writeAsString(
+        zorphy
+            ? "import 'package:zorphy_annotation/zorphy_annotation.dart';\n\n"
+                  '@ZorphyEntity(principalKey: #id)\n'
+                  'abstract class \$Product {\n'
+                  '  String get id;\n'
+                  '}\n'
+            : 'class Product {\n'
+                  '  final String id;\n'
+                  '  const Product({required this.id});\n'
+                  '}\n',
+      );
+    }
+
     test('emits di/<entity>_module.dart registering the descriptor', () async {
+      await writeEntity();
       final plugin = DiPlugin(
         outputDir: outputDir,
         options: const GeneratorOptions(
@@ -90,6 +111,137 @@ void main() {
       expect(
         moduleFile.readAsStringSync(),
         contains('registry.register<Product>(Product.descriptor)'),
+      );
+    });
+
+    test('emits no module for a plain entity without @ZorphyEntity', () async {
+      await writeEntity(zorphy: false);
+      final plugin = DiPlugin(
+        outputDir: outputDir,
+        options: const GeneratorOptions(
+          dryRun: false,
+          force: true,
+          verbose: false,
+        ),
+      );
+
+      await plugin.generate(
+        GeneratorConfig(
+          name: 'Product',
+          methods: const ['get'],
+          generateDi: true,
+          outputDir: outputDir,
+        ),
+      );
+
+      // `Product.descriptor` only exists on a Zorphy entity — emitting the
+      // module for a plain one emits code that cannot compile.
+      expect(
+        File('$outputDir/di/product_module.dart').existsSync(),
+        isFalse,
+        reason: 'a plain entity has no descriptor to register',
+      );
+    });
+
+    test(
+      '#512: the emitted module imports the flavor-resolved core barrel',
+      () async {
+        await writeEntity();
+        final plugin = DiPlugin(
+          outputDir: outputDir,
+          options: const GeneratorOptions(
+            dryRun: false,
+            force: true,
+            verbose: false,
+          ),
+        );
+
+        // Pure-Dart target: pubspec without `flutter:` → zuraffa core.
+        await File('${tempDir.path}/pubspec.yaml').writeAsString('''
+name: di_module_pure_dart_fixture
+environment:
+  sdk: ^3.11.0
+''');
+        await plugin.generate(
+          GeneratorConfig(
+            name: 'Product',
+            methods: const ['get'],
+            generateDi: true,
+            outputDir: outputDir,
+          ),
+        );
+        final pureContent = File(
+          '$outputDir/di/product_module.dart',
+        ).readAsStringSync();
+        expect(pureContent, contains("import 'package:zuraffa/zuraffa.dart';"));
+        expect(
+          pureContent,
+          isNot(contains('zuraffa_flutter')),
+          reason: 'pure-Dart targets must not reference zuraffa_flutter (#512)',
+        );
+
+        // Flutter target: pubspec with `flutter:` → zuraffa_flutter barrel.
+        await File('${tempDir.path}/pubspec.yaml').writeAsString('''
+name: di_module_flutter_fixture
+environment:
+  sdk: ^3.11.0
+dependencies:
+  flutter:
+    sdk: flutter
+  zuraffa_flutter: ^6.1.0
+''');
+        await plugin.generate(
+          GeneratorConfig(
+            name: 'Product',
+            methods: const ['get'],
+            generateDi: true,
+            outputDir: outputDir,
+          ),
+        );
+        final flutterContent = File(
+          '$outputDir/di/product_module.dart',
+        ).readAsStringSync();
+        expect(
+          flutterContent,
+          contains("import 'package:zuraffa_flutter/zuraffa_flutter.dart';"),
+        );
+      },
+    );
+
+    test('--revert deletes di/<entity>_module.dart', () async {
+      await writeEntity();
+      final plugin = DiPlugin(
+        outputDir: outputDir,
+        options: const GeneratorOptions(
+          dryRun: false,
+          force: true,
+          verbose: false,
+        ),
+      );
+      final config = GeneratorConfig(
+        name: 'Product',
+        methods: const ['get'],
+        generateDi: true,
+        outputDir: outputDir,
+      );
+
+      await plugin.generate(config);
+      final moduleFile = File('$outputDir/di/product_module.dart');
+      expect(moduleFile.existsSync(), isTrue);
+
+      await plugin.generate(
+        GeneratorConfig(
+          name: 'Product',
+          methods: const ['get'],
+          generateDi: true,
+          revert: true,
+          outputDir: outputDir,
+        ),
+      );
+      expect(
+        moduleFile.existsSync(),
+        isFalse,
+        reason: 'the revert sweep must remove the emitted module',
       );
     });
   });
