@@ -4,6 +4,12 @@ Tests are split into a **fast unit suite** (default) and **slow tiers**
 (E2E generation, full CLI runs, property/benchmark). This keeps day-to-day
 feedback quick while still letting you target exactly the slice you care about.
 
+**Toolchain:** CI runs the fast tier on **Dart 3.13.3** (`.github/workflows/ci.yaml`
+`dart-lang/setup-dart` `sdk: "3.13.3"`) and resolves with
+`dart pub get --enforce-lockfile --no-example`. Match that SDK locally so the
+formatter and analyzer agree with CI; the published package floor stays
+`environment: sdk: ^3.11.0`, but this repository's own lanes run 3.13.3.
+
 ## Tiers
 
 | Tier        | Tag             | Folder(s)                                  | Speed  |
