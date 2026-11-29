@@ -143,7 +143,7 @@ void main() {
         ],
       );
       final json = report.toJson();
-      expect(json['schema'], 'proof-chain.v1');
+      expect(json['schema'], 'proof-chain.v2');
       expect(json['ok'], isFalse);
       expect(json['exitClass'], 'drift');
       expect(json['exitCode'], 1);
