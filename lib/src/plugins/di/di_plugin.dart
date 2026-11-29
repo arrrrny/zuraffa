@@ -8,6 +8,7 @@ import 'dart:io';
 import '../../commands/modular_di_command.dart';
 import '../../core/ast/append_executor.dart';
 import '../../core/ast/ast_helper.dart';
+import '../../core/ast/file_parser.dart';
 import '../../core/ast/strategies/append_strategy.dart';
 import '../../core/generator_options.dart';
 import '../../core/plugin_system/capability.dart';
@@ -23,6 +24,7 @@ import '../../skew/skew_contract.dart';
 import '../../utils/file_utils.dart';
 import '../../utils/project_flavor.dart';
 import '../../utils/string_utils.dart';
+import 'builders/di_module_builder.dart';
 import 'builders/package_registrar_builder.dart';
 import 'builders/registration_builder.dart';
 import 'builders/service_locator_builder.dart';
@@ -289,6 +291,18 @@ class DiPlugin extends FileGeneratorPlugin implements CliAwarePlugin {
 
     if (config.generateUseCase) {
       files.addAll(await _generateUseCaseDIFiles(config, fs));
+    }
+
+    // Issue #2165 (ZFA-017): an entity-based feature emits a
+    // `di/<entity>_module.dart` that registers the generated
+    // `<Entity>descriptor` into the ZfaTypeRegistry, so mock-first
+    // ZfaStore.backend<T>() / ZfaQuery<T> surfaces resolve the entity
+    // without naming it. Pure code_builder; idempotent by the registry's
+    // identical-descriptor no-op contract. Emitted only for a `@ZorphyEntity`
+    // — a plain entity has no `descriptor`, and the module would not compile.
+    if (config.isEntityBased) {
+      final moduleFile = await _generateEntityModule(config, fs);
+      if (moduleFile != null) files.add(moduleFile);
     }
 
     var emitSimulationBinding = false;
@@ -1206,6 +1220,110 @@ class DiPlugin extends FileGeneratorPlugin implements CliAwarePlugin {
       }
     }
     return defaultDomain;
+  }
+
+  /// Emits `di/<entity>_module.dart` for a Zorphy v3 entity.
+  ///
+  /// The module's only statement is `registry.register<Entity>(Entity.descriptor)`,
+  /// and `<Entity>descriptor` exists only on a `@ZorphyEntity` (the zorphy
+  /// builder splices the `static const` into the entity's shared part). A
+  /// plain/legacy entity has no such member, so emitting the module for one
+  /// produces code that cannot compile — the downstream compile gate caught
+  /// exactly that. Returns `null` (no file) when the entity source does not
+  /// declare `@ZorphyEntity`; re-running `zfa make --di` after `zfa build`
+  /// picks the module up.
+  Future<GeneratedFile?> _generateEntityModule(
+    GeneratorConfig config,
+    FileSystem fs,
+  ) async {
+    final entityName = config.name;
+    final entitySnake = config.nameSnake;
+    final entityPath = path.join(
+      outputDir,
+      'domain',
+      'entities',
+      entitySnake,
+      '$entitySnake.dart',
+    );
+    final diPath = path.join(outputDir, 'di', '${entitySnake}_module.dart');
+    if (!config.revert &&
+        (!await fs.exists(entityPath) ||
+            !await _declaresZorphyEntity(entityPath, fs))) {
+      // The entity is plain now (or gone): a previously generated
+      // `di/<entity>_module.dart` still references the removed
+      // `<Entity>descriptor` and would not compile. Remove the
+      // generator-owned module through FileUtils so its transaction and
+      // dry-run behavior are preserved; a fresh plain entity (no module on
+      // disk) is a no-op delete.
+      final removed = await FileUtils.deleteFile(
+        diPath,
+        'di_module',
+        dryRun: options.dryRun,
+        verbose: options.verbose,
+        fileSystem: fs,
+      );
+      if (options.verbose && removed.action == 'deleted') {
+        print(
+          '  ⏭ Removed di/${entitySnake}_module.dart — $entitySnake.dart no '
+          'longer declares @ZorphyEntity, so it has no $entityName.descriptor '
+          'to register',
+        );
+      }
+      return null;
+    }
+    final builder = const DiModuleBuilder();
+    final content = builder.buildModuleFile(
+      coreImport: _coreImport,
+      entityName: entityName,
+      entitySnake: entitySnake,
+    );
+    return FileUtils.writeFile(
+      diPath,
+      content,
+      'di_module',
+      force: true,
+      dryRun: options.dryRun,
+      verbose: options.verbose,
+      revert: config.revert,
+      fileSystem: fs,
+    );
+  }
+
+  /// Whether the entity source at [entityPath] declares the `@ZorphyEntity`
+  /// archetype on its target declaration — the precondition for
+  /// `<Entity>descriptor` to exist.
+  ///
+  /// Inspects the parsed declaration's annotations rather than the raw source
+  /// text: a `@ZorphyEntity` mentioned only in a comment or string literal
+  /// (e.g. `// Previously used @ZorphyEntity.`) must NOT enable generation,
+  /// because the plain class has no `descriptor` and the emitted module would
+  /// not compile. A source that does not parse falls back to the conservative
+  /// raw-text check so a parser edge case never silently drops a real entity.
+  Future<bool> _declaresZorphyEntity(String entityPath, FileSystem fs) async {
+    final source = await fs.read(entityPath);
+    final parseResult = const FileParser().parseSource(
+      source,
+      path: entityPath,
+    );
+    final unit = parseResult.unit;
+    if (unit == null) {
+      return RegExp(r'@ZorphyEntity\b').hasMatch(source);
+    }
+    for (final declaration in unit.declarations) {
+      if (declaration is! ast.ClassDeclaration) continue;
+      for (final annotation in declaration.metadata) {
+        if (_annotationName(annotation) == 'ZorphyEntity') return true;
+      }
+    }
+    return false;
+  }
+
+  /// The simple name an annotation refers to — `ZorphyEntity` for both
+  /// `@ZorphyEntity` and `@ZorphyEntity(...)`, and the trailing segment of a
+  /// prefixed form (`@zorphy.ZorphyEntity` → `ZorphyEntity`).
+  String _annotationName(ast.Annotation annotation) {
+    final name = annotation.name.name;
+    return name.split('.').last;
   }
 
   Future<List<GeneratedFile>> _generateEntityUseCaseDIFiles(
