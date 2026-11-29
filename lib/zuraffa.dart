@@ -501,7 +501,19 @@ export 'src/core/middleware/telemetry_cost_middleware.dart'
         ZfaIntentMetadata,
         zfaIntentReplaySafe,
         zfaIntentName,
-        zfaIntentDigest;
+        zfaIntentDigest,
+        zfaIntentToWire;
+
+/// Pre-execution write-ahead journaling and crash-restart supervision
+/// (ZFA-015): the WAL journal, the journaling middleware, and the bounded
+/// supervisor. Exported here so the feature is reachable to consumers (lean
+/// core barrel check, #1661).
+export 'src/core/supervisor/zfa_wal_journal.dart'
+    show ZfaWalJournal, ZfaWalRecord, ZfaWalRecordType;
+export 'src/core/middleware/wal_replay_middleware.dart'
+    show WalReplayMiddleware;
+export 'src/core/supervisor/zfa_supervisor.dart'
+    show ZfaSupervisor, ZfaReplayHandler;
 
 /// DIGenerator — code_builder-based DI registration generation.
 export 'src/dda/plugins/di/di_generator.dart';
@@ -549,6 +561,10 @@ export 'src/core/state_vpc/zfa_feature_state.dart';
 // and ZfaToggleIntent<T>, and the ZfaTypeRegistry that bridges T to its
 // generated ZorphyEntityDescriptor<T>.
 export 'src/core/store/index.dart';
+
+// MockScenarioPolicy (ZFA-014) — the closed @ZorphyUnion a mock-first ZfaStore
+// backend replays (nominal, failing, corruptBoundary, crashAfter).
+export 'src/core/mock/mock_scenario_policy.dart';
 
 // Cache & persistence layer (ZFA-010) — the @ZorphyUnion ZfaCachePolicy, the
 // reflection-free ZfaPersistenceAdapter and the CacheAndPersistenceMiddleware
