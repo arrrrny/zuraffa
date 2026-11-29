@@ -586,6 +586,16 @@ export 'src/core/cache_sync/zfa_persistence_adapter.dart'
 export 'src/core/middleware/cache_and_persistence_middleware.dart'
     show CacheAndPersistenceMiddleware;
 
+// Offline-first sync layer (ZFA-011) — the ZfaSyncOutbox that queues offline
+// `ZorphyPatch<T>` + `intentDigest()` mutations and the ZfaSyncWorker that
+// drains it with a deterministic three-way merge over the descriptor's
+// `conflictingPaths` / `composePatches` seam, emitting AppFailure.conflict on a
+// true field collision. Exported here so the feature is reachable to consumers
+// (lean core barrel check, #1661).
+export 'src/core/cache_sync/zfa_sync_outbox.dart'
+    show ZfaSyncOutbox, ZfaSyncEntry;
+export 'src/core/cache_sync/zfa_sync_worker.dart' show ZfaSyncWorker;
+
 // DualLayerPresenter — strict domain/view state separation.
 export 'src/state/presenter/dual_layer_presenter.dart';
 
