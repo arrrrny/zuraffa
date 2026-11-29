@@ -208,6 +208,83 @@ dependencies:
       },
     );
 
+    test('removes a stale di/<entity>_module.dart when the entity becomes '
+        'plain', () async {
+      // Generate a module for an annotated Product, then replace the entity
+      // with the plain fixture and generate again: the previous
+      // product_module.dart still references the removed Product.descriptor
+      // and would not compile, so the plain path must remove it.
+      await writeEntity();
+      final plugin = DiPlugin(
+        outputDir: outputDir,
+        options: const GeneratorOptions(
+          dryRun: false,
+          force: true,
+          verbose: false,
+        ),
+      );
+      final config = GeneratorConfig(
+        name: 'Product',
+        methods: const ['get'],
+        generateDi: true,
+        outputDir: outputDir,
+      );
+
+      await plugin.generate(config);
+      final moduleFile = File('$outputDir/di/product_module.dart');
+      expect(moduleFile.existsSync(), isTrue);
+
+      // Entity becomes plain; a fresh generation must sweep the stale module.
+      await writeEntity(zorphy: false);
+      await plugin.generate(config);
+      expect(
+        moduleFile.existsSync(),
+        isFalse,
+        reason:
+            'the obsolete module references a descriptor that no longer '
+            'exists and must be removed',
+      );
+    });
+
+    test('a plain entity whose source only mentions @ZorphyEntity in a '
+        'comment emits no module', () async {
+      // The raw-text check would match the comment and emit
+      // Product.descriptor for a class that has none — the module would not
+      // compile. Declaration-aware detection must skip it.
+      final file = File('$outputDir/domain/entities/product/product.dart');
+      await file.create(recursive: true);
+      await file.writeAsString(
+        '// Previously used @ZorphyEntity.\n'
+        'class Product {\n'
+        '  final String id;\n'
+        '  const Product({required this.id});\n'
+        '}\n',
+      );
+      final plugin = DiPlugin(
+        outputDir: outputDir,
+        options: const GeneratorOptions(
+          dryRun: false,
+          force: true,
+          verbose: false,
+        ),
+      );
+
+      await plugin.generate(
+        GeneratorConfig(
+          name: 'Product',
+          methods: const ['get'],
+          generateDi: true,
+          outputDir: outputDir,
+        ),
+      );
+
+      expect(
+        File('$outputDir/di/product_module.dart').existsSync(),
+        isFalse,
+        reason: '@ZorphyEntity in a comment must not enable generation',
+      );
+    });
+
     test('--revert deletes di/<entity>_module.dart', () async {
       await writeEntity();
       final plugin = DiPlugin(
