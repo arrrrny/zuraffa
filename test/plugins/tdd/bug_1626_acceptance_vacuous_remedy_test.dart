@@ -41,7 +41,6 @@
 //   U-1626-a3 — the unit-lane refusal is unchanged (contract
 //        preservation): outcome-assertion wording, `marker if present`,
 //        no hand-step vocabulary.
-import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:zuraffa/src/cli/cli_runner.dart';
@@ -92,7 +91,6 @@ void main() {
 
     tearDown(() {
       fx.dispose();
-      exitCode = 0;
     });
 
     test('U-1626-a1: the acceptance refusal names the hand step with BOTH '

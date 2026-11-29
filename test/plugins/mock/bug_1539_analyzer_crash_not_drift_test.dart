@@ -277,16 +277,13 @@ void main() {
 
   group('CLI — the cycle must not stop on a crashed analyze (#1539)', () {
     late Directory tempDir;
-    var exitCodeAtEntry = 0;
 
     setUp(() async {
-      exitCodeAtEntry = CliRunner.lastDispatchedExitCode;
       tempDir = await Directory.systemTemp.createTemp('mock_certify_1539_');
       await _scaffoldProduct(tempDir.path);
     });
 
     tearDown(() async {
-      exitCode = exitCodeAtEntry;
       // Restore the production analyze runner (static test seam).
       MockCertifier.analyzeRunnerOverride = null;
       if (tempDir.existsSync()) {
@@ -332,7 +329,6 @@ void main() {
         contains('zfa mock verify'),
         reason: 'the disclosure names the re-proof path',
       );
-      exitCode = exitCodeAtEntry;
     }, timeout: const Timeout(Duration(minutes: 3)));
 
     test('U-1539-6: mock verify shares the classification — exit 0 + the '
@@ -340,7 +336,6 @@ void main() {
       MockCertifier.analyzeRunnerOverride = (files, cwd) async =>
           (exitCode: 0, output: 'ok');
       await runCli(['mock', 'create', 'Product']);
-      exitCode = exitCodeAtEntry;
 
       MockCertifier.analyzeRunnerOverride = (files, cwd) async =>
           (exitCode: 1, output: _crashOutput);
@@ -355,7 +350,6 @@ void main() {
       );
       expect(out, contains('UNVERIFIED'));
       expect(out, isNot(contains('--> fix:')));
-      exitCode = exitCodeAtEntry;
     }, timeout: const Timeout(Duration(minutes: 3)));
 
     test('U-1539-7: mock create --certify --json discloses the unverified '
@@ -385,7 +379,6 @@ void main() {
             'a machine consumer must be able to tell a compiler-verified '
             'mock from one certified on structure alone',
       );
-      exitCode = exitCodeAtEntry;
     }, timeout: const Timeout(Duration(minutes: 3)));
   });
 

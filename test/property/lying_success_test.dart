@@ -66,7 +66,6 @@ void main() {
 
   for (final commandName in commandsUnderTest) {
     test('$commandName exits non-zero on bare invocation', () async {
-      exitCode = 0;
       var threw = false;
       try {
         await runner.run([commandName]);

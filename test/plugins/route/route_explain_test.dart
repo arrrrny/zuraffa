@@ -35,6 +35,8 @@ import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:zuraffa/src/cli/exit_protocol.dart';
+
+import '../../helpers/exit_code_scope.dart';
 import 'package:zuraffa/src/commands/route_command.dart';
 import 'package:zuraffa/src/commands/route_verify_command.dart';
 import 'package:zuraffa/src/plugins/route/route_plugin.dart';
@@ -327,8 +329,15 @@ dependencies:
             ),
           );
 
+        // A bare CommandRunner dispatch: the hermetic exit span captures
+        // the global exitCode the command wrote (#2221 — the global is
+        // process-wide and a concurrent suite's reset must not be read).
+        var captured = 0;
         final out = await capturePrints(
-          () => runner.run(['route', 'create', 'Product', '--shell', 'bogus']),
+          () async => captured = await withCapturedExitCode(
+            () =>
+                runner.run(['route', 'create', 'Product', '--shell', 'bogus']),
+          ),
         );
 
         // The issue's "exit 64" through the ratified protocol: legacy 64
@@ -339,7 +348,7 @@ dependencies:
           equals(ExitProtocol.usage),
         );
         expect(
-          exitCode,
+          captured,
           equals(ExitProtocol.usage),
           reason: 'unknown shell name is a usage-class rejection',
         );
@@ -351,7 +360,6 @@ dependencies:
           ).existsSync(),
           isFalse,
         );
-        exitCode = 0;
       },
     );
   });
@@ -389,7 +397,6 @@ dependencies:
       if (tempDir.existsSync()) {
         await tempDir.delete(recursive: true);
       }
-      exitCode = 0;
     });
 
     test('emits the explain block (routes, platform slots, shell, guard, '
@@ -604,25 +611,33 @@ dependencies:
       return project;
     }
 
-    Future<String> runDriftExplain(Directory project) async {
+    /// Returns (prose, the code the dispatch published — captured
+    /// hermetically inside the #2221 exit-code scope).
+    Future<(String, int)> runDriftExplain(Directory project) async {
       final capture = StringBuffer();
-      exitCode = 0;
-      final runner = CommandRunner<void>('verify-test', 'test')
-        ..addCommand(RouteVerifyCommand(projectRoot: project.path));
-      await IOOverrides.runZoned(
-        () => runner.run(['verify', '--explain']),
-        stdout: () => _StringSinkStdout(capture),
-      );
-      return capture.toString();
+      final code = await withCapturedExitCode(() async {
+        final runner = CommandRunner<void>('verify-test', 'test')
+          ..addCommand(RouteVerifyCommand(projectRoot: project.path));
+        await IOOverrides.runZoned(
+          () => runner.run(['verify', '--explain']),
+          stdout: () => _StringSinkStdout(capture),
+        );
+      });
+      return (capture.toString(), code);
     }
 
-    Future<Map<String, dynamic>> runDriftExplainJson(Directory project) async {
+    Future<(Map<String, dynamic>, int)> runDriftExplainJson(
+      Directory project,
+    ) async {
       final out = File('${project.path}/route-table.json');
-      exitCode = 0;
-      final runner = CommandRunner<void>('verify-test', 'test')
-        ..addCommand(RouteVerifyCommand(projectRoot: project.path));
-      await runner.run(['verify', '--explain', '--json', '--out', out.path]);
-      return jsonDecode(out.readAsStringSync()) as Map<String, dynamic>;
+      final code = await withCapturedExitCode(() async {
+        final runner = CommandRunner<void>('verify-test', 'test')
+          ..addCommand(RouteVerifyCommand(projectRoot: project.path));
+        await runner.run(['verify', '--explain', '--json', '--out', out.path]);
+      });
+      final payload =
+          jsonDecode(out.readAsStringSync()) as Map<String, dynamic>;
+      return (payload, code);
     }
 
     test('describes a match verdict in prose', () async {
@@ -631,9 +646,9 @@ dependencies:
         ddaRouter: _ddaFixture,
       );
 
-      final out = await runDriftExplain(project);
+      final (out, code) = await runDriftExplain(project);
 
-      expect(exitCode, 0);
+      expect(code, 0);
       expect(out, contains('explain:'));
       expect(out, contains('match'));
       expect(
@@ -651,9 +666,9 @@ dependencies:
           ddaRouter: _ddaAboutFixture,
         );
 
-        final out = await runDriftExplain(project);
+        final (out, code) = await runDriftExplain(project);
 
-        expect(exitCode, 1);
+        expect(code, 1);
         expect(out, contains('explain:'));
         expect(out, contains('drift'));
         expect(
@@ -672,9 +687,9 @@ dependencies:
     test('describes an insufficient-input verdict in prose', () async {
       final project = await writeProject(cliModules: {'product': _cliFixture});
 
-      final out = await runDriftExplain(project);
+      final (out, code) = await runDriftExplain(project);
 
-      expect(exitCode, 2);
+      expect(code, 2);
       expect(out, contains('explain:'));
       expect(out, contains('insufficient-input'));
       expect(
@@ -691,7 +706,7 @@ dependencies:
         ddaRouter: _ddaFixture,
       );
 
-      final payload = await runDriftExplainJson(project);
+      final (payload, _) = await runDriftExplainJson(project);
 
       // The pre-existing drift artifact keys stay intact.
       expect(payload['verdict'], equals('match'));

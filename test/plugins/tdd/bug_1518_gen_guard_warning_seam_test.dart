@@ -86,7 +86,6 @@ void main() {
 
   tearDown(() {
     if (tmp.existsSync()) tmp.deleteSync(recursive: true);
-    exitCode = 0;
   });
 
   /// The writer with the gen-provided seam context over a feature dir under

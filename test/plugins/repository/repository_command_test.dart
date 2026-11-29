@@ -28,6 +28,8 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:zuraffa/src/cli/cli_runner.dart';
+
+import '../../helpers/exit_code_scope.dart';
 import 'package:zuraffa/src/cli/exit_protocol.dart';
 import 'package:zuraffa/src/commands/repository_create_command.dart';
 import 'package:zuraffa/src/core/plugin_system/capability.dart';
@@ -53,7 +55,6 @@ environment:
   });
 
   tearDown(() {
-    exitCode = 0;
     if (workspace.existsSync()) {
       try {
         workspace.deleteSync(recursive: true);
@@ -298,9 +299,12 @@ environment:
       );
       final runner = CommandRunner<void>('zfa', 'test')..addCommand(parent);
 
-      final output = await _capture(
-        () => runner.run(['repository', 'create', 'Product', '--json']),
-      );
+      var output = '';
+      final code = await withCapturedExitCode(() async {
+        output = await _capture(
+          () => runner.run(['repository', 'create', 'Product', '--json']),
+        );
+      });
 
       final envelope = decodeLastLine(output);
       expect(envelope['schema'], 'zuraffa.verdict.v1');
@@ -338,7 +342,7 @@ environment:
             'a failed gate writes no contract manifest — the envelope '
             'must not claim one',
       );
-      expect(exitCode, ExitProtocol.failure);
+      expect(code, ExitProtocol.failure);
     });
 
     test('SC-6 gate-failure without --json: the exception propagates so the '

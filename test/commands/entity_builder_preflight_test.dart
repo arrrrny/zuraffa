@@ -21,8 +21,6 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:zuraffa/src/commands/entity_command.dart';
 
-import '../helpers/cwd_mutex.dart';
-
 class _RecordingRunner {
   final List<String> invocations = [];
   final int exitCode;
@@ -54,18 +52,9 @@ Future<String> captureOutput(Future<void> Function() body) async {
 
 void main() {
   late Directory dir;
-  var prevCwd = Directory.current.path;
 
   setUp(() async {
-    // Issue #1632 dart_core lane: the process-global chdir window is
-    // serialized through the same cross-isolate lock CliRunner's `-C`
-    // windows use (cwd_mutex.dart protocol) — an overlapping sibling
-    // window used to flip the CWD mid-test and restored into deleted
-    // fixtures.
-    await CwdMutex.acquire();
     dir = await Directory.systemTemp.createTemp('zfa_1322_entity_');
-    prevCwd = Directory.current.path;
-    Directory.current = dir.path;
     await Directory(p.join(dir.path, 'lib', 'src')).create(recursive: true);
     await File(p.join(dir.path, 'pubspec.yaml')).writeAsString('''
 name: sandbox_1322_entity
@@ -79,8 +68,6 @@ dev_dependencies:
   });
 
   tearDown(() async {
-    Directory.current = prevCwd;
-    CwdMutex.release();
     if (dir.existsSync()) {
       try {
         await dir.delete(recursive: true);
@@ -115,7 +102,10 @@ dev_dependencies:
         'source_gen',
       ]);
       final runner = _RecordingRunner(exitCode: 1);
-      final command = EntityCommand(pubRunner: runner.call);
+      final command = EntityCommand(
+        pubRunner: runner.call,
+        projectRoot: dir.path,
+      );
 
       final output = await captureOutput(() async {
         // SPEC 917 embedded mode: the blocking refusal unwinds via the
@@ -160,7 +150,10 @@ dev_dependencies:
         p.join(dir.path, 'pubspec.yaml'),
       ).readAsStringSync();
       final runner = _RecordingRunner();
-      final command = EntityCommand(pubRunner: runner.call);
+      final command = EntityCommand(
+        pubRunner: runner.call,
+        projectRoot: dir.path,
+      );
 
       final output = await captureOutput(() async {
         try {

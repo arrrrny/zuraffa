@@ -133,17 +133,30 @@ environment:
           final runnerA = CliRunner(exitOnCompletion: false);
           final runnerB = CliRunner(exitOnCompletion: false);
 
-          // Start window A, then yield once so its sync prefix settles:
+          // Start window A, then yield until its chdir window is OPEN:
           // pre-fix the chdir runs inside the invocation's sync prefix;
           // post-fix A first parks on the cross-isolate lock and chdirs one
-          // microtask later. Either way, after this yield A is parked at
-          // real file IO with its chdir window OPEN.
+          // microtask later. Either way, the precondition below needs A
+          // parked at real file IO with its chdir window OPEN — and under
+          // a loaded host (the bounded parallel lane, issue #2221) a fixed
+          // 10ms yield races A's own scheduling: A may still be waiting
+          // for the exit-span lock behind sibling suites' dispatches. Poll
+          // for the observable condition instead of sleeping a guess.
           final futureA = createServiceVerdict(runnerA, wsA.path, 'RaceProbeA');
-          await Future<void>.delayed(const Duration(milliseconds: 10));
+          final windowOpenDeadline = DateTime.now().add(
+            const Duration(seconds: 10),
+          );
+          while (DateTime.now().isBefore(windowOpenDeadline) &&
+              Directory.current.path != wsA.path) {
+            await Future<void>.delayed(const Duration(milliseconds: 5));
+          }
           expect(
             Directory.current.path,
             equals(wsA.path),
-            reason: 'precondition: suite A holds the chdir window',
+            reason:
+                'precondition: suite A holds the chdir window '
+                '(polled up to 10s — a fixed 10ms sleep raced A\'s '
+                'scheduling under the parallel lane)',
           );
 
           // Start window B without awaiting A — exactly what two dart-test

@@ -41,7 +41,6 @@ void main() {
     final command = ManifestCommand(registry);
     final runner = CommandRunner<void>('zfa', 'test')..addCommand(command);
     final lines = <String>[];
-    exitCode = 0;
     await runZoned(
       () => runner.run([
         'manifest',
@@ -54,7 +53,6 @@ void main() {
       ),
     );
     final code = exitCode;
-    exitCode = 0;
     return (code, lines.join('\n'));
   }
 

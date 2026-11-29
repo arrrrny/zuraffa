@@ -25,16 +25,13 @@ import 'package:zuraffa/src/core/proof/proof_checker.dart';
 
 void main() {
   late Directory tempDir;
-  var exitCodeAtEntry = 0;
 
   setUp(() async {
-    exitCodeAtEntry = CliRunner.lastDispatchedExitCode;
     tempDir = await Directory.systemTemp.createTemp('mock_receipt_970_');
     await _scaffoldProduct(tempDir.path);
   });
 
   tearDown(() async {
-    exitCode = exitCodeAtEntry;
     if (tempDir.existsSync()) {
       await tempDir.delete(recursive: true);
     }
@@ -56,7 +53,6 @@ void main() {
     'methods-vs-interface, fixture hashes and the registry id',
     () async {
       await runCli(['mock', 'create', 'Product']);
-      exitCode = exitCodeAtEntry;
 
       final receiptFile = File(
         p.join(tempDir.path, '.zfa', 'receipts', 'mock-product.json'),
@@ -162,7 +158,6 @@ void main() {
     'A4b: mock data and mock json generations write their receipts too',
     () async {
       await runCli(['mock', 'data', 'Product']);
-      exitCode = exitCodeAtEntry;
       expect(
         File(
           p.join(tempDir.path, '.zfa', 'receipts', 'mock-product.json'),
@@ -172,7 +167,6 @@ void main() {
       );
 
       await runCli(['mock', 'json', 'Product']);
-      exitCode = exitCodeAtEntry;
       expect(
         File(
           p.join(tempDir.path, '.zfa', 'receipts', 'mock-product.json'),
@@ -205,7 +199,6 @@ void main() {
     'A5: zfa proof check is green on fresh generation and red on hand-edit',
     () async {
       await runCli(['mock', 'create', 'Product']);
-      exitCode = exitCodeAtEntry;
 
       // Fresh generation: green (in-process checker).
       final fresh = await ProofChecker(projectRoot: tempDir.path).check();
@@ -225,7 +218,6 @@ void main() {
         0,
         reason: 'zfa proof check exits 0:\n$cliOut',
       );
-      exitCode = exitCodeAtEntry;
 
       // Hand-edit a receipted artifact: the digest no longer matches.
       final artifact = File(
@@ -264,7 +256,6 @@ void main() {
         reason: 'zfa proof check exits 1 on drift:\n$cliOut2',
       );
       expect(cliOut2, contains('modified'));
-      exitCode = exitCodeAtEntry;
     },
     timeout: const Timeout(Duration(minutes: 4)),
   );
@@ -273,7 +264,6 @@ void main() {
     'A5b: the envelope certification.receipt names the receipt path',
     () async {
       final out = await runCli(['mock', 'create', 'Product', '--json']);
-      exitCode = exitCodeAtEntry;
       final envelope = jsonDecode(out) as Map<String, dynamic>;
       // SPEC 1105: the certification record rides in the envelope's
       // details map.

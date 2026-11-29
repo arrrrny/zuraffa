@@ -28,6 +28,7 @@ import 'package:zuraffa/src/cli/cli_runner.dart';
 import 'package:zuraffa/src/commands/doctor_checks.dart';
 import 'package:zuraffa/src/version.dart';
 import '../helpers/cwd_mutex.dart';
+import '../helpers/project_root.dart';
 
 const _tddDevDeps = {'mocktail', 'coverage', 'mutation_test'};
 
@@ -435,9 +436,13 @@ abstract class \$User {
       () async {
         final dir = await _sandbox();
         // The branch version is unpublished, so heal against this checkout.
+        // The root comes from the CWD-INDEPENDENT resolver (#2221):
+        // Directory.current under the bounded parallel lane can be inside
+        // a sibling suite's chdir window while this pubspec is written,
+        // and a path-dependency pointing there cannot resolve.
         await _writePubspec(
           dir,
-          zuraffa: '{path: ${jsonEncode(Directory.current.path)}}',
+          zuraffa: '{path: ${jsonEncode(await findProjectRoot())}}',
         );
         await _markTddProject(dir);
 

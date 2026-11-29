@@ -1,17 +1,13 @@
-// The fast tier's sanctioned entrypoint (issue #1994).
+// The fast tier's sanctioned entrypoint (issue #1994; bounded parallel
+// since issue #2221).
 //
 // WHY THIS EXISTS
 // ---------------
-// The fast tier runs SERIAL by design, and that is a CORRECTNESS
-// requirement, not a performance knob: `dart test` runs the suites as
-// isolates of ONE process, so `Directory.current` and `dart:io exitCode`
-// are process-global. In a parallel lane one suite's chdir window
-// silently redirects every concurrent suite's relative-path I/O into its
-// temp fixture — the three consecutive red master runs of #1632/#1682
-// (service/route/dream verdicts reading a sibling's exit code, relative
-// path readers resolving inside a sibling's fixture).
+// The fast tier runs BOUNDED PARALLEL by default (issue #2221) and
+// SERIAL on request (`--serial`), and either way the cap lives HERE, not
+// only in dart_test.yaml:
 //
-// `dart_test.yaml`'s `concurrency: 1` alone does NOT hold that line:
+// `dart_test.yaml`'s `concurrency: N` alone does NOT hold the line:
 // package:test resolves `concurrency => _concurrency ?? defaultConcurrency`
 // (test_core's Configuration), so a CLI `-j 2` overrides the config
 // SILENTLY. Issue #1994 is the bill for that: on a shared host under load
@@ -19,9 +15,28 @@
 // timeouts AND cross-suite CWD contamination (`pubspec.yaml not found`
 // mid-setup) — every failing suite green in isolation.
 //
-// So the cap has to live where the invocation is: this entrypoint owns
-// it. It runs the fast tier with an explicit `-j 1` and REFUSES a
-// parallel request instead of silently inheriting one.
+// WHAT CHANGED IN #2221
+// ---------------------
+// The contamination had exactly three process-global causes, and all
+// three are now gone from the fast lane (tier-integrity pins B15/B16/B17
+// enforce it):
+//   - suites that chdir'd the process now pass explicit `workingDirectory`
+//     / `-C` scoped dispatches / injectable `projectRoot` seams;
+//   - suites that reset or asserted on the global `exitCode` now read the
+//     per-isolate `CliRunner.lastDispatchedExitCode` snapshot inside the
+//     runner's own exit-span hold, or the hermetic
+//     `test/helpers/exit_code_scope.dart` span;
+//   - every dart child resolves through `Platform.resolvedExecutable`
+//     (or the compiled AOT exe), never PATH.
+// The standing proof is test/regression/parallel_isolation_overlap_test.dart
+// (pin B18): two formerly conflicting fixtures driven CONCURRENTLY, at
+// the concurrency levels #2221 names, each observing only its own files,
+// output and exit status.
+//
+// So the default is now the bounded parallel lane (`-j 2`), the serial
+// lane survives as the debugging option (`--serial` / `-j 1`), and a
+// request ABOVE the bound is still REFUSED — unbounded parallelism stays
+// off the table on shared hosts (fleet guard: cap 2).
 //
 // WHAT IT RUNS
 // ------------
@@ -34,8 +49,9 @@
 //
 // USAGE
 // -----
-//   dart run tools/run_fast_suite.dart            # the fast tier, serial
-//   dart run tools/run_fast_suite.dart test/core  # a subset, still serial
+//   dart run tools/run_fast_suite.dart            # the fast tier, -j 2
+//   dart run tools/run_fast_suite.dart --serial   # the fast tier, -j 1
+//   dart run tools/run_fast_suite.dart test/core  # a subset, -j 2
 //
 // ENVIRONMENT
 // -----------
@@ -46,10 +62,10 @@
 // EXIT CODE
 // ---------
 //   0  the fast tier passed
-//   2  a parallel run was refused (see the message), a bad concurrency
-//      value was given, or a preset was named (a preset's own selector
-//      configuration wins over the CLI's, so it would take the run out of
-//      the bounded fast lane)
+//   2  a run above the bound was requested (see the message), a bad
+//      concurrency value was given, or a preset was named (a preset's own
+//      selector configuration wins over the CLI's, so it would take the
+//      run out of the bounded fast lane)
 //   *  the fast tier's own exit code
 //
 // The child is the SDK running this script (Platform.resolvedExecutable),
@@ -62,35 +78,45 @@
 // under the B5 census (test/tier_integrity_test.dart).
 import 'dart:io';
 
-/// The concurrency the fast tier runs at. `dart test`'s default is the
-/// core count; this repo's suite needs ONE (see the header).
-const int fastSuiteConcurrency = 1;
+/// The concurrency the fast tier runs at by default. Bounded parallel
+// since issue #2221 (the process-global CWD/exitCode causes are gone —
+// pins B15/B16/B17 — and the overlap regression B18 proves it); the
+// fleet's shared-host guard caps it at 2.
+const int fastSuiteConcurrency = 2;
+
+/// The serial debug lane's concurrency (issue #2221: "retain serial as a
+/// debugging option").
+const int fastSuiteSerialConcurrency = 1;
 
 /// The tag selector CI's `dart_core` lane runs: the `flutter` tier is
 /// covered by the `test` (flutter) job and the `e2e` tier drives real
 /// temp projects (#1510) — both stay off the fast lane.
 const String fastSuiteExcludeTags = 'flutter || e2e';
 
-/// The message a refused parallel run prints. Names the knob, the reason
-/// (the process-global CWD/exitCode invariant) and the issue.
+/// The message an over-bound parallel run prints. Names the knob, the
+/// bound and the reason (the #1632/#1682 process-global hazards the
+/// fast lane migrated away from — and the ones that remain the reason
+/// the bound is 2 and not the core count).
 String concurrencyRefusal(int requested) =>
     '''
 run_fast_suite: REFUSING concurrency=$requested.
 
-This repo's fast tier runs SERIAL by design (#1682): `dart test` runs the
-suites as isolates of ONE process, so Directory.current and dart:io
-exitCode are process-global. In a parallel lane one suite's chdir window
-silently redirects every concurrent suite's relative-path I/O into its
-temp fixture (#1632's three red master runs).
+The fast tier is BOUNDED at -j $fastSuiteConcurrency (issue #2221): the
+process-global CWD/exitCode causes are gone from the fast lane (migrated
+to explicit workingDirectory/projectRoot seams, the per-isolate exit
+snapshot and resolved-executable children — pins B15/B16/B17), and the
+overlap regression (test/regression/parallel_isolation_overlap_test.dart,
+pin B18) proves two formerly conflicting fixtures stay isolated at the
+named levels. What the bound still protects: the fleet's shared-host
+resource ceiling (cap 2) — an unbounded fan on a loaded host reproduces
+the #1994 spawn ceilings, whatever the isolation state.
 
-dart_test.yaml pins `concurrency: 1`, but a CLI -j overrides that pin
-silently (package/test: concurrency => _concurrency ?? defaultConcurrency)
-— that silent override is what issue #1994 reports: on a loaded shared host
-the fast suite flaked (spawn ceilings, `pubspec.yaml not found` mid-setup)
-while every failing suite passed in isolation.
+dart_test.yaml pins `concurrency: $fastSuiteConcurrency`, but a CLI -j
+overrides that pin silently (package:test: concurrency => _concurrency ??
+defaultConcurrency) — the cap is only real where it is enforced, here.
 
-Run the fast tier through this entrypoint (it pins -j 1), or run a single
-suite directly:
+Run the fast tier through this entrypoint (it pins -j $fastSuiteConcurrency,
+or --serial for the debugging lane), or run a single suite directly:
   dart test test/core/result_test.dart
 ''';
 
@@ -151,17 +177,18 @@ String? requestedPresetArg(List<String> args) {
 }
 
 /// The `dart test` invocation for the fast tier: [args] (paths and flags)
-/// plus the CI lane's tag selector and the explicit serial flag.
+/// plus the CI lane's tag selector and the explicit concurrency flag.
 ///
-/// The serial flag is EXPLICIT on purpose: an implicit default is exactly
-/// what a fleet-wide `-j 2` overrides. It comes LAST so the cap wins over
-/// any `-j` the caller passed (package:test keeps the last value).
-List<String> fastSuiteCommand(List<String> args) => [
+/// The concurrency flag is EXPLICIT on purpose: an implicit default is
+/// exactly what a fleet-wide `-j 4` overrides. It comes LAST so the cap
+// wins over any `-j` the caller passed (package:test keeps the last
+/// value). [serial] selects the debugging lane (`-j 1`).
+List<String> fastSuiteCommand(List<String> args, {bool serial = false}) => [
   ...args,
   '--exclude-tags',
   fastSuiteExcludeTags,
   '-j',
-  '$fastSuiteConcurrency',
+  '${serial ? fastSuiteSerialConcurrency : fastSuiteConcurrency}',
 ];
 
 /// The `dart test` argv the entrypoint executes: the `test` subcommand
@@ -198,6 +225,7 @@ class FastSuiteDecision {
 /// Decides what the entrypoint does with [args].
 FastSuiteDecision decideFastSuite(List<String> args) {
   final raw = requestedConcurrencyArg(args);
+  final serial = args.contains('--serial');
   if (raw != null) {
     final requested = int.tryParse(raw);
     if (requested == null) {
@@ -244,7 +272,10 @@ FastSuiteDecision decideFastSuite(List<String> args) {
   }
 
   return FastSuiteDecision.run(
-    fastSuiteCommand(args.isEmpty ? ['test'] : args),
+    fastSuiteCommand(
+      args.isEmpty ? ['test'] : args.where((a) => a != '--serial').toList(),
+      serial: serial,
+    ),
   );
 }
 
