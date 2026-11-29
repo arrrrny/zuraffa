@@ -8,6 +8,10 @@ import 'package:zuraffa/src/core/plugin_system/plugin_registry.dart';
 import 'package:zuraffa/src/core/verdict_envelope.dart';
 import 'package:zuraffa/src/mcp/v2_tools.dart'
     show v2ToolDefinitions, handleV2ToolCall, startWebSocketServer;
+import 'package:zuraffa/src/mcp/mcp_intent_registry.dart'
+    show McpIntentRegistry, McpIntentOutcome;
+import 'package:zuraffa/src/mcp/mcp_store_inspector.dart'
+    show McpStoreInspector;
 import 'package:zuraffa/src/mcp/session_store.dart' show McpSessionStore;
 import 'package:zuraffa/src/mcp/file_watcher.dart' show McpFileWatcher;
 import 'package:zuraffa/src/utils/dart_toolchain_resolver.dart';
@@ -106,6 +110,21 @@ class ZuraffaMcpServer {
   static const String fixedEntityOutput = ZfaConfig.fixedEntityOutput;
 
   late final McpSessionStore _sessionStore;
+
+  /// Registered `@ZorphyIntent` tools exposed over MCP (ZFA-016, #2164).
+  ///
+  /// App code registers its intents here; the server lists them in
+  /// `tools/list` and dispatches them through [McpIntentRegistry.dispatch],
+  /// which validates the payload via the intent's `fromWire` before the use
+  /// case runs. Empty by default — nothing is auto-exposed (issue #2046).
+  final McpIntentRegistry _intentRegistry = McpIntentRegistry();
+
+  /// Live `ZfaStore` inspector (ZFA-016, #2164).
+  ///
+  /// The store is kept current by a `ZfaLinkBinding` over a wire link; the
+  /// inspector renders its documents for the `mcp_store_inspect` tool. Empty by
+  /// default — the server holds no store until app code registers one.
+  McpStoreInspector? _storeInspector;
 
   ZuraffaMcpServer() {
     _sessionStore = McpSessionStore(projectRoot: Directory.current.path);
@@ -321,10 +340,28 @@ class ZuraffaMcpServer {
     // Add v2.0 capability tools
     tools.addAll(v2ToolDefinitions());
 
+    // Add registered @ZorphyIntent tools (ZFA-016, #2164).
+    tools.addAll(_intentRegistry.toolDefinitions());
+
+    // Add the live-store inspector tool (ZFA-016, #2164).
+    tools.add(_storeInspectToolDefinition());
+
     return {
       'jsonrpc': '2.0',
       'result': {'tools': tools},
       'id': id,
+    };
+  }
+
+  /// The live-store inspector tool definition (ZFA-016, #2164).
+  Map<String, dynamic> _storeInspectToolDefinition() {
+    return {
+      'name': 'mcp_store_inspect',
+      'description':
+          'Returns a snapshot of the live ZfaStore documents, keyed by '
+          'entity type, as kept current by the cross-process ZfaLink binding. '
+          'Read-only.',
+      'inputSchema': {'type': 'object', 'properties': {}},
     };
   }
 
@@ -679,6 +716,27 @@ All v5 generation uses the fixed lib/src and lib/src/domain layout.''',
           result = await _runDoctorCommand(args);
           break;
         default:
+          // Registered @ZorphyIntent tools (ZFA-016, #2164): decode the
+          // payload through the intent's fromWire, then run its use case.
+          if (_intentRegistry.isRegistered(toolName)) {
+            final outcome = await _intentRegistry.dispatch(toolName, args);
+            return _intentOutcomeResponse(id, outcome);
+          }
+          // Live ZfaStore inspector (ZFA-016, #2164).
+          if (toolName == 'mcp_store_inspect') {
+            final inspector = _storeInspector;
+            final snapshot = inspector?.snapshot() ?? const <String, dynamic>{};
+            return {
+              'jsonrpc': '2.0',
+              'result': {
+                'content': [
+                  {'type': 'text', 'text': jsonEncode(snapshot)},
+                ],
+                'structuredContent': snapshot,
+              },
+              'id': id,
+            };
+          }
           // Check if it's a plugin tool (zuraffa_ prefix but not a v2 capability)
           if (toolName.startsWith('zuraffa_')) {
             result = await _runPluginTool(toolName, args);
@@ -726,6 +784,65 @@ All v5 generation uses the fixed lib/src and lib/src/domain layout.''',
         },
         'id': id,
       };
+    }
+  }
+
+  /// Fold a dispatched intent outcome into a `tools/call` response.
+  ///
+  /// A rejected payload or a failed use case becomes an `isError` tool result
+  /// (the MCP client is untrusted — a malformed payload is a tool-level error,
+  /// never an exception across the boundary); a success carries the encoded
+  /// result value.
+  Map<String, dynamic> _intentOutcomeResponse(
+    dynamic id,
+    McpIntentOutcome outcome,
+  ) {
+    if (!outcome.accepted) {
+      final message = outcome.known
+          ? (outcome.rejection ?? 'Invalid arguments')
+          : 'Unknown tool';
+      return {
+        'jsonrpc': '2.0',
+        'result': {
+          'content': [
+            {'type': 'text', 'text': message},
+          ],
+          'isError': true,
+        },
+        'id': id,
+      };
+    }
+    final result = outcome.result!;
+    return result.fold(
+      (value) => {
+        'jsonrpc': '2.0',
+        'result': {
+          'content': [
+            {'type': 'text', 'text': _encodeIntentValue(value)},
+          ],
+        },
+        'id': id,
+      },
+      (failure) => {
+        'jsonrpc': '2.0',
+        'result': {
+          'content': [
+            {'type': 'text', 'text': failure.toString()},
+          ],
+          'isError': true,
+        },
+        'id': id,
+      },
+    );
+  }
+
+  /// Encode a use case result value for the tool response text.
+  String _encodeIntentValue(Object? value) {
+    if (value is String) return value;
+    try {
+      return jsonEncode(value);
+    } catch (_) {
+      return value.toString();
     }
   }
 
