@@ -103,8 +103,8 @@ abstract class LoginDataSource with Loggable, FailureHandler {
         final foreign = await Directory.systemTemp.createTemp(
           'zfa_2243_foreign_',
         );
-        final prevCwd = Directory.current.path;
         await CwdMutex.acquire();
+        final prevCwd = Directory.current.path;
         Directory.current = foreign.path;
         try {
           final content = await golden();
