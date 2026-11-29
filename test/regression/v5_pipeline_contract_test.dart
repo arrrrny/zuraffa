@@ -59,7 +59,7 @@ Future<void> main() async {
     });
 
     test('MCP server advertises zuraffa_make and invokes make', () {
-      final content = readText('bin/zuraffa_mcp_server.dart');
+      final content = readText('lib/src/mcp/zuraffa_mcp_server.dart');
       expect(content, contains("'name': 'zuraffa_make'"));
       expect(
         content,
@@ -95,6 +95,7 @@ Future<void> main() async {
         fileAt('website/static/landing.html'),
         fileAt('example/.zfa.json'),
         fileAt('bin/zuraffa_mcp_server.dart'),
+        fileAt('lib/src/mcp/zuraffa_mcp_server.dart'),
         ...filesUnder('website/docs', extensions: ['.md', '.mdx']),
         ...filesUnder('example/lib', extensions: ['.dart']),
         ...filesUnder('example/test', extensions: ['.dart']),
