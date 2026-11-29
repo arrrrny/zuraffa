@@ -119,7 +119,6 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   group('bug 1429 — reset reverts phase-0 entity scaffolds', () {

@@ -7,7 +7,6 @@
 // exist in a bare project. The modern approach (per the project docs) is
 // direct stream subscription on the UseCase result. This suite pins the
 // honest removal verdict.
-import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:zuraffa/src/cli/cli_runner.dart';
@@ -21,7 +20,6 @@ void main() {
       'zfa observer prints the removed verdict and exits 2 (legacy 64 canonicalized)',
       () async {
         final runner = CliRunner(exitOnCompletion: false);
-        exitCode = 0;
         final output = await runner.runCapturing(['observer', 'create', 'X']);
         expect(
           CliRunner.lastDispatchedExitCode,

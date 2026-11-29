@@ -115,7 +115,6 @@ coverage: 'dart test --coverage'
 
   tearDown(() {
     if (tmp.existsSync()) tmp.deleteSync(recursive: true);
-    exitCode = 0;
   });
 
   test('U-1750-G1: the ANNOTATED traces cell emits the CONTRACT-DERIVED '

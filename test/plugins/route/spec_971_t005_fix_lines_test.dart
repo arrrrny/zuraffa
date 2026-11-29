@@ -23,6 +23,8 @@ import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:zuraffa/src/cli/cli_runner.dart';
+
+import '../../helpers/exit_code_scope.dart';
 import 'package:zuraffa/src/commands/route_command.dart';
 import 'package:zuraffa/src/commands/route_verify_command.dart';
 import 'package:zuraffa/src/plugins/route/route_plugin.dart';
@@ -66,28 +68,34 @@ void main() {
     if (tempDir.existsSync()) {
       await tempDir.delete(recursive: true);
     }
-    exitCode = 0;
   });
 
-  /// Runs `zfa route <args...>` in the temp project, capturing output.
-  Future<String> route(List<String> args) async {
-    exitCode = 0;
-    final runner = CommandRunner<void>('zfa', 'test')
-      ..addCommand(
-        RouteCommand(
-          RoutePlugin(
-            outputDir: '$projectRoot/lib/src',
+  /// Runs `zfa route <args...>` in the temp project; returns
+  /// (captured output, the code the dispatch published — read hermetically
+  /// inside the #2221 exit-code scope, never off the process global).
+  Future<(String, int)> route(List<String> args) async {
+    var out = '';
+    final code = await withCapturedExitCode(() async {
+      final runner = CommandRunner<void>('zfa', 'test')
+        ..addCommand(
+          RouteCommand(
+            RoutePlugin(
+              outputDir: '$projectRoot/lib/src',
+              projectRoot: projectRoot,
+            ),
             projectRoot: projectRoot,
           ),
-          projectRoot: projectRoot,
-        ),
-      );
-    return capturePrints(() => runner.run(['route', ...args]));
+        );
+      out = await capturePrints(() => runner.run(['route', ...args]));
+    });
+    return (out, code);
   }
 
   /// `zfa --help`-level surface WITHOUT -C (never swaps the process CWD).
+  /// CliRunner's runCapturing is already hermetic: the dispatched code is
+  /// snapshotted per-isolate and the global re-applied inside its own
+  /// exit-span hold, so no reset here.
   Future<String> cliHelp(List<String> args) async {
-    exitCode = 0;
     final runner = CliRunner(exitOnCompletion: false);
     return runner.runCapturing(args);
   }
@@ -103,12 +111,12 @@ dependencies:
     sdk: flutter
 ''');
 
-      final out = await route(['create']);
+      final (out, code) = await route(['create']);
 
       expect(out, contains('--> fix:'));
       expect(out, contains('zfa route create'));
       expect(
-        exitCode,
+        code,
         2,
         reason:
             'a usage error must stay a usage error (SPEC 917: the canonical '
@@ -125,7 +133,7 @@ environment:
   sdk: ^3.0.0
 ''');
 
-      final out = await route(['create', 'Product', '--json']);
+      final (out, code) = await route(['create', 'Product', '--json']);
       final envelope = envelopeFrom(out);
 
       expect(
@@ -156,7 +164,7 @@ environment:
       expect(skipDetails['deepLinks'], isA<List>());
       expect(skipDetails['schemeRegistrations'], isA<List>());
       expect(
-        exitCode,
+        code,
         1,
         reason: '#769 discipline: a declined generation is not a win',
       );
@@ -169,11 +177,11 @@ environment:
   sdk: ^3.0.0
 ''');
 
-      final out = await route(['create', 'Product', '--plain']);
+      final (out, code) = await route(['create', 'Product', '--plain']);
 
       expect(out, contains('pure-Dart'));
       expect(out, contains('--> fix:'));
-      expect(exitCode, 1);
+      expect(code, 1);
     });
 
     test('invalid --scheme: error + fix line, nothing written', () async {
@@ -184,7 +192,7 @@ dependencies:
     sdk: flutter
 ''');
 
-      final out = await route([
+      final (out, code) = await route([
         'create',
         'Product',
         '--scheme',
@@ -206,7 +214,7 @@ dependencies:
         isA<String>(),
         reason: 'the failure envelope must carry the fix',
       );
-      expect(exitCode, 1);
+      expect(code, 1);
       // Validation fired before any write.
       expect(
         Directory(p.join(projectRoot, 'lib', 'src', 'routing')).existsSync(),
@@ -228,19 +236,21 @@ dependencies:
         p.join(receipts.path, 'routes-Product.json'),
       ).writeAsString('{not json');
 
-      exitCode = 0;
-      final runner = CommandRunner<void>('zfa', 'test')
-        ..addCommand(
-          RouteVerifyCommand(
-            projectRoot: projectRoot,
-            testRunner: (testPath, cwd) async => (exitCode: 0, output: 'ok'),
-          ),
-        );
-      final out = await capturePrints(() => runner.run(['verify', 'Product']));
+      var out = '';
+      final code = await withCapturedExitCode(() async {
+        final runner = CommandRunner<void>('zfa', 'test')
+          ..addCommand(
+            RouteVerifyCommand(
+              projectRoot: projectRoot,
+              testRunner: (testPath, cwd) async => (exitCode: 0, output: 'ok'),
+            ),
+          );
+        out = await capturePrints(() => runner.run(['verify', 'Product']));
+      });
 
       expect(out, contains('not parseable'));
       expect(out, contains('--> fix:'));
-      expect(exitCode, 1);
+      expect(code, 1);
     });
 
     test('route create --help documents the --json verdict flag', () async {
@@ -269,7 +279,7 @@ dependencies:
     sdk: flutter
 ''');
 
-        final out = await route(['create', 'Product', '--dry-run']);
+        final (out, _) = await route(['create', 'Product', '--dry-run']);
 
         expect(
           File(

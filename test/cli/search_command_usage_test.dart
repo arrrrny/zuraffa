@@ -1,10 +1,11 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:args/command_runner.dart';
 import 'package:test/test.dart';
 import 'package:zuraffa/src/cli/exit_protocol.dart';
 import 'package:zuraffa/src/commands/search_command.dart';
+
+import '../helpers/exit_code_scope.dart';
 
 Future<String> captureOutput(Future<void> Function() body) async {
   final output = <String>[];
@@ -31,10 +32,16 @@ void main() {
     final runner = CommandRunner<void>('zfa', 'Zuraffa Code Generator')
       ..addCommand(SearchCommand());
 
-    final output = await captureOutput(() => runner.run(['search']));
+    // The hermetic capture (#2221): the dispatch's final `exitCode` write
+    // is read back inside the exit-span hold, so a parallel isolate can
+    // never reset the global between the dispatch and the read.
+    late String output;
+    final code = await withCapturedExitCode(() async {
+      output = await captureOutput(() => runner.run(['search']));
+    });
 
     expect(output, contains('Usage: zfa search'));
     expect(output, contains('No subcommands are registered yet'));
-    expect(exitCode, ExitProtocol.usage);
+    expect(code, ExitProtocol.usage);
   });
 }

@@ -125,7 +125,6 @@ void main() {
 
     tearDown(() {
       if (tmp.existsSync()) tmp.deleteSync(recursive: true);
-      exitCode = 0;
     });
 
     test(
@@ -211,7 +210,6 @@ void main() {
 
     tearDown(() {
       fx.dispose();
-      exitCode = 0;
     });
 
     Future<String> runMeta() =>
@@ -271,7 +269,6 @@ void main() {
 
     tearDown(() {
       if (tmp.existsSync()) tmp.deleteSync(recursive: true);
-      exitCode = 0;
     });
 
     test(
@@ -330,7 +327,6 @@ void main() {
 
     tearDown(() {
       fx.dispose();
-      exitCode = 0;
     });
 
     test(
@@ -347,7 +343,6 @@ void main() {
           fx.fakeZfaBin,
         ]);
         expect(CliRunner.lastDispatchedExitCode, 0, reason: engineOut);
-        exitCode = 0;
         final skinOut = await driver.runCapturing([
           'tdd',
           'run-skin',
@@ -358,7 +353,6 @@ void main() {
           fx.fakeZfaBin,
         ]);
         expect(CliRunner.lastDispatchedExitCode, 0, reason: skinOut);
-        exitCode = 0;
 
         final out = await driver.runCapturing([
           'tdd',
@@ -391,7 +385,6 @@ void main() {
 
     tearDown(() {
       if (tmp.existsSync()) tmp.deleteSync(recursive: true);
-      exitCode = 0;
     });
 
     test('JSON verdict line, then separator, then the explanation', () async {
@@ -436,7 +429,6 @@ void main() {
 
     tearDown(() {
       if (tmp.existsSync()) tmp.deleteSync(recursive: true);
-      exitCode = 0;
     });
 
     test(

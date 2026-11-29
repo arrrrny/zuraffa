@@ -32,11 +32,9 @@ environment:
 ''');
     await _scaffoldEntity(workspace.path, 'Product');
     runner = CliRunner(exitOnCompletion: false);
-    exitCode = 0;
   });
 
   tearDown(() {
-    exitCode = 0;
     if (workspace.existsSync()) {
       try {
         workspace.deleteSync(recursive: true);

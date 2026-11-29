@@ -22,11 +22,9 @@ void main() {
       'environment:\n  sdk: ^3.11.0\n'
       'dependencies:\n  flutter:\n    sdk: flutter\n',
     );
-    exitCode = 0;
   });
 
   tearDown(() {
-    exitCode = 0;
     tempDir.deleteSync(recursive: true);
   });
 

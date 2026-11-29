@@ -74,7 +74,6 @@ void main() {
   }) async {
     await ExitSpanMutex.acquire();
     try {
-      exitCode = 0;
       final runner = CommandRunner<void>('zfa', 'test')
         ..addCommand(
           SpecCommand(

@@ -128,7 +128,6 @@ environment:
   Future<String> _run(List<String> args) async {
     final runner = CliRunner(exitOnCompletion: false);
     final out = await runner.runCapturing(args);
-    exitCode = 0;
     return out;
   }
 
@@ -157,7 +156,6 @@ void main() {
 
   tearDown(() {
     regen?.dispose();
-    exitCode = 0;
   });
 
   test('A1: the regenerated view has zero hardcoded user-facing strings '
