@@ -175,9 +175,18 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
       // Compute the undo inverse before the write ...
       final undoPatch = draft.invert(docBefore.value);
 
-      _store.applyPatch<T>(activeKey, draft);
-      // ... but record it only once the write succeeded.
-      _undoStack.add((key: activeKey, patch: undoPatch));
+      // Capture the write's target key: a key watcher fired by applyPatch can
+      // set activeKey mid-write, which clears _undoStack. Recording the inverse
+      // under the post-write activeKey would attach the previous entity's
+      // inverse to the new key (issue #2242 review).
+      final targetKey = activeKey;
+      _store.applyPatch<T>(targetKey, draft);
+      // ... but record it only once the write succeeded, and only while the
+      // target key is still active. A commit that did not switch keys still
+      // records its inverse.
+      if (activeKey == targetKey) {
+        _undoStack.add((key: targetKey, patch: undoPatch));
+      }
       _trimUndoStack();
       _editDraftSignal.value = null;
       _syncSlice();

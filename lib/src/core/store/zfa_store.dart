@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:zorphy_annotation/zorphy_annotation.dart';
 
 import '../failure.dart';
@@ -182,19 +184,21 @@ final class _Bucket<T extends ZorphyEntityBase<Object?>> extends _ErasedBucket {
   final Map<Object, ZfaDocument<T>> _documents = <Object, ZfaDocument<T>>{};
 
   /// Per-key change watchers registered through [ZfaStore.watch]. A mutation
-  /// notifies a snapshot of the key's listeners, so a listener that cancels
-  /// itself (or subscribes another) during delivery cannot disturb the pass.
-  final Map<Object, List<void Function()>> _keyWatchers =
-      <Object, List<void Function()>>{};
+  /// notifies a snapshot of the key's listeners, so a listener that subscribes
+  /// another during delivery cannot disturb the pass. Each entry is guarded by
+  /// its own active flag, so a listener that cancels another watcher mid-pass
+  /// is skipped before its snapshot turn runs (issue #2242 review).
+  final Map<Object, List<_KeyWatcher>> _keyWatchers =
+      <Object, List<_KeyWatcher>>{};
 
   ZfaStoreSubscription watch(Object key, void Function() onChanged) {
-    final listeners = _keyWatchers.putIfAbsent(key, () => <void Function()>[]);
-    listeners.add(onChanged);
-    var active = true;
+    final listeners = _keyWatchers.putIfAbsent(key, () => <_KeyWatcher>[]);
+    final registration = _KeyWatcher(onChanged);
+    listeners.add(registration);
     return ZfaStoreSubscription(() {
-      if (!active) return;
-      active = false;
-      listeners.remove(onChanged);
+      if (!registration.active) return;
+      registration.active = false;
+      listeners.remove(registration);
       if (listeners.isEmpty) _keyWatchers.remove(key);
     });
   }
@@ -202,8 +206,19 @@ final class _Bucket<T extends ZorphyEntityBase<Object?>> extends _ErasedBucket {
   void _notifyKeyWatchers(Object key) {
     final listeners = _keyWatchers[key];
     if (listeners == null || listeners.isEmpty) return;
-    for (final listener in listeners.toList(growable: false)) {
-      listener();
+    for (final registration in listeners.toList(growable: false)) {
+      // A watcher cancelled earlier in this pass must not fire (issue #2242).
+      if (!registration.active) continue;
+      try {
+        registration.callback();
+      } catch (error) {
+        // A throwing watcher must not abort delivery to the remaining
+        // watchers or propagate out of the mutation that triggered it — that
+        // would corrupt commit()'s result and skip undo recording even though
+        // the store already changed (issue #2242 review). Defer the error to
+        // the zone's error handler so the mutation completes normally.
+        Zone.current.handleUncaughtError(error, StackTrace.current);
+      }
     }
   }
 
@@ -317,4 +332,14 @@ class ZfaStoreSubscription {
 
   /// Stops the notifications. Idempotent: cancelling twice is a no-op.
   void cancel() => _cancel();
+}
+
+/// A registered per-key watcher (issue #2242 review): the callback plus the
+/// active flag the delivery loop checks before each invocation, so a watcher
+/// cancelled mid-pass is skipped rather than run from the stale snapshot.
+final class _KeyWatcher {
+  _KeyWatcher(this.callback);
+
+  final void Function() callback;
+  bool active = true;
 }
