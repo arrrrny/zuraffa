@@ -76,6 +76,9 @@ late String _repoRoot;
 File get _ciWorkflowFile =>
     File(p.join(_repoRoot, '.github', 'workflows', 'ci.yaml'));
 
+/// `build.yaml` under the repo root (never the CWD).
+File get _buildYamlFile => File(p.join(_repoRoot, 'build.yaml'));
+
 Future<void> main() async {
   // The dart_core lane runs SERIAL by design (#1682): Directory.current
   // and dart:io exitCode are process-global, so a parallel lane in which
@@ -1042,6 +1045,70 @@ Future<void> main() async {
           '(wrap mode: `-- sleep 30`), so the B12 test-source census cannot '
           'see it — it must carry the `spawn` tag (8x, 240s) or it sits on '
           'the bare root ceiling and flakes under host load (#2092)',
+    );
+  });
+
+  test('B19: build.yaml keeps every test-imported non-lib asset readable '
+      '(#2265)', () {
+    // Regression for #2265: `zfa build` (build_runner) failed on a clean
+    // master checkout with
+    //   E zorphy on test/tier_integrity_test.dart:
+    //     AssetNotFoundException: zuraffa|tools/run_fast_suite.dart
+    // because the zorphy builder must READ every asset a built library
+    // imports, and build_runner only makes an asset readable when it is in
+    // the target's source set. The default source set
+    // (`defaultInBuildPackageSources`) lists `tool/**` (singular) but NOT
+    // `tools/**` (plural), so `tools/run_fast_suite.dart` — imported by
+    // this very suite (line 69) — was never available. The SAME root cause
+    // hit `test/fixtures/agent_collision_consumer_fixture.dart`, which a
+    // blanket `test/fixtures/**` exclude removed from the readable set while
+    // `test/agent/default_barrel_collision_test.dart` still imports it. The
+    // fix makes both readable without widening what is generated:
+    // `tools/**` via the top-level `additional_public_assets` (appended to
+    // the default include), and the fixtures exclude narrowed to the nested
+    // slice_test_project (its own pubspec + a hand-authored product.g.dart
+    // placeholder, #1540) so the imported fixture returns to the inherited
+    // `test/**` include. This pin fails if either regresses.
+    final doc = loadYaml(_buildYamlFile.readAsStringSync()) as YamlMap;
+
+    final additional = doc['additional_public_assets'];
+    final additionalAssets = additional is YamlList
+        ? additional.map((e) => e.toString()).toList()
+        : const <String>[];
+    expect(
+      additionalAssets,
+      contains('tools/**'),
+      reason:
+          'build.yaml must list `tools/**` under additional_public_assets so '
+          'build_runner makes tools/run_fast_suite.dart readable to the '
+          'zorphy builder; without it `zfa build` dies with '
+          'AssetNotFoundException on a clean checkout (#2265)',
+    );
+
+    final targets = doc['targets'] as YamlMap;
+    final defaultTarget = targets['\$default'] as YamlMap;
+    final sources = defaultTarget['sources'] as YamlMap;
+    final exclude = sources['exclude'];
+    final excluded = exclude is YamlList
+        ? exclude.map((e) => e.toString()).toList()
+        : const <String>[];
+    expect(
+      excluded,
+      isNot(contains('test/fixtures/**')),
+      reason:
+          'build.yaml must NOT blanket-exclude test/fixtures/** — '
+          'test/agent/default_barrel_collision_test.dart imports '
+          'test/fixtures/agent_collision_consumer_fixture.dart, and an '
+          'excluded asset is unreadable, so the zorphy builder fails with '
+          'AssetNotFoundException (same root cause as #2265)',
+    );
+    expect(
+      excluded,
+      contains('test/fixtures/slice_test_project/**'),
+      reason:
+          'the nested slice_test_project has its own pubspec and a '
+          'hand-authored product.g.dart placeholder; it must stay excluded '
+          'so build_runner never deletes that tracked placeholder (#1540)',
     );
   });
 }
