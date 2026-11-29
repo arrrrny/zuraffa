@@ -1,43 +1,101 @@
-## 7.6.1 - 2026-11-20
+## 8.0.0-dev.1 - 2026-11-28
 
-7.6.1: pub.dev score improvements across the fleet — added a pana-recognized example/README.md to 12 packages (zuraffa_observability, session, storage, graphql, minio, tui, ffi, vendure, flutter, inappwebview, ocr, purchase); cleared all analyzer infos in zuraffa and zuraffa_flutter (deprecated flutter/material.dart -> material_ui, withOpacity -> withValues) for 50/50 static analysis.
+Zuraffa v8 is a Zorphy v3-first major prerelease. It ships a new typed
+foundation (ZfaContext, Signals, onion middleware, the reaction bus, the
+ID-slice / AsyncSlice state model, and the ZfaStore / ZfaTypeRegistry /
+typed `ZfaQuery<T>` store) and deliberately removes the legacy untyped hook
+system and other v7-era surfaces. This is the single authoritative account of
+the current prerelease; older `[Unreleased]` headers are consolidated here.
 
-## 7.6.0 - 2026-11-19
+### Breaking changes
 
-Fleet release 7.6.0: zuraffa_observability moves its OTel base to dartastic_opentelemetry with a sealed test-capture seam + facade re-exports (issue #4); zuraffa_vendure + zuraffa_graphql adopt graphql_plus ^5.3.0; fleet-wide zorphy/zorphy_annotation raised to ^2.5.1 with all entities regenerated from scratch.
+- **BREAKING: the legacy untyped hook system is deleted** (issue #2176,
+  ZFA-005 follow-up to #2174). `Hook`, `HookPhase`, `HookContext`,
+  `HookErrorPolicy`, `HookVetoException` (`lib/src/core/hook.dart`),
+  `HookRegistry` (`lib/src/core/hook_registry.dart`), and the backward-
+  compatible `FailureHook` / `FailureHookManager` / `FailureContext`
+  (`lib/src/core/failure_hooks.dart`) are gone, along with the
+  `Zuraffa.registerHook` / `unregisterHook` / `hooksEnabled` /
+  `registerFailureHook` / `unregisterFailureHook` / `disposeFailureHooks`
+  static shims and the pre/success/failure dispatch calls in `UseCase` and
+  `StreamUseCase`. **Migrate to** the typed onion `ZfaMiddleware` /
+  `MiddlewarePipeline` / `ZfaContext` / `NextUseCase` contract exported from
+  the public barrel (added by #2174). `UseCase.call` now runs `execute` with
+  cancellation and error wrapping only — no hook metadata bag, no
+  blocking/veto pre phase.
+- **BREAKING: `ZfaDocument.id` (String) is dropped** in favour of a typed
+  `key` (v8 identity change). Use `ZfaDocument.key`; snapshot envelopes key
+  on `key`, not `id`.
+- **BREAKING: standalone mock maps are dissolved** (issue #2162). **Migrate
+  to** `ZfaStore.backend<T>()` + `MockScenarioPolicy`.
+- **BREAKING: the `zfa generate` one-shot generator stays removed** (pre-v7,
+  still gone). **Migrate to** `zfa entity create` → `zfa make` → `zfa build`.
+- **nocterm is no longer a dependency of `zuraffa`** (issue #393, completes the
+  #1661 trim): the TUI runtime (screens, widgets, theme, key bindings, tty
+  guard, DI resolver, use-case bindings) and the `zfa tdd theater` replay TUI
+  moved to the new **`zuraffa_tui`** companion package. The `--with=tui` code
+  generator stays in core — it is pure string emission and imports no
+  nocterm — but the screens it emits now import `package:zuraffa_tui`, so
+  generated TUI projects add `zuraffa_tui: ^7.3.0` to their dependencies.
+  Consumers that only use the core (and every `zuraffa_session` consumer,
+  including `zikzak_inappwebview`) stop inheriting nocterm, `equatable ^2`
+  (which broke any app on equatable ^3), and ~25 transitive packages.
 
-## 7.5.1 - 2026-11-19
+### Shipped foundation
 
-Release 7.5.1: publishes the uncaught-error capture contract — `Zuraffa.runGuarded`,
-`Zuraffa.installUncaughtErrorHandlers()` / `closeUncaughtErrorHandlers()` and
-`UncaughtErrorFunnel.captureUncaught()` (#2102) — plus the `OtelLogExporter`
-requeue / backoff / accounting work (#2101). Purely additive patch release: a
-consumer resolving `^7.5.0` can now reach the capture API without a master pin
-(#2106).
+- **`ZfaContext`** (`lib/src/core/context/zfa_context.dart`) — the typed
+  request baggage carried through a use-case dispatch.
+- **Signals** (`lib/src/core/signals/`) — `Signal` / `SignalResult`, the
+  fine-grained reactive primitive behind view state.
+- **Typed onion middleware** (`lib/src/core/middleware/`) — `ZfaMiddleware`,
+  `MiddlewarePipeline`, `ZfaContext`, `NextUseCase`, plus the built-in
+  policy-gate / timeout-retry / telemetry-cost / cache-and-persistence
+  middleware, all exported from the public barrel.
+- **Reaction bus** (`lib/src/core/reactions/`) — `ZfaReaction` /
+  `ZfaReactionBus`.
+- **ID-slice + AsyncSlice state foundation** (`lib/src/core/state_vpc/`) —
+  `AsyncSlice<T>` (idle/loading/ready/failed) and the ID-sliced
+  `ZfaFeatureState` / `ZfaController` with typed
+  `dispatch(ZorphyIntent, ZfaContext)`.
+- **ZfaStore / ZfaTypeRegistry / typed `ZfaQuery<T>`**
+  (`lib/src/core/store/`) — the Zorphy-typed store, type registry and query
+  surface (issue #2156, merged), with cross-process `ZfaLink` transports
+  (issue #2157), the `ZfaCachePolicy` / `ZfaPersistenceAdapter` /
+  `CacheAndPersistenceMiddleware` (issue #2158), and identity/query
+  correctness invariants (issue #2223).
+- **Zorphy v3 codegen** — `zorphy` / `zorphy_annotation` `^3.0.0-dev.6`,
+  colocated `.zorphy.dart` parts regenerated by `zfa build` (issue #2212).
 
-## 7.5.0 - 2026-11-15
+### Dependencies & SDK
 
-Release 7.5.0: Signal-backed view-state migration template with SignalScope ownership (#2076); signal listener/subscription cleanup on eager-delivery throw (#2081, #2083); UseCase/StreamUseCase catch-all SEVERE logs now carry the cause (#2077, #2079); dependencies upgraded and pinned to latest resolvable.
+- `zorphy` / `zorphy_annotation` `^3.0.0-dev.6`.
+- The published package floor stays `environment: sdk: ^3.11.0`; this
+  repository's own lanes run **Dart 3.13.3** (CI `dart-lang/setup-dart`
+  `sdk: "3.13.3"`), and CI resolves with `--enforce-lockfile`.
 
-## 7.4.2 - 2026-11-13
+### Known limitations / open roadmap (NOT shipped)
 
-- Mono-version fleet alignment to 7.4.2; internal dependencies refreshed; xml override 7.1.0.
+- **`<Entity>UiState` with `FormDraft<Patch>`** — the UiState acceptance tail
+  of #2160 is unfinished; `FormDraft` is not in the tree. Do not claim it is
+  done.
+- **v7→v8 migration codemod + upgrade corpus** (issue #2168, open).
+- **`<500 LOC zfa verify` + speckit-tdd skills, deterministic structural
+  guards and the `8.0.0-dev.1` tag** (issue #2169, open). `plugins/tdd` is
+  still present.
+- Master roadmap: #2148 (epic, open).
 
-## 7.4.1 - 2026-11-11
+### Verification evidence
 
-Fleet release 7.4.1: core adds zfa tunnel (Cloudflare-hosted MCP servers), MCP streamable-HTTP transport with usecase tools, blocking lifecycle hooks (#2032), typed tool param coercion (#2061); whole fleet mono-aligned to 7.4.1.
-
-## 7.3.6 - 2026-11-02
-
-- Mono-version fleet alignment to 7.3.6; internal dependencies refreshed; xml override 7.1.0.
-
-## 7.3.2 - 2026-10-31
-
-Mono-version fleet alignment to 7.3.2: outbound send port lands in zuraffa_intents (shareText/shareFiles behind ShareIntentService); the whole family ships at one version.
-
-## [Unreleased]
+- `dart test --preset=regression test/regression/docs_command_consistency_test.dart`
+  — the docs consistency gate extended in this change (v8 authoritative-guidance
+  assertions) passes.
+- `dart analyze lib test --no-fatal-warnings` — the CI `dart_core` analyze scope.
+- Canonical commands match `.github/workflows/ci.yaml` (Dart 3.13.3,
+  `dart pub get --enforce-lockfile --no-example`, serial fast tier via
+  `tools/run_fast_suite.dart`).
 
 ### Added
+
 - **`platform:` gate for the feature-flag gateway (issue #2066)**:
   `FeatureGate.parse('platform:macos')` (or a comma-separated OS allow-list,
   `platform:macos,ios`) scopes a feature to the operating systems the new
@@ -95,6 +153,43 @@ Mono-version fleet alignment to 7.3.2: outbound send port lands in zuraffa_inten
   throwing matcher could escape `UseCase.call` entirely from the
   failure-phase dispatch. Regression tests pin both containments and that
   a veto hook ordered after a broken hook still vetoes.
+
+## 7.6.1 - 2026-11-20
+
+7.6.1: pub.dev score improvements across the fleet — added a pana-recognized example/README.md to 12 packages (zuraffa_observability, session, storage, graphql, minio, tui, ffi, vendure, flutter, inappwebview, ocr, purchase); cleared all analyzer infos in zuraffa and zuraffa_flutter (deprecated flutter/material.dart -> material_ui, withOpacity -> withValues) for 50/50 static analysis.
+
+## 7.6.0 - 2026-11-19
+
+Fleet release 7.6.0: zuraffa_observability moves its OTel base to dartastic_opentelemetry with a sealed test-capture seam + facade re-exports (issue #4); zuraffa_vendure + zuraffa_graphql adopt graphql_plus ^5.3.0; fleet-wide zorphy/zorphy_annotation raised to ^2.5.1 with all entities regenerated from scratch.
+
+## 7.5.1 - 2026-11-19
+
+Release 7.5.1: publishes the uncaught-error capture contract — `Zuraffa.runGuarded`,
+`Zuraffa.installUncaughtErrorHandlers()` / `closeUncaughtErrorHandlers()` and
+`UncaughtErrorFunnel.captureUncaught()` (#2102) — plus the `OtelLogExporter`
+requeue / backoff / accounting work (#2101). Purely additive patch release: a
+consumer resolving `^7.5.0` can now reach the capture API without a master pin
+(#2106).
+
+## 7.5.0 - 2026-11-15
+
+Release 7.5.0: Signal-backed view-state migration template with SignalScope ownership (#2076); signal listener/subscription cleanup on eager-delivery throw (#2081, #2083); UseCase/StreamUseCase catch-all SEVERE logs now carry the cause (#2077, #2079); dependencies upgraded and pinned to latest resolvable.
+
+## 7.4.2 - 2026-11-13
+
+- Mono-version fleet alignment to 7.4.2; internal dependencies refreshed; xml override 7.1.0.
+
+## 7.4.1 - 2026-11-11
+
+Fleet release 7.4.1: core adds zfa tunnel (Cloudflare-hosted MCP servers), MCP streamable-HTTP transport with usecase tools, blocking lifecycle hooks (#2032), typed tool param coercion (#2061); whole fleet mono-aligned to 7.4.1.
+
+## 7.3.6 - 2026-11-02
+
+- Mono-version fleet alignment to 7.3.6; internal dependencies refreshed; xml override 7.1.0.
+
+## 7.3.2 - 2026-10-31
+
+Mono-version fleet alignment to 7.3.2: outbound send port lands in zuraffa_intents (shareText/shareFiles behind ShareIntentService); the whole family ships at one version.
 
 ## [7.3.0] - 2026-10-28
 
@@ -344,7 +439,7 @@ the removed private wiring.
 - `zfa tdd verify` — mutation testing audit + MutationVerifier service
 - Differential vector and corpus loader with ref runner
 
-## [Unreleased]
+## [Stranded 6.2.x-era notes (never tagged a release)]
 
 ### Added
 - **`zfa usecase verify` / `--certify` / `--explain` + entity drift gate
