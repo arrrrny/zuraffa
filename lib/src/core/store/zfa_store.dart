@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:zorphy_annotation/zorphy_annotation.dart';
 
 import '../failure.dart';
@@ -120,6 +122,27 @@ class ZfaStore {
   bool remove<T extends ZorphyEntityBase<Object?>>(Object key) =>
       _bucket<T>().remove(key);
 
+  /// Observes mutations of the document stored at [key] for entity type [T].
+  ///
+  /// [onChanged] fires after any [upsert], [applyPatch] or [remove] that
+  /// writes or removes the document at [key] — including mutations made by
+  /// other [ZfaStore] callers, so every watcher on the key sees the change.
+  /// [preview] never fires it: a draft is not a store mutation.
+  ///
+  /// Returns a [ZfaStoreSubscription] whose [ZfaStoreSubscription.cancel]
+  /// stops the notifications; a long-lived watcher (e.g. a [ZfaUiState])
+  /// must cancel it in its `dispose()`.
+  ///
+  /// ```dart
+  /// final sub = store.watch<Product>('sku-1', () => print('changed'));
+  /// store.upsert(product); // prints 'changed'
+  /// sub.cancel();
+  /// ```
+  ZfaStoreSubscription watch<T extends ZorphyEntityBase<Object?>>(
+    Object key,
+    void Function() onChanged,
+  ) => _bucket<T>().watch(key, onChanged);
+
   /// Every original principal-key object currently stored for the entity type
   /// [T].
   ///
@@ -160,6 +183,45 @@ abstract class _ErasedBucket {}
 final class _Bucket<T extends ZorphyEntityBase<Object?>> extends _ErasedBucket {
   final Map<Object, ZfaDocument<T>> _documents = <Object, ZfaDocument<T>>{};
 
+  /// Per-key change watchers registered through [ZfaStore.watch]. A mutation
+  /// notifies a snapshot of the key's listeners, so a listener that subscribes
+  /// another during delivery cannot disturb the pass. Each entry is guarded by
+  /// its own active flag, so a listener that cancels another watcher mid-pass
+  /// is skipped before its snapshot turn runs (issue #2242 review).
+  final Map<Object, List<_KeyWatcher>> _keyWatchers =
+      <Object, List<_KeyWatcher>>{};
+
+  ZfaStoreSubscription watch(Object key, void Function() onChanged) {
+    final listeners = _keyWatchers.putIfAbsent(key, () => <_KeyWatcher>[]);
+    final registration = _KeyWatcher(onChanged);
+    listeners.add(registration);
+    return ZfaStoreSubscription(() {
+      if (!registration.active) return;
+      registration.active = false;
+      listeners.remove(registration);
+      if (listeners.isEmpty) _keyWatchers.remove(key);
+    });
+  }
+
+  void _notifyKeyWatchers(Object key) {
+    final listeners = _keyWatchers[key];
+    if (listeners == null || listeners.isEmpty) return;
+    for (final registration in listeners.toList(growable: false)) {
+      // A watcher cancelled earlier in this pass must not fire (issue #2242).
+      if (!registration.active) continue;
+      try {
+        registration.callback();
+      } catch (error) {
+        // A throwing watcher must not abort delivery to the remaining
+        // watchers or propagate out of the mutation that triggered it — that
+        // would corrupt commit()'s result and skip undo recording even though
+        // the store already changed (issue #2242 review). Defer the error to
+        // the zone's error handler so the mutation completes normally.
+        Zone.current.handleUncaughtError(error, StackTrace.current);
+      }
+    }
+  }
+
   ZfaDocument<T> upsert(T value, ZorphyEntityDescriptor<T> descriptor) {
     final key = descriptor.principalKeyOf(value);
     final document = ZfaDocument<T>(
@@ -168,12 +230,17 @@ final class _Bucket<T extends ZorphyEntityBase<Object?>> extends _ErasedBucket {
       typeName: descriptor.typeName,
     );
     _documents[key] = document;
+    _notifyKeyWatchers(key);
     return document;
   }
 
   ZfaDocument<T>? get(Object key) => _documents[key];
 
-  bool remove(Object key) => _documents.remove(key) != null;
+  bool remove(Object key) {
+    final removed = _documents.remove(key) != null;
+    if (removed) _notifyKeyWatchers(key);
+    return removed;
+  }
 
   Iterable<Object> keys() => _documents.keys.toList();
 
@@ -206,6 +273,7 @@ final class _Bucket<T extends ZorphyEntityBase<Object?>> extends _ErasedBucket {
       typeName: descriptor.typeName,
     );
     _documents[existing.key] = updated;
+    _notifyKeyWatchers(existing.key);
     return updated;
   }
 
@@ -250,4 +318,28 @@ final class _Bucket<T extends ZorphyEntityBase<Object?>> extends _ErasedBucket {
     });
     return <ZfaDocument<T>>[for (final entry in matched) entry.$2];
   }
+}
+
+/// A [ZfaStore.watch] subscription: [cancel] stops the change notifications.
+///
+/// Mirrors [ZfaSignalSubscription] — a thin handle over a cancel closure, so
+/// the store keeps no subscription registry of its own beyond the per-key
+/// listener lists it hands out.
+class ZfaStoreSubscription {
+  ZfaStoreSubscription(this._cancel);
+
+  final void Function() _cancel;
+
+  /// Stops the notifications. Idempotent: cancelling twice is a no-op.
+  void cancel() => _cancel();
+}
+
+/// A registered per-key watcher (issue #2242 review): the callback plus the
+/// active flag the delivery loop checks before each invocation, so a watcher
+/// cancelled mid-pass is skipped rather than run from the stale snapshot.
+final class _KeyWatcher {
+  _KeyWatcher(this.callback);
+
+  final void Function() callback;
+  bool active = true;
 }
