@@ -50,7 +50,7 @@ ZikZak AI is an AI-Powered Price Comparison app that you scan barcodes, and disc
 
 - **AI-native**: predictable structure for humans and coding agents.
 - **Clean Architecture by default**: domain, data, presentation, and DI stay consistent.
-- **Zorphy-first entities**: immutable, typed entities generated under a fixed domain root.
+- **Zorphy-first entities**: immutable, typed entities generated under a conventional domain root (lib/src/domain by default).
 - **Deterministic generation**: presets, aliases, `--with`, and `--without` resolve through the same plan system.
 - **Result-based failures**: generated code uses `Result<T, AppFailure>` patterns throughout.
 - **Hermetic-friendly workflows**: docs and tests are aligned around the current v8 surface.
@@ -79,7 +79,6 @@ dependencies:
   zuraffa: ^8.0.0-dev.1
 
 dev_dependencies:
-  zuraffa: ^8.0.0-dev.1
   zorphy_annotation: ^3.0.0-dev.6
   build_runner: ^2.16.1
 ```

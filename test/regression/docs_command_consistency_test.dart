@@ -166,6 +166,35 @@ Future<void> main() async {
       );
     });
 
+    test('README.md does NOT claim a fixed domain root', () {
+      final content = readDoc('README.md');
+      expect(
+        content,
+        isNot(contains('fixed domain root')),
+        reason:
+            'README.md must not frame the domain root as fixed — v8 keeps a '
+            'conventional domain root by default, not a hard contract',
+      );
+    });
+
+    test('docs/CLI_GUIDE.md does NOT claim fixed domain/entity roots', () {
+      final content = readDoc('docs/CLI_GUIDE.md');
+      expect(
+        content,
+        isNot(contains('fixed domain root')),
+        reason:
+            'CLI_GUIDE.md must not frame the domain root as fixed — v8 keeps a '
+            'conventional domain root by default, not a hard contract',
+      );
+      expect(
+        content,
+        isNot(contains('fixed entity root')),
+        reason:
+            'CLI_GUIDE.md must not frame the entity root as fixed — v8 keeps a '
+            'conventional entity root by default',
+      );
+    });
+
     test('docs/SKILL.md does NOT name v7 as the canonical target', () {
       final content = readDoc('docs/SKILL.md');
       expect(
