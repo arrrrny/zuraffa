@@ -9,10 +9,8 @@ import 'package:zuraffa/zuraffa.dart';
 /// ZFA-008) `ZfaStore` overlays optimistic `editDraft` previews onto.
 ///
 /// This base is intentionally **store-agnostic**: it owns the ID-slice
-/// registry and disposal, while the concrete `<Entity>UiState` that pairs an
-/// `activeQuery` with an `editDraft` is generated once the `ZfaQuery<T>` and
-/// `ZfaPatch<T>` types land (ZFA-008 / #2156). Keeping the contract here free
-/// of those types is what lets the ID-slice half ship before the store does.
+/// registry and disposal, while the typed `ZfaUiState<T>` pairs an
+/// `activeQuery` with an `editDraft` over the `ZfaStore` (ZFA-008 / #2156, #2224).
 ///
 /// ```dart
 /// // GENERATED — do not edit
