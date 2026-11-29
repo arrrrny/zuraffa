@@ -8,6 +8,7 @@ import 'dart:io';
 import '../../commands/modular_di_command.dart';
 import '../../core/ast/append_executor.dart';
 import '../../core/ast/ast_helper.dart';
+import '../../core/ast/file_parser.dart';
 import '../../core/ast/strategies/append_strategy.dart';
 import '../../core/generator_options.dart';
 import '../../core/plugin_system/capability.dart';
@@ -1244,14 +1245,28 @@ class DiPlugin extends FileGeneratorPlugin implements CliAwarePlugin {
       entitySnake,
       '$entitySnake.dart',
     );
+    final diPath = path.join(outputDir, 'di', '${entitySnake}_module.dart');
     if (!config.revert &&
         (!await fs.exists(entityPath) ||
             !await _declaresZorphyEntity(entityPath, fs))) {
-      if (options.verbose) {
+      // The entity is plain now (or gone): a previously generated
+      // `di/<entity>_module.dart` still references the removed
+      // `<Entity>descriptor` and would not compile. Remove the
+      // generator-owned module through FileUtils so its transaction and
+      // dry-run behavior are preserved; a fresh plain entity (no module on
+      // disk) is a no-op delete.
+      final removed = await FileUtils.deleteFile(
+        diPath,
+        'di_module',
+        dryRun: options.dryRun,
+        verbose: options.verbose,
+        fileSystem: fs,
+      );
+      if (options.verbose && removed.action == 'deleted') {
         print(
-          '  ⏭ Skipping di/${entitySnake}_module.dart — $entitySnake.dart '
-          'does not declare @ZorphyEntity, so it has no '
-          '$entityName.descriptor to register',
+          '  ⏭ Removed di/${entitySnake}_module.dart — $entitySnake.dart no '
+          'longer declares @ZorphyEntity, so it has no $entityName.descriptor '
+          'to register',
         );
       }
       return null;
@@ -1262,7 +1277,6 @@ class DiPlugin extends FileGeneratorPlugin implements CliAwarePlugin {
       entityName: entityName,
       entitySnake: entitySnake,
     );
-    final diPath = path.join(outputDir, 'di', '${entitySnake}_module.dart');
     return FileUtils.writeFile(
       diPath,
       content,
@@ -1276,10 +1290,40 @@ class DiPlugin extends FileGeneratorPlugin implements CliAwarePlugin {
   }
 
   /// Whether the entity source at [entityPath] declares the `@ZorphyEntity`
-  /// archetype — the precondition for `<Entity>descriptor` to exist.
+  /// archetype on its target declaration — the precondition for
+  /// `<Entity>descriptor` to exist.
+  ///
+  /// Inspects the parsed declaration's annotations rather than the raw source
+  /// text: a `@ZorphyEntity` mentioned only in a comment or string literal
+  /// (e.g. `// Previously used @ZorphyEntity.`) must NOT enable generation,
+  /// because the plain class has no `descriptor` and the emitted module would
+  /// not compile. A source that does not parse falls back to the conservative
+  /// raw-text check so a parser edge case never silently drops a real entity.
   Future<bool> _declaresZorphyEntity(String entityPath, FileSystem fs) async {
     final source = await fs.read(entityPath);
-    return RegExp(r'@ZorphyEntity\b').hasMatch(source);
+    final parseResult = const FileParser().parseSource(
+      source,
+      path: entityPath,
+    );
+    final unit = parseResult.unit;
+    if (unit == null) {
+      return RegExp(r'@ZorphyEntity\b').hasMatch(source);
+    }
+    for (final declaration in unit.declarations) {
+      if (declaration is! ast.ClassDeclaration) continue;
+      for (final annotation in declaration.metadata) {
+        if (_annotationName(annotation) == 'ZorphyEntity') return true;
+      }
+    }
+    return false;
+  }
+
+  /// The simple name an annotation refers to — `ZorphyEntity` for both
+  /// `@ZorphyEntity` and `@ZorphyEntity(...)`, and the trailing segment of a
+  /// prefixed form (`@zorphy.ZorphyEntity` → `ZorphyEntity`).
+  String _annotationName(ast.Annotation annotation) {
+    final name = annotation.name.name;
+    return name.split('.').last;
   }
 
   Future<List<GeneratedFile>> _generateEntityUseCaseDIFiles(
