@@ -252,7 +252,6 @@ void main() {
 
   tearDown(() {
     if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
-    exitCode = 0;
   });
 
   group('Bug #1573 — the prescription closes the loop', () {

@@ -7,7 +7,6 @@ import 'package:zuraffa/src/commands/datasource_command.dart';
 import 'package:zuraffa/src/core/generator_options.dart';
 import 'package:zuraffa/src/plugins/datasource/capabilities/create_datasource_capability.dart';
 import 'package:zuraffa/src/plugins/datasource/datasource_plugin.dart';
-import '../../helpers/cwd_mutex.dart';
 
 /// Spec #1131 (order 3) — `--explain` on the datasource create path.
 ///
@@ -20,21 +19,15 @@ import '../../helpers/cwd_mutex.dart';
 /// generation would emit).
 void main() {
   late Directory tempDir;
-  late String originalCwd;
 
   setUp(() async {
-    await CwdMutex.acquire();
     tempDir = await Directory.systemTemp.createTemp('zuraffa_1131_explain_');
-    originalCwd = Directory.current.path;
-    Directory.current = tempDir.path;
   });
 
   tearDown(() async {
-    Directory.current = originalCwd;
     if (tempDir.existsSync()) {
       await tempDir.delete(recursive: true);
     }
-    CwdMutex.release();
   });
 
   CreateDataSourceCapability capability() {
@@ -158,8 +151,10 @@ void main() {
         options: const GeneratorOptions(),
       );
       final output = <String>[];
-      final cmd = _InjectableDataSourceCommand(plugin)
-        ..accept(['--explain', 'Product']);
+      final cmd = _InjectableDataSourceCommand(
+        plugin,
+        projectRoot: tempDir.path,
+      )..accept(['--explain', 'Product']);
       await runZonedGuarded(
         () => cmd.run(),
         (error, stack) => output.add('UNCAUGHT: $error'),
@@ -179,7 +174,7 @@ void main() {
 /// DataSourceCommand with a hand-parsed ArgResults — the standalone
 /// entity-positional path (mirrors the receipts test harness).
 class _InjectableDataSourceCommand extends DataSourceCommand {
-  _InjectableDataSourceCommand(super.plugin);
+  _InjectableDataSourceCommand(super.plugin, {super.projectRoot});
 
   ArgResults? injected;
 

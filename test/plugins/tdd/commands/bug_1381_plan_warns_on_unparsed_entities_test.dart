@@ -38,7 +38,6 @@ void main() {
   });
 
   tearDown(() {
-    exitCode = 0;
     if (fx.root.existsSync()) fx.root.deleteSync(recursive: true);
   });
 

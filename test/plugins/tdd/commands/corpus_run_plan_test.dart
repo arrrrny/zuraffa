@@ -12,8 +12,6 @@
 // full-corpus smoke that CI runs on every push (issue #836 remediation 5).
 library;
 
-import 'dart:io';
-
 import 'package:test/test.dart';
 import 'package:zuraffa/src/cli/cli_runner.dart';
 import 'package:zuraffa/src/plugins/tdd/models/corpus_progress.dart';
@@ -45,7 +43,6 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   group('U25 — --plan drives in topological dependency order', () {

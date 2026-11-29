@@ -21,6 +21,8 @@ import 'package:zuraffa/src/commands/route_command.dart';
 import 'package:zuraffa/src/commands/route_verify_command.dart';
 import 'package:zuraffa/src/plugins/route/route_plugin.dart';
 
+import '../../helpers/exit_code_scope.dart';
+
 Future<String> captureOutput(Future<void> Function() body) async {
   final output = <String>[];
   await runZoned(
@@ -53,7 +55,6 @@ dependencies:
     if (tempDir.existsSync()) {
       await tempDir.delete(recursive: true);
     }
-    exitCode = 0;
   });
 
   test('a route module added after the receipt (stale receipt) fails '
@@ -83,22 +84,20 @@ abstract class OrderRoutes {
 }
 ''');
 
-    exitCode = 0;
-    final verify = CommandRunner<void>('zfa', 'test')
-      ..addCommand(
-        RouteVerifyCommand(
-          projectRoot: projectRoot,
-          testRunner: (testPath, cwd) async =>
-              (exitCode: 0, output: 'all passed'),
-        ),
-      );
-    final out = await captureOutput(() => verify.run(['verify', 'Product']));
+    var out = '';
+    final code = await withCapturedExitCode(() async {
+      final verify = CommandRunner<void>('zfa', 'test')
+        ..addCommand(
+          RouteVerifyCommand(
+            projectRoot: projectRoot,
+            testRunner: (testPath, cwd) async =>
+                (exitCode: 0, output: 'all passed'),
+          ),
+        );
+      out = await captureOutput(() => verify.run(['verify', 'Product']));
+    });
 
-    expect(
-      exitCode,
-      1,
-      reason: 'a stale receipt must not verify as healthy\n$out',
-    );
+    expect(code, 1, reason: 'a stale receipt must not verify as healthy\n$out');
     expect(
       out,
       contains('/order'),

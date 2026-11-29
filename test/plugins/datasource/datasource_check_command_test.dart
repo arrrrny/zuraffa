@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:args/command_runner.dart';
 import 'package:test/test.dart';
 import 'package:zuraffa/src/commands/datasource_check_command.dart';
+
+import '../../helpers/exit_code_scope.dart';
 import 'package:zuraffa/src/core/generator_options.dart';
 import 'package:zuraffa/src/models/generator_config.dart';
 import 'package:zuraffa/src/plugins/datasource/datasource_plugin.dart';
@@ -54,7 +56,6 @@ void main() {
     if (tempDir.existsSync()) {
       await tempDir.delete(recursive: true);
     }
-    exitCode = 0;
   });
 
   Future<void> generateProduct({bool local = true}) async {
@@ -85,21 +86,28 @@ void main() {
     return CommandRunner<void>('zfa', 'test')..addCommand(command);
   }
 
+  /// Runs `zfa check <args...>` and returns (output, published code) — the
+  /// code is captured hermetically inside the #2221 exit-code scope, never
+  /// read off the process global.
+  Future<(String, int)> runCheck(List<String> args) async {
+    var output = '';
+    final code = await withCapturedExitCode(() async {
+      output = await captureOutput(() => runner().run(['check', ...args]));
+    });
+    return (output, code);
+  }
+
   group('check verb — positive', () {
     test('freshly generated interface + remote + local is at parity', () async {
-      exitCode = 0;
       await generateProduct();
 
-      final output = await captureOutput(
-        () => runner().run(['check', 'Product']),
-      );
+      final (output, code) = await runCheck(['Product']);
 
-      expect(exitCode, 0, reason: 'fresh generation must pass parity');
+      expect(code, 0, reason: 'fresh generation must pass parity');
       expect(output, contains('parity'));
     });
 
     test('a full sqlite variant keeps parity (sqlite local variant)', () async {
-      exitCode = 0;
       // Interface and sqlite variant are generated for the SAME method
       // set, so the gate must pass. (An interface declaring methods the
       // sqlite variant never received is genuine drift — covered by the
@@ -131,11 +139,9 @@ void main() {
         ),
       );
 
-      final output = await captureOutput(
-        () => runner().run(['check', 'Product']),
-      );
+      final (output, code) = await runCheck(['Product']);
 
-      expect(exitCode, 0, reason: 'a complete sqlite variant must pass parity');
+      expect(code, 0, reason: 'a complete sqlite variant must pass parity');
       expect(output, contains('sqlite'));
 
       // Spec #977 order 6: the sqlite local variant CONTENT is pinned —
@@ -163,7 +169,6 @@ void main() {
     test(
       'impl missing an interface method exits 1 naming method + file',
       () async {
-        exitCode = 0;
         await generateProduct(local: false);
         final remoteFile = File(
           '$outputDir/data/datasources/product/product_remote_datasource.dart',
@@ -189,11 +194,9 @@ void main() {
         source = source.substring(0, start) + source.substring(end);
         remoteFile.writeAsStringSync(source);
 
-        final output = await captureOutput(
-          () => runner().run(['check', 'Product']),
-        );
+        final (output, code) = await runCheck(['Product']);
 
-        expect(exitCode, 1, reason: 'diverged impl must fail the parity gate');
+        expect(code, 1, reason: 'diverged impl must fail the parity gate');
         expect(output, contains('--> fix:'));
         expect(output, contains('getList'));
         expect(output, contains('product_remote_datasource.dart'));
@@ -201,7 +204,6 @@ void main() {
     );
 
     test('impl @override method absent from the interface exits 1', () async {
-      exitCode = 0;
       await generateProduct(local: false);
       final remoteFile = File(
         '$outputDir/data/datasources/product/product_remote_datasource.dart',
@@ -218,17 +220,14 @@ void main() {
         source.substring(0, insertAt) + drifted + source.substring(insertAt),
       );
 
-      final output = await captureOutput(
-        () => runner().run(['check', 'Product']),
-      );
+      final (output, code) = await runCheck(['Product']);
 
-      expect(exitCode, 1, reason: '@override drift must fail the gate');
+      expect(code, 1, reason: '@override drift must fail the gate');
       expect(output, contains('--> fix:'));
       expect(output, contains('purge'));
     });
 
     test('sqlite variant missing interface methods is caught', () async {
-      exitCode = 0;
       await generateProduct(local: false);
       // Hand-written diverged sqlite variant: implements the interface but
       // omits `delete` and `watch`.
@@ -261,11 +260,9 @@ class ProductSqliteDataSource implements ProductDataSource {
 }
 ''');
 
-      final output = await captureOutput(
-        () => runner().run(['check', 'Product']),
-      );
+      final (output, code) = await runCheck(['Product']);
 
-      expect(exitCode, 1, reason: 'diverged sqlite variant must fail');
+      expect(code, 1, reason: 'diverged sqlite variant must fail');
       expect(output, contains('--> fix:'));
       expect(output, contains('delete'));
       expect(output, contains('watch'));
@@ -273,28 +270,23 @@ class ProductSqliteDataSource implements ProductDataSource {
     });
 
     test('missing interface file exits 1 with a fix line', () async {
-      exitCode = 0;
       Directory(
         '$outputDir/data/datasources/product',
       ).createSync(recursive: true);
 
-      final output = await captureOutput(
-        () => runner().run(['check', 'Product']),
-      );
+      final (output, code) = await runCheck(['Product']);
 
-      expect(exitCode, 1);
+      expect(code, 1);
       expect(output, contains('--> fix:'));
     });
   });
 
   group('check verb — usage', () {
     test('missing entity argument exits 2', () async {
-      exitCode = 0;
-
-      final output = await captureOutput(() => runner().run(['check']));
+      final (output, code) = await runCheck([]);
 
       expect(
-        exitCode,
+        code,
         2,
         reason:
             'missing args is a usage error, not success (SPEC 917: '
@@ -306,13 +298,9 @@ class ProductSqliteDataSource implements ProductDataSource {
     test(
       'unknown entity (no datasources dir at all) exits 1 with fix line',
       () async {
-        exitCode = 0;
+        final (output, code) = await runCheck(['Product']);
 
-        final output = await captureOutput(
-          () => runner().run(['check', 'Product']),
-        );
-
-        expect(exitCode, 1);
+        expect(code, 1);
         expect(output, contains('--> fix:'));
       },
     );
@@ -346,14 +334,11 @@ class ProductSqliteDataSource implements ProductDataSource {
     };
 
     test('parity: pass envelope with exact schema', () async {
-      exitCode = 0;
       await generateProduct();
 
-      final output = await captureOutput(
-        () => runner().run(['check', 'Product', '--json']),
-      );
+      final (output, code) = await runCheck(['Product', '--json']);
 
-      expect(exitCode, 0, reason: 'fresh generation must pass parity');
+      expect(code, 0, reason: 'fresh generation must pass parity');
       final envelope = decodeEnvelope(output);
       expect(envelope.keys.toSet(), envelopeKeys);
       expect(envelope['schema'], 'zuraffa.verdict.v1');
@@ -370,7 +355,6 @@ class ProductSqliteDataSource implements ProductDataSource {
     test(
       'drift: fail envelope carries findings[*].{kind,file,member,fix}',
       () async {
-        exitCode = 0;
         await generateProduct(local: false);
         final remoteFile = File(
           '$outputDir/data/datasources/product/product_remote_datasource.dart',
@@ -394,11 +378,9 @@ class ProductSqliteDataSource implements ProductDataSource {
         source = source.substring(0, start) + source.substring(end);
         remoteFile.writeAsStringSync(source);
 
-        final output = await captureOutput(
-          () => runner().run(['check', 'Product', '--json']),
-        );
+        final (output, code) = await runCheck(['Product', '--json']);
 
-        expect(exitCode, 1, reason: 'diverged impl must fail the parity gate');
+        expect(code, 1, reason: 'diverged impl must fail the parity gate');
         final envelope = decodeEnvelope(output);
         expect(envelope.keys.toSet(), envelopeKeys);
         expect(envelope['schema'], 'zuraffa.verdict.v1');
@@ -421,7 +403,6 @@ class ProductSqliteDataSource implements ProductDataSource {
     );
 
     test('undeclared @override drift is enveloped too', () async {
-      exitCode = 0;
       await generateProduct(local: false);
       final remoteFile = File(
         '$outputDir/data/datasources/product/product_remote_datasource.dart',
@@ -438,11 +419,9 @@ class ProductSqliteDataSource implements ProductDataSource {
         source.substring(0, insertAt) + drifted + source.substring(insertAt),
       );
 
-      final output = await captureOutput(
-        () => runner().run(['check', 'Product', '--json']),
-      );
+      final (output, code) = await runCheck(['Product', '--json']);
 
-      expect(exitCode, 1, reason: '@override drift must fail the gate');
+      expect(code, 1, reason: '@override drift must fail the gate');
       final envelope = decodeEnvelope(output);
       expect(envelope['verdict'], 'fail');
       final findings = envelope['findings'] as List;
@@ -451,16 +430,13 @@ class ProductSqliteDataSource implements ProductDataSource {
     });
 
     test('missing interface file: fail envelope with fix', () async {
-      exitCode = 0;
       Directory(
         '$outputDir/data/datasources/product',
       ).createSync(recursive: true);
 
-      final output = await captureOutput(
-        () => runner().run(['check', 'Product', '--json']),
-      );
+      final (output, code) = await runCheck(['Product', '--json']);
 
-      expect(exitCode, 1);
+      expect(code, 1);
       final envelope = decodeEnvelope(output);
       expect(envelope.keys.toSet(), envelopeKeys);
       expect(envelope['verdict'], 'fail');
@@ -472,14 +448,10 @@ class ProductSqliteDataSource implements ProductDataSource {
     });
 
     test('usage refusal with --json emits an error envelope, exit 2', () async {
-      exitCode = 0;
-
-      final output = await captureOutput(
-        () => runner().run(['check', '--json']),
-      );
+      final (output, code) = await runCheck(['--json']);
 
       expect(
-        exitCode,
+        code,
         2,
         reason:
             'missing args is a usage error (SPEC 917: canonical 2 — the '
@@ -495,7 +467,6 @@ class ProductSqliteDataSource implements ProductDataSource {
     test(
       'without --json the prose path is unchanged and no envelope appears',
       () async {
-        exitCode = 0;
         await generateProduct(local: false);
         final remoteFile = File(
           '$outputDir/data/datasources/product/product_remote_datasource.dart',
@@ -518,11 +489,9 @@ class ProductSqliteDataSource implements ProductDataSource {
         source = source.substring(0, start) + source.substring(end);
         remoteFile.writeAsStringSync(source);
 
-        final output = await captureOutput(
-          () => runner().run(['check', 'Product']),
-        );
+        final (output, code) = await runCheck(['Product']);
 
-        expect(exitCode, 1);
+        expect(code, 1);
         expect(output, contains('--> fix:'));
         expect(output, isNot(contains('"schema":"zuraffa.verdict.v1"')));
       },

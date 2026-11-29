@@ -40,20 +40,32 @@
 #
 # Concurrency cap
 # ---------------
-# SERIAL BY DESIGN, and the cap is a CORRECTNESS requirement, not a
-# performance knob: `dart test` runs the suites as isolates of ONE
-# process, so `Directory.current` and `dart:io exitCode` are
-# process-global. In a parallel lane one suite's chdir window silently
-# redirects every concurrent suite's relative-path I/O into its temp
-# fixture (three consecutive red master runs, #1632/#1682).
+# BOUNDED PARALLEL (issue #2221): the fast lane runs at `concurrency: 2`,
+# the fleet's shared-host cap. This file used to pin `concurrency: 1` as a
+# CORRECTNESS requirement — `dart test` runs the suites as isolates of ONE
+# process, so `Directory.current` and `dart:io exitCode` were
+# process-global, and one suite's chdir window silently redirected every
+# concurrent suite's relative-path I/O into its temp fixture (three
+# consecutive red master runs, #1632/#1682).
 #
-# `concurrency: 1` is NOT enough on its own: package:test resolves
-# `concurrency => _concurrency ?? defaultConcurrency`, so a CLI `-j 2`
+# Issue #2221 removed the causes instead of the parallelism: no fast-lane
+# suite assigns `Directory.current` (explicit `workingDirectory`/`-C`
+# dispatches/injectable `projectRoot` seams — tier-integrity pin B15), no
+# fast-lane suite writes or asserts on the global `exitCode` (the
+# per-isolate `CliRunner.lastDispatchedExitCode` snapshot and the hermetic
+# `test/helpers/exit_code_scope.dart` span — pin B16), and every dart child
+# resolves through `Platform.resolvedExecutable` (pin B17). The standing
+# proof is `test/regression/parallel_isolation_overlap_test.dart` (pin
+# B18): two formerly conflicting fixtures driven CONCURRENTLY at the
+# named levels, each observing only its own files, output and exit status.
+#
+# `concurrency: 2` is NOT enough on its own: package:test resolves
+# `concurrency => _concurrency ?? defaultConcurrency`, so a CLI `-j 4`
 # overrides this pin SILENTLY (issue #1994 — the fleet-wide `-j 2`
 # convention turned the fast tier into a flake generator on a loaded
-# shared host: spawn ceilings fired and suites read each other's trees).
-# Run the fast tier through `tools/run_fast_suite.dart`, which owns the
-# cap and REFUSES a parallel run.
+# shared host while the causes above still existed). Run the fast tier
+# through `tools/run_fast_suite.dart`, which owns the cap: default `-j 2`,
+# `--serial` for the debugging lane, and a refusal above the bound.
 #
 # Many regression/integration tests spin up a throwaway temp project and run
 # `dart pub get` + `build_runner build` (each accumulates a populated
@@ -87,7 +99,7 @@
 # verified on the loaded host (`dart test -j 2 --timeout 4x`).
 timeout: 4x
 
-concurrency: 1
+concurrency: 2
 
 # Declare every suite-level tag so a test using one never prints the
 # "A tag was used that wasn't specified in dart_test.yaml" warning. The default

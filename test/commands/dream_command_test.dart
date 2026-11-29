@@ -474,7 +474,6 @@ class _ScriptedSpawner {
       final runner = CliRunner(exitOnCompletion: false);
       final out = await runner.runCapturing(argv);
       final code = CliRunner.lastDispatchedExitCode;
-      exitCode = 0;
       return ProcessResult(0, code, out, '');
     }
     if (argv[0] == 'tdd' && argv[1] == 'run') {

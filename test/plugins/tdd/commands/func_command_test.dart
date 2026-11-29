@@ -56,7 +56,6 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   Future<String> runFunc({String? id = 'B-001'}) {

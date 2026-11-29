@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:test/test.dart';
 import 'package:zuraffa/src/cli/cli_runner.dart';
 import 'package:zuraffa/src/cli/exit_protocol.dart';
@@ -28,12 +26,10 @@ void main() {
   /// Runs the slice invocation through the real runner and returns the
   /// process exit code the boundary would honor (dart:io global).
   Future<(String, int)> runSlice(List<String> args) async {
-    exitCode = 0;
     final output = await CliRunner(
       exitOnCompletion: false,
     ).runCapturing(['slice', ...args]);
     final code = CliRunner.lastDispatchedExitCode;
-    exitCode = 0; // hermetic: never leak a failure code into the suite
     return (output, code);
   }
 

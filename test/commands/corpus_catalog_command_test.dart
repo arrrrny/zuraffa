@@ -40,7 +40,6 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   group('A1 — registration and arg surface', () {

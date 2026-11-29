@@ -37,7 +37,6 @@ environment:
   });
 
   tearDown(() async {
-    exitCode = 0;
     if (workspace.existsSync()) {
       try {
         await workspace.delete(recursive: true);

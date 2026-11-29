@@ -44,7 +44,6 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   test('A7: 100% attribution exits 0 with report + summary line', () async {

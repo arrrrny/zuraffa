@@ -437,7 +437,7 @@ environment:
 dependencies:
   test: ^1.25.0
 ''');
-      final result = await Process.run('dart', [
+      final result = await Process.run(Platform.resolvedExecutable, [
         'test',
         testPath,
       ], workingDirectory: dir.path);

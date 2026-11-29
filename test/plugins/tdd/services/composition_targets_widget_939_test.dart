@@ -27,7 +27,6 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   test('a widget-kind target passes the kind gate (composes like '

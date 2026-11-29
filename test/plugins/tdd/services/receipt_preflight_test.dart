@@ -34,7 +34,6 @@ environment:
   });
 
   tearDown(() {
-    exitCode = 0;
     if (workspace.existsSync()) {
       try {
         workspace.deleteSync(recursive: true);
@@ -308,7 +307,6 @@ environment:
     });
 
     tearDown(() {
-      exitCode = 0;
       if (fixtureRoot.existsSync()) {
         fixtureRoot.deleteSync(recursive: true);
       }

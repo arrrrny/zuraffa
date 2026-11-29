@@ -21,9 +21,7 @@ void main() {
     runner = CliRunner(exitOnCompletion: false);
   });
 
-  tearDown(() {
-    exitCode = 0;
-  });
+  tearDown(() {});
 
   group('zfa zap conform', () {
     test('A2: zfa zap conform passes with the machine summary line', () async {

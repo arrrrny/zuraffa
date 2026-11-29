@@ -165,7 +165,6 @@ void main() {
 
   tearDown(() {
     temp.deleteSync(recursive: true);
-    exitCode = 0;
   });
 
   test('registers under the corpus command family', () {

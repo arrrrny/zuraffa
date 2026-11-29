@@ -62,7 +62,6 @@ coverage: 'dart test --coverage'
 
   tearDown(() {
     if (tmp.existsSync()) tmp.deleteSync(recursive: true);
-    exitCode = 0;
   });
 
   /// Seed a spec.md + a fallback-routed unit test-list row: `FR-001` is a

@@ -4,6 +4,8 @@ import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:zuraffa/src/commands/capability_command.dart';
+
+import '../../helpers/exit_code_scope.dart';
 import 'package:zuraffa/src/commands/mock_command.dart';
 import 'package:zuraffa/src/core/generator_options.dart';
 import 'package:zuraffa/src/core/plugin_system/capability.dart';
@@ -100,9 +102,10 @@ void main() {
       final command = MockCommand(plugin);
       final runner = CommandRunner<void>('zfa_test', 'certify usage')
         ..addCommand(command);
-      await runner.run(['mock', 'certify']);
-      expect(exitCode, CertifyMockCapability.exitUsage);
-      exitCode = 0;
+      final code = await withCapturedExitCode(
+        () => runner.run(['mock', 'certify']),
+      );
+      expect(code, CertifyMockCapability.exitUsage);
     });
 
     test('zfa mock certify refuses an entity with no mock artifacts '

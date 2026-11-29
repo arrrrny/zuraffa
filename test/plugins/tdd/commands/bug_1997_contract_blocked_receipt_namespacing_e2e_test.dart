@@ -113,7 +113,6 @@ single: '$fakeRunner {file} --plain-name "{name}"'
 
     tearDown(() {
       if (tmp.existsSync()) tmp.deleteSync(recursive: true);
-      exitCode = 0;
     });
 
     test('each feature\'s BLOCKED verdict lands in ITS OWN receipt', () async {
@@ -133,7 +132,6 @@ single: '$fakeRunner {file} --plain-name "{name}"'
           contains('classification=blocked certified=false'),
           reason: out,
         );
-        exitCode = 0;
       }
 
       final receipts = Directory(p.join(tmp.path, '.zfa', 'receipts'));

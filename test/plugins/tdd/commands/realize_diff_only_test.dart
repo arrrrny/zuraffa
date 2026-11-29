@@ -165,7 +165,6 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   /// Runs `zfa tdd realize User --diff-only` with the fixture driver

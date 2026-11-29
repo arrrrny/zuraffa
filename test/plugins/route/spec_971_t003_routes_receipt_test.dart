@@ -25,6 +25,8 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:zuraffa/src/commands/route_command.dart';
+
+import '../../helpers/exit_code_scope.dart';
 import 'package:zuraffa/src/core/proof/proof_checker.dart';
 import 'package:zuraffa/src/plugins/route/route_plugin.dart';
 
@@ -61,10 +63,10 @@ dependencies:
     if (tempDir.existsSync()) {
       await tempDir.delete(recursive: true);
     }
-    exitCode = 0;
   });
 
-  Future<void> createRoutes() => runner.run(['route', 'create', 'Product']);
+  Future<void> createRoutes() =>
+      withCapturedExitCode(() => runner.run(['route', 'create', 'Product']));
 
   group('spec 0971 T003: routes receipt via ReceiptStore', () {
     test(
