@@ -10,18 +10,21 @@ import '../../plugins/tdd/services/cycle_evidence.dart';
 import '../../plugins/tdd/services/cycle_log_sections.dart';
 import '../../plugins/tdd/services/import_resolution.dart';
 import '../../plugins/usecase/conformance/usecase_gate.dart';
+import '../../proof/boundary_hygiene_auditor.dart';
 import '../project/receipt_store.dart';
 import '../project/test_receipt.dart';
 import 'proof_checker.dart';
 
-// The proof chain (issue #1148, VISION-4, EPIC 5): one command that
-// validates every link — spec → plan → behaviors → gen → verify-red →
-// make → receipt → realize → world — against what actually exists on
+// The proof chain (issue #1148, VISION-4, EPIC 5; unified in proof.v2 by
+// issue #2166): one command that validates every link — spec → plan →
+// behaviors → gen → verify-red → make → receipt → realize → world →
+// boundary hygiene & manifest drift — against what actually exists on
 // disk.
 //
-// [ProofChainChecker] is a READ-ONLY auditor. It walks `.zfa/receipts/`
-// and the tdd stores under `specs/` and produces a [ProofChainReport]:
-// a `proof-chain.v1` verdict listing every drift and every gap with
+// [ProofChainChecker] is a READ-ONLY auditor. It walks `.zfa/receipts/`,
+// the tdd stores under `specs/`, and the `lib/` tree (via
+// [BoundaryHygieneAuditor]) and produces a [ProofChainReport]:
+// a `proof-chain.v2` verdict listing every drift and every gap with
 // category, file, expected, actual and a fix.
 //
 // Severity semantics (the issue's hard constraint: "missing receipts
@@ -30,7 +33,9 @@ import 'proof_checker.dart';
 //     receipted artifact whose digest no longer matches, green
 //     evidence naming a deleted test, a failed route verify verdict,
 //     usecases that no longer conform, a test-runner failure under
-//     `--run-tests`. Drift exits 1.
+//     `--run-tests`, misplaced `.fromWire` / `.fromTrusted` calls,
+//     unflagged behavioral bools, or manifest drift. Hygiene/manifest
+//     drift exits 3; receipt/runtime drift exits 1.
 //   * `gap` — a link of the chain that does not exist YET: a behavior
 //     without green evidence, a route table never verified, an
 //     untraced coverage kind, a usecase tree never generated. Gaps are
@@ -39,7 +44,8 @@ import 'proof_checker.dart';
 //     `--run-tests`, a route verify explicitly skipped with a reason).
 //
 // Exit codes follow the ratified SPEC 917 protocol: 0 intact (no
-// drift), 1 drift, 2 infrastructure error (unreadable stores).
+// drift), 1 receipt/runtime drift, 2 infrastructure error (unreadable
+// stores), 3 hygiene/manifest drift, 4 state conflict.
 //
 // The command composes the SAME stores the generation verbs, the tdd
 // machinery and the verify gates write (`ReceiptStore`,
@@ -61,7 +67,7 @@ enum ProofChainSeverity {
   info,
 }
 
-/// Which of the six chain checks produced an item.
+/// Which of the chain checks produced an item.
 enum ProofChainCheckKind {
   receiptDigest('receipt_digest'),
   behaviorCoverage('behavior_coverage'),
@@ -69,7 +75,11 @@ enum ProofChainCheckKind {
   testRuntime('test_runtime'),
   routeVerify('route_verify'),
   usecaseVerify('usecase_verify'),
-  xrayCoverage('xray_coverage');
+  xrayCoverage('xray_coverage'),
+  boundaryPlacement('boundary_placement'),
+  trustedIngress('trusted_ingress'),
+  boolFlag('bool_flag'),
+  manifestDrift('manifest_drift');
 
   const ProofChainCheckKind(this.category);
 
@@ -85,6 +95,17 @@ enum ProofChainCheckKind {
     routeVerify => 'routeVerify',
     usecaseVerify => 'usecaseVerify',
     xrayCoverage => 'xrayCoverage',
+    boundaryPlacement => 'boundaryPlacement',
+    trustedIngress => 'trustedIngress',
+    boolFlag => 'boolFlag',
+    manifestDrift => 'manifestDrift',
+  };
+
+  /// Whether this check's drift maps to exit code 3 (contract/spec /
+  /// hygiene / manifest drift) instead of 1 (receipt/runtime drift).
+  bool get isHygieneOrManifest => switch (this) {
+    boundaryPlacement || trustedIngress || boolFlag || manifestDrift => true,
+    _ => false,
   };
 }
 
@@ -131,7 +152,7 @@ class ProofChainItem {
 
 /// The machine-verifiable verdict of one `zfa proof chain` invocation.
 class ProofChainReport {
-  static const schema = 'proof-chain.v1';
+  static const schema = 'proof-chain.v2';
 
   final List<ProofChainItem> items;
 
@@ -168,9 +189,12 @@ class ProofChainReport {
   /// do NOT fail — they are open links, reported honestly.
   bool get ok => infraErrors.isEmpty && driftCount == 0;
 
-  /// SPEC 917 exit code: 0 intact, 1 drift, 2 infrastructure error.
+  /// SPEC 917 / issue #2166 exit code:
+  /// 0 intact, 1 receipt/runtime drift, 2 infrastructure error,
+  /// 3 hygiene/manifest drift, 4 state conflict.
   int get exitCode => switch (this) {
     _ when infraErrors.isNotEmpty => 2,
+    _ when drifts.any((i) => i.check.isHygieneOrManifest) => 3,
     _ when driftCount > 0 => 1,
     _ => 0,
   };
@@ -179,7 +203,9 @@ class ProofChainReport {
   String get exitClass => switch (exitCode) {
     0 => 'ok',
     1 => 'drift',
-    _ => 'infra',
+    2 => 'infra',
+    3 => 'hygiene-drift',
+    _ => 'conflict',
   };
 
   Map<String, dynamic> toJson() => {
@@ -370,8 +396,47 @@ class ProofChainChecker {
     await _checkRouteVerifies(items);
     await _checkUsecaseVerifies(items);
     await _checkXrayCoverage(items, infra, greenByFeature);
+    _checkBoundaryHygiene(items);
 
     return ProofChainReport(items: items, infraErrors: infra);
+  }
+
+  // ---------------------------------------------------------------------
+  // Check 7 — boundary & trust hygiene + behavioral bool flags (issue #2166).
+  // ---------------------------------------------------------------------
+
+  void _checkBoundaryHygiene(List<ProofChainItem> items) {
+    final report = BoundaryHygieneAuditor(projectRoot: projectRoot).audit();
+    for (final finding in report.findings) {
+      final check = switch (finding.check) {
+        BoundaryHygieneCheck.boundaryPlacement =>
+          ProofChainCheckKind.boundaryPlacement,
+        BoundaryHygieneCheck.trustedIngress =>
+          ProofChainCheckKind.trustedIngress,
+        BoundaryHygieneCheck.boolFlag => ProofChainCheckKind.boolFlag,
+        BoundaryHygieneCheck.parseError =>
+          ProofChainCheckKind.boundaryPlacement,
+      };
+      items.add(
+        ProofChainItem(
+          check: check,
+          severity: ProofChainSeverity.drift,
+          category: check.category,
+          file: finding.file,
+          expected: switch (finding.check) {
+            BoundaryHygieneCheck.boundaryPlacement =>
+              'no .fromWire under domain/ or presentation/',
+            BoundaryHygieneCheck.trustedIngress =>
+              'no .fromTrusted on raw remote/MCP maps',
+            BoundaryHygieneCheck.boolFlag =>
+              'behavioral bool fields carry @ZorphyDomainBool()',
+            BoundaryHygieneCheck.parseError => 'parseable Dart source',
+          },
+          actual: '${finding.detail} (line ${finding.line})',
+          fix: finding.fix,
+        ),
+      );
+    }
   }
 
   // ---------------------------------------------------------------------
@@ -491,13 +556,21 @@ class ProofChainChecker {
           .toSet();
       for (final finding in deep.findings) {
         if (flagged.contains(finding.path)) continue;
+        final isManifest =
+            finding.kind == ProofFinding.kindManifestDrift ||
+            finding.kind == ProofFinding.kindManifestCorrupt;
+        final check = isManifest
+            ? ProofChainCheckKind.manifestDrift
+            : ProofChainCheckKind.receiptDigest;
         items.add(
           ProofChainItem(
-            check: ProofChainCheckKind.receiptDigest,
+            check: check,
             severity: ProofChainSeverity.drift,
-            category: ProofChainCheckKind.receiptDigest.category,
+            category: check.category,
             file: finding.path,
-            expected: 'receipt-backed artifact unchanged (${finding.kind})',
+            expected: isManifest
+                ? 'contract manifest matches the tree (${finding.kind})'
+                : 'receipt-backed artifact unchanged (${finding.kind})',
             actual: finding.detail,
             fix:
                 'reproduce with the receipt\'s repro command, or restore '

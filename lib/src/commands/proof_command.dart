@@ -13,11 +13,12 @@ import '../cli/exit_protocol.dart';
 /// a verifiable receipt, and `zfa proof check` re-derives the proof.
 ///
 /// Issue #1148 (VISION-4, EPIC 5) adds the end-to-end sibling
-/// `zfa proof chain`: one command that walks `.zfa/receipts/` AND the
-/// tdd stores under `specs/`, validating the whole chain — receipt
-/// digests, behavior green evidence, generated-test integrity, route
-/// and usecase verifies, xray coverage — with a `proof-chain.v1` JSON
-/// verdict and SPEC 917 exit codes (0 intact / 1 drift / 2 infra).
+/// `zfa proof chain`: one command that walks `.zfa/receipts/`, the
+/// tdd stores under `specs/`, and the `lib/` tree (boundary hygiene,
+/// trusted ingress, behavioral bool flags, and manifest drift — issue
+/// #2166 proof.v2), validating the whole chain with a `proof-chain.v2`
+/// JSON verdict and SPEC 917 exit codes (0 intact / 1 receipt drift /
+/// 2 infra / 3 hygiene & manifest drift).
 class ProofCommand extends Command<void> {
   @override
   final String name = 'proof';
@@ -48,10 +49,11 @@ class ProofCommand extends Command<void> {
       'roots when no receipts exist (issue #1390).',
     );
     print(
-      '  chain    Walk .zfa/receipts/ + the project tree and validate '
+      '  chain    Walk .zfa/receipts/ + specs/ + lib/ and validate '
       'every link of the proof chain end-to-end (digests, behaviors, '
-      'tests, route/usecase verifies, xray coverage) — exit 0/1/2, '
-      '--json verdict (issue #1148)',
+      'tests, route/usecase verifies, xray coverage, boundary hygiene, '
+      'manifest drift) — exit 0/1/2/3, --json verdict (issues #1148, '
+      '#2166)',
     );
     print(
       '  prune    Delete receipts whose every artifact is missing (dead '
@@ -277,20 +279,23 @@ class ProofCheckCommand extends Command<void> {
   }
 }
 
-/// `zfa proof chain` (issue #1148, VISION-4, EPIC 5) — the end-to-end
-/// proof chain command.
+/// `zfa proof chain` (issue #1148, VISION-4, EPIC 5; unified in proof.v2
+/// by issue #2166) — the end-to-end proof chain command.
 ///
-/// Walks `.zfa/receipts/` and the project tree and validates every
+/// Walks `.zfa/receipts/`, `specs/`, and `lib/` and validates every
 /// link: (1) receipt digests match disk files, (2) spec behaviors have
 /// green cycle-log evidence, (3) tdd gen'd tests exist and their
 /// imports resolve (`--run-tests` executes them), (4) declared routes'
 /// verify verdicts pass or are skipped with a reason, (5) usecase
 /// entities pass the conformance gate, (6) xray coverage kinds are
-/// traced. `--json` emits one `proof-chain.v1` verdict object.
+/// traced, (7) boundary hygiene (`.fromWire` / `.fromTrusted` placement,
+/// behavioral bool flags) and contract manifest drift hold. `--json`
+/// emits one `proof-chain.v2` verdict object.
 ///
 /// Exit codes (SPEC 917, the issue's contract): 0 = chain intact
-/// (gaps do not fail — missing proof is reported, never silent), 1 =
-/// drift detected, 2 = infrastructure error.
+/// (gaps do not fail — missing proof is reported, never silent),
+/// 1 = receipt/runtime drift, 2 = infrastructure error,
+/// 3 = boundary hygiene / manifest drift.
 class ProofChainCommand extends Command<void> {
   @override
   final String name = 'chain';
@@ -299,15 +304,16 @@ class ProofChainCommand extends Command<void> {
   final String description =
       'Validate the whole proof chain end-to-end: receipt digests, spec '
       'behavior green evidence, generated-test integrity, route and '
-      'usecase verifies, and xray coverage — exit 0 intact / 1 drift / '
-      '2 infra error (issue #1148).';
+      'usecase verifies, xray coverage, boundary hygiene & manifest '
+      'drift — exit 0 intact / 1 receipt drift / 2 infra / 3 hygiene '
+      'drift (issues #1148, #2166).';
 
   ProofChainCommand() {
     argParser.addFlag(
       'json',
       negatable: false,
       help:
-          'Emit the proof-chain.v1 verdict as a single JSON object on '
+          'Emit the proof-chain.v2 verdict as a single JSON object on '
           'stdout (CI-able): every item carries category, severity, '
           'file, expected, actual and fix.',
     );
