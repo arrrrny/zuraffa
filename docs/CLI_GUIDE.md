@@ -444,8 +444,8 @@ If you used older Zuraffa docs, update your habits to:
 
 Also assume:
 
-- fixed domain root: `lib/src/domain`
-- fixed entity root: `lib/src/domain/entities`
+- conventional domain root: `lib/src/domain` (the default, not a hard contract)
+- conventional entity root: `lib/src/domain/entities`
 - Zorphy v3-first entities on public v8 surfaces
 
 See the `8.0.0-dev.1` section of `CHANGELOG.md` and `AGENTS.md` for the v7 → v8 migration details (codemod tracked by issue #2168).
