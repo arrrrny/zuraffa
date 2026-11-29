@@ -5,6 +5,9 @@ import 'package:test/test.dart';
 import 'package:zuraffa/src/plugins/mock/certification/mock_certification_sandbox.dart';
 import 'package:zuraffa/src/plugins/mock/certification/mock_contract_test_writer.dart';
 
+import '../../../helpers/cwd_mutex.dart';
+import '../../../helpers/project_root.dart';
+
 /// Spec 1600 (issue #1600, #1513 sibling): the mock certification contract
 /// test honors the host test framework.
 ///
@@ -21,9 +24,16 @@ void main() {
   late Directory tempDir;
   late String outputDir;
 
+  // Issue #2243: resolve the baseline from the project root, NOT from
+  // Directory.current. Under a bounded-parallel (-j 2) dart_core lane a
+  // sibling suite's chdir window can flip the process-global CWD into its
+  // own temp fixture, redirecting a Directory.current-relative read into the
+  // wrong tree (the B2 golden then fails to load). findProjectRoot() is
+  // CWD-independent (Isolate.resolvePackageUri first), so the read is stable
+  // regardless of any concurrent window.
   Future<String> golden() async => File(
     p.join(
-      Directory.current.path,
+      await findProjectRoot(),
       'test',
       'fixtures',
       'baseline_outputs',
@@ -78,6 +88,34 @@ abstract class LoginDataSource with Loggable, FailureHandler {
       );
       expect(source, await golden());
     });
+
+    test(
+      'B2 (cwd-independent): golden() resolves the baseline inside a '
+      'foreign chdir window (issue #2243 — the -j 2 cwd-reader defect)',
+      () async {
+        // A bounded-parallel (-j 2) dart_core lane runs suites as concurrent
+        // isolates of ONE process, so a sibling suite's chdir window can flip
+        // the process-global Directory.current into its own temp fixture while
+        // this suite runs. golden() MUST resolve the baseline from the project
+        // root, never from Directory.current — otherwise it reads (or fails to
+        // find) the wrong tree. Simulate that window: chdir into a foreign temp
+        // dir, then read the baseline.
+        final foreign = await Directory.systemTemp.createTemp(
+          'zfa_2243_foreign_',
+        );
+        await CwdMutex.acquire();
+        final prevCwd = Directory.current.path;
+        Directory.current = foreign.path;
+        try {
+          final content = await golden();
+          expect(content, contains('Login'));
+        } finally {
+          Directory.current = prevCwd;
+          CwdMutex.release();
+          await foreign.delete(recursive: true);
+        }
+      },
+    );
 
     test('B1: flutterTest renders the flutter_test import and never '
         'package:test', () async {

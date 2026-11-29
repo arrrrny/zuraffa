@@ -9,6 +9,8 @@ import 'package:zuraffa/src/core/plugin_system/plugin_registry.dart';
 import 'package:zuraffa/src/core/plugin_system/plan_store.dart';
 import 'package:zuraffa/src/cli/exit_protocol.dart';
 
+import '../helpers/exit_code_scope.dart';
+
 /// Issue #767 — systemic exit-code contract for the plan/apply pipeline.
 ///
 /// `zfa plan` (dry-run) → [PlanStore] → `zfa plan apply` is exactly the
@@ -43,16 +45,12 @@ void main() {
       CommandRunner<void>('test', 'test')..addCommand(command);
 
   /// Runs the apply command hermetically and returns the process exit code
-  /// the command opted into (via the `exitCode` setter).
-  Future<int> runApply(List<String> args) async {
-    exitCode = 0;
-    final captured = <int>[];
-    // `prints` swallows nothing we need; we only care about exitCode.
-    await runnerWith(commandWith(PluginRegistry())).run(args);
-    captured.add(exitCode);
-    exitCode = 0; // hermetic: never leak a failure code into the suite
-    return captured.first;
-  }
+  /// the command opted into (via the `exitCode` setter) — captured through
+  /// the hermetic exit span (#2221), never read off the process global
+  /// after the dispatch.
+  Future<int> runApply(List<String> args) async => withCapturedExitCode(
+    () => runnerWith(commandWith(PluginRegistry())).run(args),
+  );
 
   test('FR-1 — plan not found exits 2', () async {
     final code = await runApply(['apply', '--plan-id', 'nope']);
@@ -108,15 +106,15 @@ void main() {
         changes: [],
       ),
     );
-    exitCode = 0;
     int code = 0;
     await expectLater(() async {
-      await runnerWith(
-        commandWith(registry),
-      ).run(['apply', '--plan-id', 'failing_plan']);
-      code = exitCode;
+      await withCapturedExitCode(() async {
+        await runnerWith(
+          commandWith(registry),
+        ).run(['apply', '--plan-id', 'failing_plan']);
+        code = exitCode;
+      });
     }, prints(contains('❌ Failed:')));
-    exitCode = 0;
     expect(
       code,
       equals(1),
@@ -140,20 +138,20 @@ void main() {
           changes: [],
         ),
       );
-      exitCode = 0;
       int code = 0;
       await expectLater(
         () async {
-          await runnerWith(
-            commandWith(registry),
-          ).run(['apply', '--plan-id', 'good_plan']);
-          code = exitCode;
+          await withCapturedExitCode(() async {
+            await runnerWith(
+              commandWith(registry),
+            ).run(['apply', '--plan-id', 'good_plan']);
+            code = exitCode;
+          });
         },
         prints(
           allOf(contains('✅ Success!'), contains('lib/generated/thing.dart')),
         ),
       );
-      exitCode = 0;
       expect(code, equals(0));
       final plan = await PlanStore.instance.loadPlan('good_plan');
       expect(

@@ -63,7 +63,6 @@ dependencies:
     if (tempDir.existsSync()) {
       await tempDir.delete(recursive: true);
     }
-    exitCode = 0;
   });
 
   Future<String> runView({List<String> extra = const []}) {
@@ -102,7 +101,6 @@ dependencies:
     await runView();
     final firstBytes = await File(primaryViewPath).readAsString();
     expect(firstBytes, isNot(contains('UnimplementedError')));
-    exitCode = 0;
 
     final out = await runView();
 

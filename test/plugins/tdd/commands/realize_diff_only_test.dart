@@ -24,6 +24,8 @@ import 'package:zuraffa/src/plugins/tdd/commands/realize_command.dart';
 import 'package:zuraffa/src/plugins/tdd/services/differential_harness.dart';
 import 'package:zuraffa/src/plugins/tdd/tdd_plugin.dart';
 
+import '../../../helpers/exit_code_scope.dart';
+
 const datasourceDi = '''
 // GENERATED - di datasource registration
 import 'package:zuraffa/zuraffa.dart';
@@ -165,12 +167,16 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   /// Runs `zfa tdd realize User --diff-only` with the fixture driver
   /// injected (the fast-tier pattern) and the suite runner poisoned to
   /// FAIL if ever invoked — diff-only must never touch the suite.
+  /// The dispatch's final `exitCode` write is read back under the
+  /// exit-span hold (#2221) into [lastExit] — never the process global a
+  /// parallel isolate can clobber mid-span.
+  late int lastExit;
+
   Future<String> runDiffOnly({RealizeFixtureDriver? fixtureDriver}) async {
     var suiteCalls = 0;
     final cmd = RealizeCommand(
@@ -183,20 +189,22 @@ void main() {
     );
     final runner = CommandRunner('zfa-test', 'test')..addCommand(cmd);
     final lines = <String>[];
-    await runZoned(
-      () => runner.run([
-        'realize',
-        'User',
-        '--diff-only',
-        '--project',
-        fx.root.path,
-        '--feature',
-        fx.featureName,
-      ]),
-      zoneSpecification: ZoneSpecification(
-        print: (self, parent, zone, line) => lines.add(line),
-      ),
-    );
+    lastExit = await withCapturedExitCode(() async {
+      await runZoned(
+        () => runner.run([
+          'realize',
+          'User',
+          '--diff-only',
+          '--project',
+          fx.root.path,
+          '--feature',
+          fx.featureName,
+        ]),
+        zoneSpecification: ZoneSpecification(
+          print: (self, parent, zone, line) => lines.add(line),
+        ),
+      );
+    });
     expect(suiteCalls, 0, reason: '--diff-only must not run the suite');
     return lines.join('\n');
   }
@@ -262,7 +270,7 @@ void main() {
       ).readAsString();
       expect(cycleLog, contains('kind: realize-diff'));
 
-      expect(exitCode, 0, reason: 'out: $out');
+      expect(lastExit, 0, reason: 'out: $out');
       expect(out, contains('result=diff-clean'));
     },
   );
@@ -277,7 +285,7 @@ void main() {
           : {'id': 'u9', 'email': 'x@y.z', 'state': 'PENDING'},
     );
 
-    expect(exitCode, 1, reason: 'out: $out');
+    expect(lastExit, 1, reason: 'out: $out');
     expect(out, contains('differential=divergence'));
     expect(out, contains('result=diff-divergence'));
     // The named row is on stdout: input, mock output, real output, clause.
@@ -339,23 +347,25 @@ void main() {
     );
     final runner = CommandRunner('zfa-test', 'test')..addCommand(cmd);
     final lines = <String>[];
-    await runZoned(
-      () => runner.run([
-        'realize',
-        'User',
-        '--adapter',
-        'UserRealAdapter',
-        '--project',
-        fx.root.path,
-        '--feature',
-        fx.featureName,
-      ]),
-      zoneSpecification: ZoneSpecification(
-        print: (self, parent, zone, line) => lines.add(line),
-      ),
-    );
+    lastExit = await withCapturedExitCode(() async {
+      await runZoned(
+        () => runner.run([
+          'realize',
+          'User',
+          '--adapter',
+          'UserRealAdapter',
+          '--project',
+          fx.root.path,
+          '--feature',
+          fx.featureName,
+        ]),
+        zoneSpecification: ZoneSpecification(
+          print: (self, parent, zone, line) => lines.add(line),
+        ),
+      );
+    });
     final out = lines.join('\n');
-    expect(exitCode, 0, reason: 'out: $out');
+    expect(lastExit, 0, reason: 'out: $out');
     expect(out, contains('result=realized'));
     expect(out, contains('differential=pass'));
     // The within-threshold row is still NAMED (never silenced).

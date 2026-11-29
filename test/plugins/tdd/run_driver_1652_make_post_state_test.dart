@@ -79,7 +79,6 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   test('U5a: a green make records the certified post-state — digests '

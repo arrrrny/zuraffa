@@ -1,11 +1,11 @@
-import 'dart:io';
-
 import 'package:test/test.dart';
 import 'package:args/command_runner.dart';
 import 'package:zuraffa/src/commands/capability_command.dart';
 import 'package:zuraffa/src/core/plugin_system/capability.dart';
 import 'package:zuraffa/src/models/generated_file.dart';
 import 'package:zuraffa/src/cli/exit_protocol.dart';
+
+import '../helpers/exit_code_scope.dart';
 
 /// Issue #767 — systemic exit-code contract of the SHARED capability
 /// runner (every manifest-driven generator command routes through
@@ -32,18 +32,16 @@ void main() {
       final command = CapabilityCommand(RequiredNameCapability());
       final runner = CommandRunner<void>('test', 'test')..addCommand(command);
 
-      exitCode = 0;
       late int code;
       await expectLater(
-        () => runner.run(['req']).then((_) {
-          // Capture inside the same microtask — exitCode is process-global
-          // and parallel test isolates can reset it before the read after
-          // expectLater returns (parallel-load flaky, issue #767).
-          code = exitCode;
+        () => withCapturedExitCode(() => runner.run(['req'])).then((c) {
+          // The hermetic capture (#2221): the span snapshots the global
+          // inside the exit-span hold — a parallel isolate can never
+          // reset it between the dispatch and the read (issue #767).
+          code = c;
         }),
         prints(contains('Missing required arguments: name')),
       );
-      exitCode = 0; // hermetic: never leak a failure code into the suite
       expect(
         code,
         equals(ExitProtocol.usage),
@@ -58,11 +56,10 @@ void main() {
     final command = CapabilityCommand(FailingCapability());
     final runner = CommandRunner<void>('test', 'test')..addCommand(command);
 
-    exitCode = 0;
     late int code;
     await expectLater(
-      () => runner.run(['fail']).then((_) {
-        code = exitCode;
+      () => withCapturedExitCode(() => runner.run(['fail'])).then((c) {
+        code = c;
       }),
       prints(
         allOf(
@@ -71,7 +68,6 @@ void main() {
         ),
       ),
     );
-    exitCode = 0;
     expect(
       code,
       equals(1),
@@ -86,15 +82,13 @@ void main() {
     final command = CapabilityCommand(SucceedingCapability());
     final runner = CommandRunner<void>('test', 'test')..addCommand(command);
 
-    exitCode = 0;
     late int code;
     await expectLater(
-      () => runner.run(['ok']).then((_) {
-        code = exitCode;
+      () => withCapturedExitCode(() => runner.run(['ok'])).then((c) {
+        code = c;
       }),
       prints(contains('✅ Success!')),
     );
-    exitCode = 0;
     expect(code, equals(0));
   });
 }

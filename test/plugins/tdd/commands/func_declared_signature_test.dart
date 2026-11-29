@@ -22,7 +22,6 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   test('a declared function signature scaffolds the declared return '

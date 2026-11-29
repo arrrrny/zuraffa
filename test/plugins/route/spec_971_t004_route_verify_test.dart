@@ -28,6 +28,8 @@ import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:zuraffa/src/commands/route_command.dart';
+
+import '../../helpers/exit_code_scope.dart';
 import 'package:zuraffa/src/commands/route_verify_command.dart';
 import 'package:zuraffa/src/plugins/route/route_plugin.dart';
 
@@ -75,7 +77,6 @@ dependencies:
     if (tempDir.existsSync()) {
       await tempDir.delete(recursive: true);
     }
-    exitCode = 0;
   });
 
   /// Generates Product routes + the routes receipt, the way the CLI does.
@@ -101,21 +102,25 @@ dependencies:
   }
 
   /// Runs `zfa route verify <Entity>` with an injected headless test
-  /// runner; returns (output, exitCode).
+  /// runner; returns (output, exitCode). The dispatch runs inside the
+  /// #2221 exit-code scope: the code it publishes is captured hermetically
+  /// (exit-span held, global restored), never read off the process global.
   Future<(String, int)> verifyEntity(
     String entity, {
     FakeRunner? runner,
     List<String> extraArgs = const [],
   }) async {
-    exitCode = 0;
-    final commandRunner = CommandRunner<void>('zfa', 'test')
-      ..addCommand(
-        RouteVerifyCommand(projectRoot: projectRoot, testRunner: runner),
+    var output = '';
+    final code = await withCapturedExitCode(() async {
+      final commandRunner = CommandRunner<void>('zfa', 'test')
+        ..addCommand(
+          RouteVerifyCommand(projectRoot: projectRoot, testRunner: runner),
+        );
+      output = await captureOutput(
+        () => commandRunner.run(['verify', entity, ...extraArgs]),
       );
-    final output = await captureOutput(
-      () => commandRunner.run(['verify', entity, ...extraArgs]),
-    );
-    return (output, exitCode);
+    });
+    return (output, code);
   }
 
   group('spec 0971 T004: zfa route verify <Entity>', () {
@@ -274,18 +279,20 @@ dependencies:
     test('--json emits the canonical verdict envelope (SPEC 1105)', () async {
       await createProductRoutes();
 
-      exitCode = 0;
-      final commandRunner = CommandRunner<void>('zfa', 'test')
-        ..addCommand(
-          RouteVerifyCommand(
-            projectRoot: projectRoot,
-            testRunner: (testPath, cwd) async =>
-                (exitCode: 0, output: 'all passed'),
-          ),
+      var output = '';
+      await withCapturedExitCode(() async {
+        final commandRunner = CommandRunner<void>('zfa', 'test')
+          ..addCommand(
+            RouteVerifyCommand(
+              projectRoot: projectRoot,
+              testRunner: (testPath, cwd) async =>
+                  (exitCode: 0, output: 'all passed'),
+            ),
+          );
+        output = await captureOutput(
+          () => commandRunner.run(['verify', 'Product', '--json']),
         );
-      final output = await captureOutput(
-        () => commandRunner.run(['verify', 'Product', '--json']),
-      );
+      });
 
       Map<String, dynamic>? envelope;
       for (final line in output.split('\n').reversed) {

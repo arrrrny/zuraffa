@@ -55,7 +55,6 @@ void main() {
   });
 
   tearDown(() {
-    exitCode = 0;
     root.deleteSync(recursive: true);
   });
 

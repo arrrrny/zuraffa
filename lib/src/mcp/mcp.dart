@@ -7,3 +7,5 @@ export 'capabilities/arch_capability.dart';
 export 'capabilities/code_capability.dart';
 export 'capabilities/test_capability.dart';
 export 'capabilities/xray_capability.dart';
+export 'mcp_intent_registry.dart';
+export 'mcp_store_inspector.dart';

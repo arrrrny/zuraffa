@@ -19,6 +19,13 @@ class DataSourceCommand extends PluginCommand {
   @override
   final DataSourcePlugin plugin;
 
+  /// Project root the explain plan and the generation receipt resolve
+  /// against. Defaults to the current working directory (the CLI shape);
+  /// injectable so tests can point at a temp fixture without chdir-ing
+  /// the process (#2221 — Directory.current is process-global and the
+  /// parallel test lane must not serialize around it).
+  final String? projectRoot;
+
   /// The parent-level options run() actually reads (spec #979): unlike
   /// the #856-family commands, this command's run() consumes its parent
   /// flags on the (programmatically reachable) positional path — so they
@@ -34,7 +41,7 @@ class DataSourceCommand extends PluginCommand {
     'explain',
   };
 
-  DataSourceCommand(this.plugin) : super(plugin) {
+  DataSourceCommand(this.plugin, {this.projectRoot}) : super(plugin) {
     argParser.addOption(
       'methods',
       abbr: 'm',
@@ -148,7 +155,7 @@ class DataSourceCommand extends PluginCommand {
       final config = _createCapabilityPlanConfig(entityName);
       final text = await const DatasourceExplainer().explain(
         config: config,
-        projectRoot: Directory.current.path,
+        projectRoot: projectRoot ?? Directory.current.path,
       );
       print(text);
       return;
@@ -239,7 +246,7 @@ class DataSourceCommand extends PluginCommand {
           const [];
 
       await DatasourceReceiptWriter().write(
-        projectRoot: Directory.current.path,
+        projectRoot: projectRoot ?? Directory.current.path,
         outputDir: plugin.outputDir,
         entity: entityName,
         files: files,
@@ -280,7 +287,7 @@ class DataSourceCommand extends PluginCommand {
   /// path so receipts stay portable across machines.
   String _projectRelativePosix(String filePath) {
     final rel = p.isAbsolute(filePath)
-        ? p.relative(filePath, from: Directory.current.path)
+        ? p.relative(filePath, from: projectRoot ?? Directory.current.path)
         : filePath;
     return p.normalize(rel).replaceAll('\\', '/');
   }
