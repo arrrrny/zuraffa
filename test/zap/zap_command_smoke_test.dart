@@ -5,8 +5,6 @@
 // test, FR-008/FR-009).
 library;
 
-import 'dart:io';
-
 import 'package:test/test.dart';
 import 'package:zuraffa/src/cli/cli_runner.dart';
 
@@ -17,9 +15,7 @@ void main() {
     runner = CliRunner(exitOnCompletion: false);
   });
 
-  tearDown(() {
-    exitCode = 0;
-  });
+  tearDown(() {});
 
   test('U20: zfa zap --help lists the three subcommands', () async {
     final out = await runner.runCapturing(['zap', '--help']);

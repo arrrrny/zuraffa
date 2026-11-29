@@ -13,6 +13,8 @@ import 'dart:io';
 import 'package:args/command_runner.dart';
 import 'package:test/test.dart';
 import 'package:zuraffa/src/cli/exit_protocol.dart';
+
+import '../../helpers/exit_code_scope.dart';
 import 'package:zuraffa/src/core/verdict_envelope.dart';
 import 'package:zuraffa/src/plugins/benchmark/benchmark_plugin.dart';
 import 'package:zuraffa/src/plugins/benchmark/cli/benchmark_command.dart';
@@ -40,7 +42,6 @@ void main() {
   });
 
   tearDown(() async {
-    exitCode = 0;
     if (await tempDir.exists()) {
       await tempDir.delete(recursive: true);
     }
@@ -62,15 +63,16 @@ void main() {
       final runner = CommandRunner<void>('zfa', 'test')..addCommand(command);
       await plugin.discoverAndRegisterScenarios();
 
-      final output = await captureOutput(
-        () => runner.run(['benchmark', 'list']),
-      );
+      var output = '';
+      final code = await withCapturedExitCode(() async {
+        output = await captureOutput(() => runner.run(['benchmark', 'list']));
+      });
 
       expect(output, contains('alpha-benchmark'));
       expect(output, contains('beta-benchmark'));
       expect(output, contains('1.0.0'));
       expect(output, contains('db'));
-      expect(exitCode, 0);
+      expect(code, 0);
     });
 
     test('run reports and exits', () async {
@@ -82,9 +84,12 @@ void main() {
       final runner = CommandRunner<void>('zfa', 'test')..addCommand(command);
       await plugin.discoverAndRegisterScenarios();
 
-      final output = await captureOutput(
-        () => runner.run(['benchmark', 'run', '--store', tempDir.path]),
-      );
+      var output = '';
+      final code = await withCapturedExitCode(() async {
+        output = await captureOutput(
+          () => runner.run(['benchmark', 'run', '--store', tempDir.path]),
+        );
+      });
 
       // Per-benchmark results and the aggregate verdict are printed.
       expect(output, contains('healthy-benchmark'));
@@ -92,7 +97,7 @@ void main() {
       expect(output.toLowerCase(), contains('error'));
 
       // Exit code reflects the overall status (non-zero on failure).
-      expect(exitCode, isNonZero);
+      expect(code, isNonZero);
     });
 
     test('scenario filter', () async {
@@ -104,14 +109,21 @@ void main() {
       final runner = CommandRunner<void>('zfa', 'test')..addCommand(command);
       await plugin.discoverAndRegisterScenarios();
 
-      final output = await captureOutput(
-        () =>
-            runner.run(['benchmark', 'run', '--scenario', 'chosen-benchmark']),
-      );
+      var output = '';
+      final code = await withCapturedExitCode(() async {
+        output = await captureOutput(
+          () => runner.run([
+            'benchmark',
+            'run',
+            '--scenario',
+            'chosen-benchmark',
+          ]),
+        );
+      });
 
       expect(output, contains('chosen-benchmark'));
       expect(output, isNot(contains('skipped-benchmark')));
-      expect(exitCode, 0);
+      expect(code, 0);
     });
 
     test('dry run validates only', () async {
@@ -121,20 +133,23 @@ void main() {
       final runner = CommandRunner<void>('zfa', 'test')..addCommand(command);
       await plugin.discoverAndRegisterScenarios();
 
-      final output = await captureOutput(
-        () => runner.run([
-          'benchmark',
-          'run',
-          '--dry-run',
-          '--config',
-          '{"entityCount": 5}',
-        ]),
-      );
+      var output = '';
+      final code = await withCapturedExitCode(() async {
+        output = await captureOutput(
+          () => runner.run([
+            'benchmark',
+            'run',
+            '--dry-run',
+            '--config',
+            '{"entityCount": 5}',
+          ]),
+        );
+      });
 
       expect(output.toLowerCase(), contains('valid'));
       // Nothing executed.
       expect(scenario.calls, isEmpty);
-      expect(exitCode, 0);
+      expect(code, 0);
     });
 
     test('baseline subcommands', () async {
@@ -213,9 +228,12 @@ void main() {
       final runner = CommandRunner<void>('zfa', 'test')..addCommand(command);
       await plugin.discoverAndRegisterScenarios();
 
-      final output = await captureOutput(
-        () => runner.run(['benchmark', 'list', '--json']),
-      );
+      var output = '';
+      await withCapturedExitCode(() async {
+        output = await captureOutput(
+          () => runner.run(['benchmark', 'list', '--json']),
+        );
+      });
 
       // SPEC 1132 / EPIC 1 lane 2: `--json` emits the canonical
       // verdict.v1 envelope — the scenario registry rides in
@@ -240,20 +258,22 @@ void main() {
       final command = BenchmarkCommand(plugin);
       final runner = CommandRunner<void>('zfa', 'test')..addCommand(command);
 
-      final output = await captureOutput(() async {
-        try {
-          await runner.run(['benchmark', 'teleport']);
-        } on UsageException catch (e) {
-          // The args package surfaces unknown subcommands as usage errors.
-          // SPEC 917: the runner publishes the canonical usage code (2);
-          // mirror it here the way CliRunner._runDispatched does.
-          print(e.message);
-          exitCode = ExitProtocol.usage;
-        }
+      var output = '';
+      final code = await withCapturedExitCode(() async {
+        output = await captureOutput(() async {
+          try {
+            await runner.run(['benchmark', 'teleport']);
+          } on UsageException catch (e) {
+            // The args package surfaces unknown subcommands as usage errors.
+            // SPEC 917: the runner publishes the canonical usage code (2);
+            // mirror it here the way CliRunner._runDispatched does.
+            print(e.message);
+          }
+        });
       });
 
       expect(output.toLowerCase(), contains('usage'));
-      expect(exitCode, ExitProtocol.usage);
+      expect(code, ExitProtocol.usage);
     });
 
     test('run honours --timeout (CLI flag wired to runner)', () async {
@@ -264,21 +284,24 @@ void main() {
       final runner = CommandRunner<void>('zfa', 'test')..addCommand(command);
       await plugin.discoverAndRegisterScenarios();
 
-      final output = await captureOutput(
-        () => runner.run([
-          'benchmark',
-          'run',
-          '--timeout',
-          '50',
-          '--store',
-          tempDir.path,
-        ]),
-      );
+      var output = '';
+      final code = await withCapturedExitCode(() async {
+        output = await captureOutput(
+          () => runner.run([
+            'benchmark',
+            'run',
+            '--timeout',
+            '50',
+            '--store',
+            tempDir.path,
+          ]),
+        );
+      });
 
       // The per-scenario timeout (review finding: --timeout was parsed but
       // never applied) now fails the scenario instead of hanging.
       expect(output.toLowerCase(), contains('timed out'));
-      expect(exitCode, isNonZero);
+      expect(code, isNonZero);
     });
 
     test(
@@ -289,20 +312,23 @@ void main() {
         final runner = CommandRunner<void>('zfa', 'test')..addCommand(command);
         await plugin.discoverAndRegisterScenarios();
 
-        final output = await captureOutput(
-          () => runner.run([
-            'benchmark',
-            'run',
-            '--isolate',
-            '--store',
-            tempDir.path,
-          ]),
-        );
+        var output = '';
+        final code = await withCapturedExitCode(() async {
+          output = await captureOutput(
+            () => runner.run([
+              'benchmark',
+              'run',
+              '--isolate',
+              '--store',
+              tempDir.path,
+            ]),
+          );
+        });
 
         // FR-007 isolation is now reachable from the CLI (review finding:
         // the isolate runner was previously dead code at the CLI surface).
         expect(output, contains('isolated-benchmark'));
-        expect(exitCode, 0);
+        expect(code, 0);
       },
     );
 
@@ -326,21 +352,24 @@ void main() {
         ]),
       );
 
-      final output = await captureOutput(
-        () => runner.run([
-          'benchmark',
-          'baseline',
-          'compare',
-          'broken-benchmark',
-          '--store',
-          tempDir.path,
-        ]),
-      );
+      var output = '';
+      final code = await withCapturedExitCode(() async {
+        output = await captureOutput(
+          () => runner.run([
+            'benchmark',
+            'baseline',
+            'compare',
+            'broken-benchmark',
+            '--store',
+            tempDir.path,
+          ]),
+        );
+      });
 
       // Review finding: a current run that errored must not be reported as
       // "no change" with exit 0.
       expect(output.toLowerCase(), contains('did not pass'));
-      expect(exitCode, isNonZero);
+      expect(code, isNonZero);
     });
   });
 }

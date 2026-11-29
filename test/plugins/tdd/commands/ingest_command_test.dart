@@ -27,7 +27,6 @@ void main() {
   });
 
   tearDown(() async {
-    exitCode = 0;
     if (tmp.existsSync()) await tmp.delete(recursive: true);
   });
 

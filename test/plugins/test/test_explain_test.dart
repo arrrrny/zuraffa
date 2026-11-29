@@ -32,6 +32,8 @@ import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:zuraffa/src/commands/test_command.dart';
+
+import '../../helpers/exit_code_scope.dart';
 import 'package:zuraffa/src/core/context/file_system.dart';
 import 'package:zuraffa/src/core/generator_options.dart';
 import 'package:zuraffa/src/models/generated_file.dart';
@@ -89,7 +91,6 @@ void main() {
   late String outputDir;
 
   setUp(() async {
-    exitCode = 0;
     tempDir = await Directory.systemTemp.createTemp('spec1129_explain_');
     projectRoot = tempDir.path;
     outputDir = p.join(projectRoot, 'lib', 'src');
@@ -127,7 +128,6 @@ class FetchUserUseCase extends UseCase<User, NoParams> {
 
   tearDown(() async {
     if (tempDir.existsSync()) await tempDir.delete(recursive: true);
-    exitCode = 0;
   });
 
   TestPlugin plugin({required bool pass}) => TestPlugin(
@@ -141,15 +141,27 @@ class FetchUserUseCase extends UseCase<User, NoParams> {
       CommandRunner<void>('zfa', 'test')
         ..addCommand(TestCommand(plugin(pass: pass), projectRoot: projectRoot));
 
+  /// Runs `zfa test <args...>` and returns (captured output, published
+  /// code) — the code is read hermetically inside the #2221 exit-code
+  /// scope, never off the process global.
+  Future<(String, int)> runTest(List<String> args, {required bool pass}) async {
+    var out = '';
+    final code = await withCapturedExitCode(() async {
+      out = await capturePrints(() => runner(pass: pass).run(args));
+    });
+    return (out, code);
+  }
+
   group('spec 1129: test create --explain (US1: the explain block)', () {
     test('A1 — emits the separator plus the five mandated sections', () async {
-      final out = await capturePrints(
-        () => runner(
-          pass: true,
-        ).run(['test', 'create', 'FetchUser', '--explain']),
-      );
+      final (out, code) = await runTest([
+        'test',
+        'create',
+        'FetchUser',
+        '--explain',
+      ], pass: true);
 
-      expect(exitCode, 0, reason: 'the certified generation succeeds');
+      expect(code, 0, reason: 'the certified generation succeeds');
       expect(
         out,
         contains('--- explain: test create ---'),
@@ -169,11 +181,12 @@ class FetchUserUseCase extends UseCase<User, NoParams> {
     test(
       'A2 — the block is additive: verdict line + file list still present',
       () async {
-        final out = await capturePrints(
-          () => runner(
-            pass: true,
-          ).run(['test', 'create', 'FetchUser', '--explain']),
-        );
+        final (out, code) = await runTest([
+          'test',
+          'create',
+          'FetchUser',
+          '--explain',
+        ], pass: true);
 
         // The regular output the run produces WITHOUT --explain.
         expect(
@@ -198,11 +211,13 @@ class FetchUserUseCase extends UseCase<User, NoParams> {
     );
 
     test('A3 — without --explain no separator appears (opt-in flag)', () async {
-      final out = await capturePrints(
-        () => runner(pass: true).run(['test', 'create', 'FetchUser']),
-      );
+      final (out, code) = await runTest([
+        'test',
+        'create',
+        'FetchUser',
+      ], pass: true);
 
-      expect(exitCode, 0);
+      expect(code, 0);
       expect(out, contains('test: entity=FetchUser'));
       expect(
         out,
@@ -216,13 +231,15 @@ class FetchUserUseCase extends UseCase<User, NoParams> {
     test(
       'A4 — envelope FIRST, then the prose block; envelope keys unchanged',
       () async {
-        final out = await capturePrints(
-          () => runner(
-            pass: true,
-          ).run(['test', 'create', 'FetchUser', '--explain', '--json']),
-        );
+        final (out, code) = await runTest([
+          'test',
+          'create',
+          'FetchUser',
+          '--explain',
+          '--json',
+        ], pass: true);
 
-        expect(exitCode, 0);
+        expect(code, 0);
         // The envelope is a parseable JSON line with the spec 980 keys.
         final jsonLines = out
             .split('\n')
@@ -245,11 +262,14 @@ class FetchUserUseCase extends UseCase<User, NoParams> {
     );
 
     test('A5 — --json alone stays envelope-only (no explain prose)', () async {
-      final out = await capturePrints(
-        () => runner(pass: true).run(['test', 'create', 'FetchUser', '--json']),
-      );
+      final (out, code) = await runTest([
+        'test',
+        'create',
+        'FetchUser',
+        '--json',
+      ], pass: true);
 
-      expect(exitCode, 0);
+      expect(code, 0);
       final jsonLines = out
           .split('\n')
           .map((l) => l.trim())
@@ -270,13 +290,14 @@ class FetchUserUseCase extends UseCase<User, NoParams> {
     test(
       'A6 — passing analyzer: every written file tier=certified, block certified',
       () async {
-        final out = await capturePrints(
-          () => runner(
-            pass: true,
-          ).run(['test', 'create', 'FetchUser', '--explain']),
-        );
+        final (out, code) = await runTest([
+          'test',
+          'create',
+          'FetchUser',
+          '--explain',
+        ], pass: true);
 
-        expect(exitCode, 0);
+        expect(code, 0);
         expect(out, contains('tier=certified'));
         expect(out, contains('trust tier: certified'));
       },
@@ -285,14 +306,15 @@ class FetchUserUseCase extends UseCase<User, NoParams> {
     test(
       'A7 — failing analyzer: offending file tier=failed with the error, block failed, exit 1',
       () async {
-        final out = await capturePrints(
-          () => runner(
-            pass: false,
-          ).run(['test', 'create', 'FetchUser', '--explain']),
-        );
+        final (out, code) = await runTest([
+          'test',
+          'create',
+          'FetchUser',
+          '--explain',
+        ], pass: false);
 
         // The self-certification gate is unchanged: non-compiling output fails.
-        expect(exitCode, 1);
+        expect(code, 1);
         expect(out, contains('compile=fail'));
         expect(out, contains('tier=failed'));
         expect(
@@ -318,13 +340,14 @@ class FetchUserUseCase extends UseCase<User, NoParams> {
         );
         // Second run without --force: the file is skipped (pre-existing);
         // this run wrote nothing and certified nothing.
-        final out = await capturePrints(
-          () => runner(
-            pass: true,
-          ).run(['test', 'create', 'FetchUser', '--explain']),
-        );
+        final (out, code) = await runTest([
+          'test',
+          'create',
+          'FetchUser',
+          '--explain',
+        ], pass: true);
 
-        expect(exitCode, 0);
+        expect(code, 0);
         expect(out, contains('⏭ Skipped'));
         expect(out, contains('tier=pre-existing'));
         expect(
@@ -518,18 +541,16 @@ class FetchUserUseCase extends UseCase<User, NoParams> {
     test(
       'U7 — the positional entity and the flags map onto the capability args',
       () async {
-        final out = await capturePrints(
-          () => runner(pass: true).run([
-            'test',
-            'create',
-            'FetchUser',
-            '--domain',
-            'general',
-            '--explain',
-          ]),
-        );
+        final (out, code) = await runTest([
+          'test',
+          'create',
+          'FetchUser',
+          '--domain',
+          'general',
+          '--explain',
+        ], pass: true);
 
-        expect(exitCode, 0);
+        expect(code, 0);
         expect(out, contains('test: entity=FetchUser'));
         expect(out, contains('--- explain: test create ---'));
       },

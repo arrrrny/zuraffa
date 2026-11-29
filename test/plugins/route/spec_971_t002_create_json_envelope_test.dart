@@ -13,11 +13,10 @@
 //
 // Driver note: the command is driven through CommandRunner with an
 // EXPLICIT projectRoot and absolute outputDir (the bug_912 convention),
-// not `CliRunner -C <dir>` — the -C machinery swaps the process-global
-// CWD, which races other concurrent test isolates (see
-// cli_runner_cwd_hardening_test.dart; dart_test.yaml pins concurrency: 1
-// (serial by design) precisely because suites share the process). The -C
-// wiring itself is pinned by the cwd-hardening suite.
+// not `CliRunner -C <dir>` — explicit roots are the shape the bounded
+// parallel lane is built from (issue #2221): a seam parameter instead of
+// a process-global window, so the suite never touches the shared CWD at
+// all. The -C wiring itself is pinned by the cwd-hardening suite.
 library;
 
 import 'dart:async';
@@ -30,6 +29,7 @@ import 'package:test/test.dart';
 import 'package:zuraffa/src/commands/route_command.dart';
 import 'package:zuraffa/src/core/verdict_envelope.dart';
 import 'package:zuraffa/src/plugins/route/route_plugin.dart';
+import '../../helpers/exit_code_scope.dart';
 
 Future<String> capturePrints(Future<void> Function() body) async {
   final output = <String>[];
@@ -51,13 +51,12 @@ void main() {
 
   setUp(() async {
     // Reset the incoming process-global state before asserting it:
-    // `exitCode` is process-global and this suite shares one serial VM
-    // with every other suite (dart_test.yaml concurrency: 1 by design),
-    // so a preceding suite that pins a non-zero exit — e.g. a route-verify
+    // `exitCode` is process-global and this suite's arrival ordering is
+    // nondeterministic under the bounded parallel lane (issue #2221), so
+    // a preceding suite that pins a non-zero exit — e.g. a route-verify
     // scenario asserting insufficient-input's exit 2 — leaves it dirty,
     // and a successful create never writes it. The sc_001 test-start
     // pattern, applied on arrival.
-    exitCode = 0;
     tempDir = await Directory.systemTemp.createTemp('spec971_t002_');
     projectRoot = tempDir.path;
     // A Flutter-flavored pubspec so route generation is not skipped by
@@ -87,12 +86,18 @@ dependencies:
     if (tempDir.existsSync()) {
       await tempDir.delete(recursive: true);
     }
-    exitCode = 0;
   });
 
-  /// Runs `zfa route create Product --json`; returns captured output.
-  Future<String> createJson() =>
-      capturePrints(() => runner.run(['route', 'create', 'Product', '--json']));
+  /// Runs `zfa route create Product --json`; returns (captured output, code).
+  Future<(String, int)> createJson() async {
+    var out = '';
+    final code = await withCapturedExitCode(() async {
+      out = await capturePrints(
+        () => runner.run(['route', 'create', 'Product', '--json']),
+      );
+    });
+    return (out, code);
+  }
 
   /// Extracts the JSON verdict envelope from captured command output: the
   /// single line that decodes to a JSON object.
@@ -114,7 +119,7 @@ dependencies:
   group('spec 0971 T002: route create --json envelope schema', () {
     test('emits the canonical zuraffa.verdict.v1 frame with the route '
         'surface in details', () async {
-      final out = await createJson();
+      final (out, code) = await createJson();
       final envelope = envelopeFrom(out);
 
       // The canonical frame (SPEC 1105).
@@ -153,7 +158,7 @@ dependencies:
         isA<String>(),
         reason: 'routeTableTestPath must be present (in details)',
       );
-      expect(exitCode, 0, reason: 'a successful create exits 0');
+      expect(code, 0, reason: 'a successful create exits 0');
 
       // The ONE parser round-trips the emitter's output (SPEC 1105
       // acceptance).
@@ -163,7 +168,7 @@ dependencies:
     });
 
     test('routes[] carries the declared table (get+update defaults)', () async {
-      final out = await createJson();
+      final (out, _) = await createJson();
       final envelope = envelopeFrom(out);
       final routes =
           ((envelope['details'] as Map<String, dynamic>)['routes'] as List)
@@ -181,7 +186,7 @@ dependencies:
     });
 
     test('deepLinks carries the typed-param patterns', () async {
-      final out = await createJson();
+      final (out, _) = await createJson();
       final envelope = envelopeFrom(out);
       final deepLinks =
           ((envelope['details'] as Map<String, dynamic>)['deepLinks'] as List)
@@ -199,7 +204,7 @@ dependencies:
     test(
       'routeTableTestPath points at the generated route-table test',
       () async {
-        final out = await createJson();
+        final (out, _) = await createJson();
         final envelope = envelopeFrom(out);
         final testPath =
             ((envelope['details'] as Map<String, dynamic>)['routeTableTestPath']
@@ -219,7 +224,7 @@ dependencies:
     );
 
     test('schemeRegistrations stays empty without --scheme', () async {
-      final out = await createJson();
+      final (out, _) = await createJson();
       final envelope = envelopeFrom(out);
       expect(
         (envelope['details'] as Map<String, dynamic>)['schemeRegistrations'],

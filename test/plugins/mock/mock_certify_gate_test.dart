@@ -24,16 +24,13 @@ import 'package:zuraffa/src/plugins/mock/services/mock_certification.dart';
 
 void main() {
   late Directory tempDir;
-  var exitCodeAtEntry = 0;
 
   setUp(() async {
-    exitCodeAtEntry = CliRunner.lastDispatchedExitCode;
     tempDir = await Directory.systemTemp.createTemp('mock_certify_970_');
     await _scaffoldProduct(tempDir.path);
   });
 
   tearDown(() async {
-    exitCode = exitCodeAtEntry;
     // Restore the production analyze runner (static test seam).
     MockCertifier.analyzeRunnerOverride = null;
     if (tempDir.existsSync()) {
@@ -133,7 +130,6 @@ void main() {
 
       // 1. A conforming generation (fresh, force not needed).
       await runCli(['mock', 'create', 'Product']);
-      exitCode = exitCodeAtEntry;
 
       // 2. Hand-drift the mock: break the `update` override's signature.
       //    The member name survives, so the lane's shape check does NOT
@@ -175,7 +171,6 @@ void main() {
         contains('Future<Product> update() async {'),
         reason: 'the lane leaves signature-level drift to the gate',
       );
-      exitCode = exitCodeAtEntry;
     },
     timeout: const Timeout(Duration(minutes: 3)),
   );
@@ -193,7 +188,6 @@ void main() {
     );
     expect(out, contains('mock-cert:product@'));
     expect(out, isNot(contains('--> fix:')));
-    exitCode = exitCodeAtEntry;
   }, timeout: const Timeout(Duration(minutes: 3)));
 
   test('U6: the gate surfaces scoped-analyze errors as fix lines even when the '
@@ -219,7 +213,6 @@ void main() {
       contains('product_mock_datasource.dart'),
       reason: 'the fix line points at the offending mock file',
     );
-    exitCode = exitCodeAtEntry;
   }, timeout: const Timeout(Duration(minutes: 3)));
 
   test('U5: mock create repairs a drifted mock before the gate (issue #1570) '
@@ -228,7 +221,6 @@ void main() {
       return (exitCode: 0, output: '');
     };
     await runCli(['mock', 'create', 'Product']);
-    exitCode = exitCodeAtEntry;
     await driftMockByRemoving('toggle');
 
     // Issue #1570: the mock lane's skip decision is a shape check —
@@ -248,7 +240,6 @@ void main() {
       contains('toggle'),
       reason: 'the repaired mock implements the missing member',
     );
-    exitCode = exitCodeAtEntry;
   }, timeout: const Timeout(Duration(minutes: 3)));
 }
 

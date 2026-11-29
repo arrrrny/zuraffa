@@ -9,7 +9,6 @@
 // 3. feature: the eight copy-pasted `XxxFeatureCapability` clones are one
 //    parameterized capability (spec 1023 contract name:
 //    `FeatureLayerCapability`); MCP capability names unchanged.
-import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:zuraffa/src/cli/cli_runner.dart';
@@ -35,7 +34,6 @@ void main() {
       'zfa skin grid refuses loudly (post-merge: SPEC 917 usage code)',
       () async {
         final runner = CliRunner(exitOnCompletion: false);
-        exitCode = 0;
         final output = await runner.runCapturing(['skin', 'grid', 'Product']);
         expect(
           CliRunner.lastDispatchedExitCode,

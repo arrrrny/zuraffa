@@ -196,7 +196,6 @@ void main() {
 
   tearDown(() {
     if (root.existsSync()) root.deleteSync(recursive: true);
-    exitCode = 0;
   });
 
   group('issue #1978 — doctor sees the receipt-digest drift', () {

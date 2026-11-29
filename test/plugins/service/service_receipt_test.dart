@@ -26,11 +26,9 @@ name: zuraffa_service_receipt_test
 environment:
   sdk: ^3.11.0
 ''');
-    exitCode = 0;
   });
 
   tearDown(() {
-    exitCode = 0;
     if (workspace.existsSync()) {
       try {
         workspace.deleteSync(recursive: true);

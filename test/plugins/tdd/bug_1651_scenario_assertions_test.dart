@@ -52,7 +52,6 @@ void main() {
 
   tearDown(() {
     if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
-    exitCode = 0;
   });
 
   Future<String> writePair({

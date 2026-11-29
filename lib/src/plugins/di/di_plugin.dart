@@ -3,6 +3,8 @@ import 'package:args/command_runner.dart';
 import 'package:code_builder/code_builder.dart';
 import 'package:path/path.dart' as path;
 
+import 'dart:io';
+
 import '../../commands/modular_di_command.dart';
 import '../../core/ast/append_executor.dart';
 import '../../core/ast/ast_helper.dart';
@@ -262,7 +264,17 @@ class DiPlugin extends FileGeneratorPlugin implements CliAwarePlugin {
     // Issue #1454: detect the target project's flavor so Flutter apps get
     // `package:zuraffa_flutter/zuraffa_flutter.dart` imports while pure
     // Dart and unknown-flavor projects keep `package:zuraffa/zuraffa.dart`.
-    final flavor = await detectProjectFlavor(config.outputDir, fs);
+    // #2221: the walk-up must start at an ABSOLUTE path — `config.outputDir`
+    // is the relative 'lib/src' constant, so without anchoring the flavor
+    // resolved against the process CWD (in-process dispatches made the
+    // detection read whatever directory the embedder happened to sit in).
+    final flavor = await detectProjectFlavor(
+      path.join(
+        context?.core.projectRoot ?? Directory.current.path,
+        config.outputDir,
+      ),
+      fs,
+    );
     _coreImport = _resolveCoreImport(flavor);
     _simulationImport = _resolveSimulationImport(flavor);
 
