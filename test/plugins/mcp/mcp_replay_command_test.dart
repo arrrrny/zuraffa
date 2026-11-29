@@ -29,8 +29,6 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:zuraffa/src/cli/cli_runner.dart';
 
-import '../../helpers/cwd_mutex.dart';
-
 const fixtureServer = r'''
 import 'dart:convert';
 import 'dart:io';
@@ -83,7 +81,6 @@ Future<void> main() async {
 
 void main() {
   late Directory root;
-  late String originalCwd;
 
   /// The `fixtureServer` echo loop with a startup prologue spliced in —
   /// the #2091 loaded-host stand-in: a child that dies before it answers
@@ -157,6 +154,8 @@ void main() {
   }) async {
     final runner = CliRunner(exitOnCompletion: false);
     final output = await runner.runCapturing([
+      '-C',
+      root.path,
       'mcp',
       'replay',
       scenarioPath,
@@ -175,17 +174,12 @@ void main() {
   }
 
   setUp(() async {
-    await CwdMutex.acquire();
-    originalCwd = Directory.current.path;
     root = await Directory.systemTemp.createTemp('zfa-1358');
-    Directory.current = root.path;
     await seedScaffoldedProject();
   });
 
   tearDown(() async {
-    Directory.current = originalCwd;
     await root.delete(recursive: true);
-    CwdMutex.release();
   });
 
   test(

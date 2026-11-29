@@ -96,7 +96,6 @@ $members
     final command = ProviderVerifyCommand(projectRoot: project.path);
     final runner = CommandRunner<void>('zfa', 'test')..addCommand(command);
     final lines = <String>[];
-    exitCode = 0;
     await runZoned(
       () => runner.run(['verify', entity, ...extra]),
       zoneSpecification: ZoneSpecification(
@@ -104,7 +103,6 @@ $members
       ),
     );
     final code = exitCode;
-    exitCode = 0; // hermetic: never leak a failure code into the suite
     return (code: code, output: lines.join('\n'));
   }
 

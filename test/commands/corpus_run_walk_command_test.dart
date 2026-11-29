@@ -15,8 +15,6 @@
 // lightweight real sub-processes (the repo's canonical fake-zfa pattern).
 library;
 
-import 'dart:io';
-
 import 'package:test/test.dart';
 import 'package:zuraffa/src/cli/cli_runner.dart';
 
@@ -71,7 +69,6 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   group('A1 — registration and arg surface', () {

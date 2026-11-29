@@ -12,8 +12,6 @@
 // any future unification that changes either shape fails loudly here.
 library;
 
-import 'dart:io';
-
 import 'package:test/test.dart';
 import 'package:zuraffa/src/cli/cli_runner.dart';
 
@@ -29,7 +27,6 @@ void main() {
   });
 
   tearDown(() {
-    exitCode = 0;
     if (fx.root.existsSync()) fx.root.deleteSync(recursive: true);
   });
 

@@ -20,8 +20,6 @@ import 'package:test/test.dart';
 import 'package:zuraffa/src/commands/entity_command.dart';
 import 'package:zuraffa/src/core/format/format_runner.dart';
 
-import '../helpers/cwd_mutex.dart';
-
 class _RecordingFormatRunner {
   _RecordingFormatRunner([List<String>? recorder])
     : invocations = recorder ?? <String>[];
@@ -86,16 +84,12 @@ Future<String> captureOutput(Future<void> Function() body) async {
 
 void main() {
   late Directory dir;
-  var prevCwd = Directory.current.path;
 
   setUp(() async {
     // Issue #1632 dart_core lane: serialize the process-global chdir
     // window through the same cross-isolate lock CliRunner's `-C`
     // windows use (the entity_builder_preflight_test.dart pattern).
-    await CwdMutex.acquire();
     dir = await Directory.systemTemp.createTemp('zfa_1506_entity_');
-    prevCwd = Directory.current.path;
-    Directory.current = dir.path;
     await Directory(p.join(dir.path, 'lib', 'src')).create(recursive: true);
     await File(p.join(dir.path, 'pubspec.yaml')).writeAsString('''
 name: sandbox_1506_entity
@@ -109,8 +103,6 @@ dev_dependencies:
   });
 
   tearDown(() async {
-    Directory.current = prevCwd;
-    CwdMutex.release();
     if (dir.existsSync()) {
       try {
         await dir.delete(recursive: true);
@@ -145,7 +137,10 @@ dev_dependencies:
           'source_gen',
         ]);
         final formatRunner = _RecordingFormatRunner();
-        final command = EntityCommand(formatRunner: formatRunner.formatRunner);
+        final command = EntityCommand(
+          formatRunner: formatRunner.formatRunner,
+          projectRoot: dir.path,
+        );
 
         final output = await captureOutput(() async {
           await command.execute([
@@ -191,6 +186,7 @@ dev_dependencies:
         final command = EntityCommand(
           pubRunner: pubRunner.call,
           formatRunner: formatRunner.formatRunner,
+          projectRoot: dir.path,
         );
 
         final output = await captureOutput(() async {

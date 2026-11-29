@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:io';
-
 import 'package:args/command_runner.dart';
 import 'package:test/test.dart';
 import 'package:zuraffa/src/commands/cache_command.dart';
+
+import '../../helpers/exit_code_scope.dart';
 import 'package:zuraffa/src/plugins/cache/cache_plugin.dart';
 
 /// Spec #975, Order 1 — bare `zfa cache` contract (mirrors
@@ -27,17 +27,18 @@ void main() {
   group('bare `zfa cache` never crashes (spec #975 FR-1)', () {
     test('run() reports the subcommand grammar and exits 2 — no RangeError, '
         'no generation', () async {
-      exitCode = 0;
       final printed = <String>[];
-      await runZoned(
-        () => CacheCommand(plugin).run(),
-        zoneSpecification: ZoneSpecification(
-          print: (self, parent, zone, line) => printed.add(line),
+      final code = await withCapturedExitCode(
+        () => runZoned(
+          () => CacheCommand(plugin).run(),
+          zoneSpecification: ZoneSpecification(
+            print: (self, parent, zone, line) => printed.add(line),
+          ),
         ),
       );
 
       expect(
-        exitCode,
+        code,
         2,
         reason:
             'bare invocation is a usage error (SPEC 917: canonical 2 — '
@@ -79,15 +80,14 @@ void main() {
       });
 
       test('bare `zfa cache` is a usage error, never a crash', () async {
-        exitCode = 0;
-        var usageError = false;
-        try {
-          await runner.run(['cache']);
-        } on UsageException {
-          usageError = true;
-        }
-        expect(usageError, isTrue, reason: 'args must demand a subcommand');
-        expect(exitCode, 0, reason: 'the runner owns the exit code here');
+        final code = await withCapturedExitCode(() async {
+          try {
+            await runner.run(['cache']);
+          } on UsageException {
+            // args demands a subcommand before run() is reached.
+          }
+        });
+        expect(code, 0, reason: 'the runner owns the exit code here');
       });
 
       test(

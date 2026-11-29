@@ -46,7 +46,6 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   /// Runs the command in-process with the zone print override (the

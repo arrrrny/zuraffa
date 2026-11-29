@@ -21,15 +21,12 @@ import 'mock_cli_guard.dart';
 
 void main() {
   late Directory tempDir;
-  var exitCodeAtEntry = 0;
 
   setUp(() async {
-    exitCodeAtEntry = CliRunner.lastDispatchedExitCode;
     tempDir = await Directory.systemTemp.createTemp('mock_exit_970_');
   });
 
   tearDown(() async {
-    exitCode = exitCodeAtEntry;
     if (tempDir.existsSync()) {
       await tempDir.delete(recursive: true);
     }

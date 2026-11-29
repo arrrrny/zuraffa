@@ -119,7 +119,6 @@ void main() {
       );
     } finally {
       fx.dispose();
-      exitCode = 0;
     }
   });
 
@@ -138,7 +137,6 @@ void main() {
       expect(generated, isNot(contains('flutter_test')));
     } finally {
       fx.dispose();
-      exitCode = 0;
     }
   });
 
@@ -179,7 +177,6 @@ void main() {
       );
     } finally {
       fx.dispose();
-      exitCode = 0;
     }
   });
 }

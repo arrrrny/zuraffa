@@ -153,7 +153,6 @@ coverage: 'dart test --coverage'
 
     tearDown(() {
       fx.dispose();
-      exitCode = 0;
     });
 
     test('T1 (tripwire): the fixture\'s make-generated tree is dart '
@@ -166,7 +165,7 @@ coverage: 'dart test --coverage'
       // R2's one-time measurement). Pin the premise on the fixture
       // tree so a drift here turns red instead of silently
       // accumulating until feature completion.
-      final result = await Process.run('dart', [
+      final result = await Process.run(Platform.resolvedExecutable, [
         'format',
         '--output=none',
         '--set-exit-if-changed',

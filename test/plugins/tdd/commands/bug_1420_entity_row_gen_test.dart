@@ -146,7 +146,6 @@ class $entityName {
 
   tearDown(() {
     if (tmp.existsSync()) tmp.deleteSync(recursive: true);
-    exitCode = 0;
   });
 
   test('U-1420-G1: entity EXISTS — the paired test asserts the declared '

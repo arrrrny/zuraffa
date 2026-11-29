@@ -164,7 +164,6 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   /// A green fake suite runner: the MOCK-era suite passes against both

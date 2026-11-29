@@ -45,9 +45,31 @@ class EntityCommand {
   /// without spawning a formatter; null uses the default runner.
   final FormatRunner? _formatRunner;
 
-  EntityCommand({PubspecProcessRunner? pubRunner, FormatRunner? formatRunner})
-    : _pubRunner = pubRunner,
-      _formatRunner = formatRunner;
+  /// Project root every receipt/scaffold/gate path resolves against.
+  /// Null (the CLI default) resolves `Directory.current` lazily at
+  /// dispatch time — identical to the pre-#2221 behavior. Injectable so
+  /// a test can point the whole command at a temp fixture without
+  /// chdir-ing the process (Directory.current is process-global and the
+  /// parallel test lane must not serialize around it).
+  final String? _projectRoot;
+
+  EntityCommand({
+    PubspecProcessRunner? pubRunner,
+    FormatRunner? formatRunner,
+    String? projectRoot,
+  }) : _pubRunner = pubRunner,
+       _formatRunner = formatRunner,
+       _projectRoot = projectRoot;
+
+  /// The effective project root — the injected seam when set, the
+  /// process cwd otherwise.
+  String get _projectRootPath => _projectRoot ?? Directory.current.path;
+
+  /// The entity output directory anchored at [_projectRootPath] —
+  /// `fixedEntityOutput` is relative, and resolving it against the
+  /// injected root keeps the path hermetic without a process chdir
+  /// (#2221).
+  String get _entityOutputDir => p.join(_projectRootPath, fixedEntityOutput);
 
   /// SPEC 917: whether this invocation owns the process (CLI mode) or is
   /// embedded (in-process dispatch / MCP), where a raw `exit()` would kill
@@ -339,7 +361,7 @@ ${missing.map((d) => '   • $d').join('\n')}
     // skipped silently — the #942 hide clauses in the generated templates
     // remain the compile-time safety net.
     final surface = FrameworkExportSurface.tryResolve(
-      projectRoot: Directory.current.path,
+      projectRoot: _projectRootPath,
     );
     final collisionSource = surface?.lookup(name);
     if (collisionSource != null) {
@@ -381,7 +403,7 @@ ${missing.map((d) => '   • $d').join('\n')}
       );
     }
 
-    final outputDir = fixedEntityOutput;
+    final outputDir = _entityOutputDir;
     final fields = _parseFields([
       ..._asStringList(parsed['field']),
       ..._asStringList(parsed['fields']),
@@ -554,7 +576,7 @@ ${missing.map((d) => '   • $d').join('\n')}
     // the add fails. A no-op when the package is already resolvable.
     final preflight =
         await BuilderDependencyPreflight.ensureBuilderDependencies(
-          projectRoot: Directory.current.path,
+          projectRoot: _projectRootPath,
           dryRun: entityConfig.dryRun,
           runner: _pubRunner,
         );
@@ -670,9 +692,9 @@ ${missing.map((d) => '   • $d').join('\n')}
     // because the TDD loop owns the canonical-path contract; importing
     // it here keeps `entity remove` and phase-0 on ONE conversion
     // (toSnakeCase) instead of a drifting duplicate.
-    final scaffold = await locateEntityScaffold(Directory.current.path, name);
+    final scaffold = await locateEntityScaffold(_projectRootPath, name);
     final snake = toSnakeCase(name);
-    final store = ReceiptStore(projectRoot: Directory.current.path);
+    final store = ReceiptStore(projectRoot: _projectRootPath);
     final records = await store.loadAll();
     final priorReceipts = records
         .where(
@@ -707,7 +729,7 @@ ${missing.map((d) => '   • $d').join('\n')}
         Platform.environment['ZFA_MISSION_ID'] ??
         'local-${DateTime.now().millisecondsSinceEpoch}';
     final gate = ApprovalGate(
-      projectRoot: Directory.current.path,
+      projectRoot: _projectRootPath,
       gateId: 'entity.remove',
       missionId: missionId,
       requestPayload: <String, dynamic>{'entity': name},
@@ -731,12 +753,12 @@ ${missing.map((d) => '   • $d').join('\n')}
     }
     if (coveredPaths.isEmpty) {
       coveredPaths.add(
-        _projectRelativePosix(p.join(fixedEntityOutput, snake, '$snake.dart')),
+        _projectRelativePosix(p.join(_entityOutputDir, snake, '$snake.dart')),
       );
     }
 
     String digestFor(String path) {
-      final file = File(p.join(Directory.current.path, path));
+      final file = File(p.join(_projectRootPath, path));
       if (file.existsSync()) {
         return crypto.sha256.convert(file.readAsBytesSync()).toString();
       }
@@ -749,7 +771,7 @@ ${missing.map((d) => '   • $d').join('\n')}
     // stragglers outside the deleted scaffold) record their real byte
     // length so the receipt describes reality; absent paths record 0.
     int bytesFor(String path) {
-      final file = File(p.join(Directory.current.path, path));
+      final file = File(p.join(_projectRootPath, path));
       if (file.existsSync()) {
         return file.lengthSync();
       }
@@ -855,7 +877,7 @@ ${missing.map((d) => '   • $d').join('\n')}
       // Issue #1138: full capability provenance on the standalone
       // receipt. The capability name is the command's second segment
       // (`entity create` → create, `entity add-field` → add-field).
-      await ReceiptStore(projectRoot: Directory.current.path).save(
+      await ReceiptStore(projectRoot: _projectRootPath).save(
         GenerationReceipt(
           command: command,
           target: target,
@@ -887,7 +909,7 @@ ${missing.map((d) => '   • $d').join('\n')}
   /// path so receipts stay portable across machines.
   String _projectRelativePosix(String filePath) {
     final rel = p.isAbsolute(filePath)
-        ? p.relative(filePath, from: Directory.current.path)
+        ? p.relative(filePath, from: _projectRootPath)
         : filePath;
     return p.normalize(rel).replaceAll('\\', '/');
   }
@@ -952,12 +974,12 @@ ${missing.map((d) => '   • $d').join('\n')}
 
     final enumConfig = EnumConfig(
       name: name,
-      outputDir: fixedEntityOutput,
+      outputDir: _entityOutputDir,
       values: values,
       dryRun: parsed['dry_run'] as bool? ?? false,
     );
 
-    final creator = EntityCreator(baseOutputDir: fixedEntityOutput);
+    final creator = EntityCreator(baseOutputDir: _entityOutputDir);
 
     // Spec 0806 FR-006 (convergent generation) — same fixed-point contract
     // as `entity create`: an existing enum file is a convergent no-op.
@@ -1075,7 +1097,7 @@ ${missing.map((d) => '   • $d').join('\n')}
         ? const <UnresolvedTypeError>[]
         : EntityTypeValidator.validate(
             fields: fields,
-            outputDir: fixedEntityOutput,
+            outputDir: _entityOutputDir,
             selfEntityName: name,
           );
     if (typeErrors.isNotEmpty) {
@@ -1109,11 +1131,11 @@ ${missing.map((d) => '   • $d').join('\n')}
         ? entityFileBefore.readAsStringSync()
         : null;
 
-    final creator = EntityCreator(baseOutputDir: fixedEntityOutput);
+    final creator = EntityCreator(baseOutputDir: _entityOutputDir);
     final result = await creator.addFields(
       name,
       fields,
-      outputDir: fixedEntityOutput,
+      outputDir: _entityOutputDir,
       dryRun: dryRun,
     );
 
@@ -1400,7 +1422,7 @@ ${missing.map((d) => '   • $d').join('\n')}
   }
 
   Future<void> _handleList(List<String> args) async {
-    final outputDir = fixedEntityOutput;
+    final outputDir = _entityOutputDir;
     final dir = Directory(outputDir);
 
     if (!await dir.exists()) {
@@ -1463,7 +1485,7 @@ ${missing.map((d) => '   • $d').join('\n')}
 
     final entityConfig = EntityConfig(
       name: name,
-      outputDir: fixedEntityOutput,
+      outputDir: _entityOutputDir,
       fields: fields,
       generateJson: parsed['json'] as bool? ?? true,
       generateFilter:
@@ -1471,7 +1493,7 @@ ${missing.map((d) => '   • $d').join('\n')}
       dryRun: parsed['dry_run'] as bool? ?? false,
     );
 
-    final creator = EntityCreator(baseOutputDir: fixedEntityOutput);
+    final creator = EntityCreator(baseOutputDir: _entityOutputDir);
     final result = await creator.create(entityConfig);
 
     if (result.isSuccess) {
@@ -1884,7 +1906,9 @@ ${missing.map((d) => '   • $d').join('\n')}
     // skips with a single actionable warning when resolution cannot be
     // established.
     final runner = _formatRunner ?? FormatRunner();
-    final result = await runner.formatPaths([fixedEntityOutput]);
+    final result = await runner.formatPaths([
+      fixedEntityOutput,
+    ], workingDirectory: _projectRootPath);
     if (result.pubGetRan) {
       // The enforcement is a real side effect in a consumer project (it
       // can rewrite pubspec.lock and touch the network) — name it so the

@@ -63,7 +63,6 @@ dependencies:
     // a sibling's code (observed: expected 0, got a sibling's 1).
     await ExitSpanMutex.acquire();
     try {
-      exitCode = 0;
       // Spec 1276: the `zfa skin` group is the skin plugin's command, with
       // the runtime auditor subcommands (kit/verify/drive) mounted on it.
       final runner = CommandRunner<void>('zfa', 'test')
