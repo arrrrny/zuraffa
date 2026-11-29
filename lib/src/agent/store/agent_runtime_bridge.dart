@@ -1,3 +1,4 @@
+import 'package:zuraffa/src/core/context/cancellation_token.dart';
 import 'package:zuraffa/src/core/context/zfa_context.dart';
 
 /// One model usage report, in the shape a `pi_ai`-style runtime emits
@@ -55,7 +56,19 @@ final class AgentAbortSignal {
 
   /// Raises [CancellationTokenException] when [aborted], at a cancellation
   /// point in the agent's tool loop.
-  void throwIfAborted() => _context.cancellation.throwIfCancelled();
+  ///
+  /// Both conditions [aborted] folds are enforced here: an explicitly
+  /// cancelled token throws through the token's own [throwIfCancelled], and an
+  /// expired [Deadline] throws the same exception type without cancelling the
+  /// shared token — the deadline is advisory, so expiry must not flip the
+  /// token other consumers read.
+  void throwIfAborted() {
+    _context.cancellation.throwIfCancelled();
+    final deadline = _context.deadline;
+    if (deadline != null && deadline.isExpired) {
+      throw const CancellationTokenException('deadline expired');
+    }
+  }
 }
 
 /// Bridges [ZfaContext] cancellation and deadline into an [AgentAbortSignal]
@@ -64,8 +77,9 @@ final class AgentAbortSignal {
 /// A `pi` `AbortController` is the runtime's cancellation primitive; the
 /// framework's is the context's cooperative [CancellationToken] plus its
 /// advisory [Deadline]. This bridge hands the runtime one signal that folds
-/// both, so a single `ctx` cancels the model call, the tool loop and the
-/// store writes together.
+/// both. Cancellation takes effect only when the runtime checks the signal
+/// before each model call, tool call and store write. This repository has no
+/// such consumer.
 abstract final class AgentCancellationBridge {
   /// Returns the signal over [context]'s cancellation and deadline.
   static AgentAbortSignal signal(ZfaContext context) =>

@@ -84,6 +84,13 @@ final class ProductLookupTool<T extends ZorphyEntityBase<Object?>> {
   AgentToolResult lookup({required Map<String, Object?> args}) {
     final decoded = ToolIngress.validate(args, ProductLookupIntent.fromWire);
     return decoded.fold((intent) {
+      // `limit` is the maximum fact count; a non-positive limit asks for no
+      // facts, so an existing product still yields an empty answer rather than
+      // the one fact its id resolves to.
+      final limit = intent.limit;
+      if (limit != null && limit <= 0) {
+        return const AgentToolResult.empty();
+      }
       final document = store.get<T>(intent.id);
       if (document == null) return const AgentToolResult.empty();
       return AgentToolResult(
@@ -114,6 +121,16 @@ final class AlternativesLookupTool<T extends ZorphyEntityBase<Object?>> {
       AlternativesLookupIntent.fromWire,
     );
     return decoded.fold((intent) {
+      // A negative limit is an int, so `fromWire` accepts it, but `take(-1)`
+      // throws a RangeError. Reject it as `/limit` field feedback before
+      // querying, matching the zero-trust ingress contract; omitted, zero and
+      // positive limits stay valid.
+      final limit = intent.limit;
+      if (limit != null && limit < 0) {
+        return AgentToolResult.rejected(
+          '/limit expected a non-negative int but got $limit',
+        );
+      }
       final descriptor = registry.resolve<T>();
       final price = _priceField(descriptor);
       final query = ZfaQuery<T>(
@@ -124,9 +141,7 @@ final class AlternativesLookupTool<T extends ZorphyEntityBase<Object?>> {
         orderBy: <ZorphySort<T>>[if (price != null) price.asc()],
       );
       final documents = store.backend<T>().query(query);
-      final take = intent.limit == null
-          ? documents
-          : documents.take(intent.limit!);
+      final take = limit == null ? documents : documents.take(limit);
       return AgentToolResult(
         ok: true,
         facts: <AgentFact>[

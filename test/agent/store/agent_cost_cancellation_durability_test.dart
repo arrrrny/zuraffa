@@ -21,19 +21,33 @@ void main() {
       expect(context.cost.cost, 0.5);
     });
 
-    test(
-      'cancellation and deadline bridge into an agent abort signal',
-      () async {
-        final context = ZfaContext.root(
-          deadline: Deadline.after(const Duration(milliseconds: 5)),
-        );
-        final signal = AgentCancellationBridge.signal(context);
+    test('cancellation and deadline bridge into an agent abort signal', () {
+      // A fixed future deadline is deterministically live — no sleep race that
+      // a paused host could lose (the old 5 ms deadline flaked under load).
+      final token = CancellationToken();
+      final signal = AgentCancellationBridge.signal(
+        ZfaContext.root(
+          cancellation: token,
+          deadline: Deadline(DateTime.now().add(const Duration(hours: 1))),
+        ),
+      );
+      expect(signal.aborted, isFalse);
 
-        expect(signal.aborted, isFalse);
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-        expect(signal.aborted, isTrue);
-      },
-    );
+      // The signal is a LIVE view of the context: cancelling the token after
+      // the signal exists flips it, with no new signal and no sleep.
+      token.cancel('stop');
+      expect(signal.aborted, isTrue);
+
+      // A fixed past deadline aborts with no cancellation requested at all.
+      final expired = AgentCancellationBridge.signal(
+        ZfaContext.root(
+          deadline: Deadline(
+            DateTime.now().subtract(const Duration(seconds: 1)),
+          ),
+        ),
+      );
+      expect(expired.aborted, isTrue);
+    });
 
     test(
       'prompts are journalled through the WAL and replayed by the supervisor',
