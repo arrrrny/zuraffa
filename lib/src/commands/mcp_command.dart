@@ -416,7 +416,18 @@ class _ReplayPeer {
   }) async {
     final Process process;
     try {
-      process = await Process.start('dart', ['run', binPath]);
+      // Issue #2221: the child is the SDK that is RUNNING this process,
+      // not a `dart` resolved through PATH — a host whose PATH has no
+      // `dart` (this fleet has lost its /usr/local/bin/dart symlink
+      // before) died with a 30-second `initialize` timeout on every
+      // replay, while the same replay passed wherever PATH carried the
+      // SDK. `Process.start(Platform.resolvedExecutable, ...)` is the
+      // same contract tools/run_fast_suite.dart and the test helpers
+      // already keep.
+      process = await Process.start(Platform.resolvedExecutable, [
+        'run',
+        binPath,
+      ]);
     } on ProcessException catch (e) {
       throw _ReplaySpawnFailure('could not spawn `dart run $binPath` — $e');
     }

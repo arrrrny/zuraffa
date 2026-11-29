@@ -40,20 +40,33 @@
 #
 # Concurrency cap
 # ---------------
-# SERIAL BY DESIGN, and the cap is a CORRECTNESS requirement, not a
-# performance knob: `dart test` runs the suites as isolates of ONE
-# process, so `Directory.current` and `dart:io exitCode` are
-# process-global. In a parallel lane one suite's chdir window silently
-# redirects every concurrent suite's relative-path I/O into its temp
+# SERIAL (`concurrency: 1`) — restored after #2221. This file pinned
+# `concurrency: 1` as a CORRECTNESS requirement originally: `dart test` runs
+# the suites as isolates of ONE process, so `Directory.current` and
+# `dart:io exitCode` are process-global, and one suite's chdir window
+# silently redirects every concurrent suite's relative-path I/O into its temp
 # fixture (three consecutive red master runs, #1632/#1682).
 #
-# `concurrency: 1` is NOT enough on its own: package:test resolves
-# `concurrency => _concurrency ?? defaultConcurrency`, so a CLI `-j 2`
-# overrides this pin SILENTLY (issue #1994 — the fleet-wide `-j 2`
-# convention turned the fast tier into a flake generator on a loaded
-# shared host: spawn ceilings fired and suites read each other's trees).
-# Run the fast tier through `tools/run_fast_suite.dart`, which owns the
-# cap and REFUSES a parallel run.
+# Issue #2221 flipped the lane to BOUNDED PARALLEL (`concurrency: 2`) on the
+# premise that the causes were removed (pins B15/B16/B17). That migration is
+# INCOMPLETE: 15+ fast-lane suites still resolve the package root through the
+# process-global `Directory.current` (e.g. `verify_gate_json_sweep_test`,
+# `bug_1600_mock_contract_*`, `spec_fuzz_command_1147`, `make_pubspec_auto_add`,
+# `skin_contract/schema_test`, `state_snapshot_test`, …). `CwdMutex`/
+# `CwdGuard` serialize the WRITER windows against each other, but a READER
+# that does not hold the lock still observes a writer's chdir window — so
+# `concurrency: 2` reds the base nondeterministically (a different victim each
+# run). Restore the documented serial invariant (`test/helpers/cwd_mutex.dart`
+# and `AGENTS.md` both state the dart_core lane is serial for exactly this
+# reason) to return the base to green. Re-enabling parallel is follow-up:
+# migrate the remaining `Directory.current` readers to the CWD-independent
+# `findProjectRoot()` seam (the #2221 B15 "explicit roots" pattern).
+#
+# `concurrency: 1` is enforced from the invocation too: package:test resolves
+# `concurrency => _concurrency ?? defaultConcurrency`, so a CLI `-j N`
+# overrides this pin SILENTLY (issue #1994). Run the fast tier through
+# `tools/run_fast_suite.dart` (or CI's `--concurrency=1`), which pins the
+# serial value and refuses a parallel request above the bound.
 #
 # Many regression/integration tests spin up a throwaway temp project and run
 # `dart pub get` + `build_runner build` (each accumulates a populated

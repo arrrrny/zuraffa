@@ -33,10 +33,11 @@ dart test
 ```
 
 > **On this repo, run the fast tier through the entrypoint**:
-> `dart run tools/run_fast_suite.dart`. It pins the serial flag and refuses
-> a parallel request. See
-> [Loaded hosts: the serial fast lane](#loaded-hosts-the-serial-fast-lane-and-the-budget-ladder)
-> below for why a plain `dart test -j 2` is not safe here.
+> `dart run tools/run_fast_suite.dart`. It pins the bounded concurrency
+> (`-j 2`) and refuses a run above the bound; `--serial` selects the
+> debugging lane. See
+> [Loaded hosts: the bounded fast lane](#loaded-hosts-the-bounded-fast-lane-and-the-budget-ladder)
+> below for why a plain `dart test -j 4` is not safe here.
 
 Run a single slow tier (only when the user explicitly asks for one):
 
@@ -76,24 +77,31 @@ dart test test/core/result_test.dart
 - Add the `slow` tag (plus the tier tag) to any new E2E / heavy test so it is
   excluded from the default run automatically.
 
-## Loaded hosts: the serial fast lane and the budget ladder
+## Loaded hosts: the bounded fast lane and the budget ladder
 
 Two properties of the fast tier are load-sensitive, and issue #1994 is the
 report that both of them bit on a shared host under load ~390:
 
-1. **The fast tier runs SERIAL — and that is a correctness requirement.**
-   `dart test` runs the suites as isolates of ONE process, so
-   `Directory.current` and `dart:io exitCode` are process-global. In a
-   parallel lane one suite's chdir window silently redirects every
-   concurrent suite's relative-path I/O into its temp fixture — the three
-   consecutive red master runs of #1632/#1682.
-   `dart_test.yaml` pins `concurrency: 1` for that reason, **but the pin
+1. **The fast tier runs BOUNDED PARALLEL (`-j 2`) — bounded for RESOURCE
+   reasons, not correctness.** It used to run SERIAL as a correctness
+   requirement: `dart test` runs the suites as isolates of ONE process, so
+   `Directory.current` and `dart:io exitCode` are process-global, and one
+   suite's chdir window silently redirected every concurrent suite's
+   relative-path I/O into its temp fixture (the three consecutive red
+   master runs of #1632/#1682). Issue #2221 removed the causes: no
+   fast-lane suite writes the process-global CWD or exitCode
+   (tier-integrity pins B15/B16/B17), every dart child resolves through
+   `Platform.resolvedExecutable`, and the overlap regression
+   (`test/regression/parallel_isolation_overlap_test.dart`, pin B18)
+   proves two formerly conflicting fixtures stay isolated at the named
+   concurrency levels. What the bound still protects is the fleet's
+   shared-host resource ceiling: an unbounded fan reproduces the #1994
+   spawn ceilings on a loaded host, whatever the isolation state.
+   `dart_test.yaml` pins `concurrency: 2` for that reason, **but the pin
    alone does not hold**: package:test resolves
-   `concurrency => _concurrency ?? defaultConcurrency`, so a CLI `-j 2`
-   overrides the config SILENTLY. The fleet-wide `dart test -j 2`
-   convention therefore broke the invariant without a word — and the
-   symptom is a fast suite that fails in ways that pass in isolation
-   (`pubspec.yaml not found` mid-setup, a sibling's tree read as yours).
+   `concurrency => _concurrency ?? defaultConcurrency`, so a CLI `-j 4`
+   overrides the config SILENTLY. The sanctioned entrypoint therefore
+   owns the cap.
 2. **The per-test ceiling is a fixed factor, and a cold child can outrun
    it.** The root ceiling is `4x` (120s of package:test's 30s base) after
    this change; at the time of #1994 it was `2x` (60s). A
@@ -109,20 +117,23 @@ report that both of them bit on a shared host under load ~390:
 ### What to run
 
 ```bash
-# the fast tier, serial, with the CI lane's tag selector
+# the fast tier, bounded parallel (-j 2), with the CI lane's tag selector
 dart run tools/run_fast_suite.dart
 
-# a subset, still serial
+# the serial debugging lane
+dart run tools/run_fast_suite.dart --serial
+
+# a subset, still bounded
 dart run tools/run_fast_suite.dart test/core
 ```
 
-The entrypoint pins `-j 1` explicitly (an implicit default is exactly what
-a fleet-wide `-j 2` overrides) and **refuses** a parallel request with the
-reason instead of inheriting one:
+The entrypoint pins `-j 2` explicitly (an implicit default is exactly what
+a fleet-wide `-j 4` overrides) and **refuses** a request above the bound
+with the reason instead of inheriting one:
 
 ```console
-$ dart run tools/run_fast_suite.dart -j 2
-run_fast_suite: REFUSING concurrency=2.
+$ dart run tools/run_fast_suite.dart -j 4
+run_fast_suite: REFUSING concurrency=4.
 ...
 $ echo $?
 2
@@ -200,12 +211,12 @@ Two traps worth knowing, both pinned by `test/tier_integrity_test.dart`
 (B11–B13):
 
 - **`-j/--concurrency` always wins.** The CLI value overrides this repo's
-  `concurrency: 1` in `dart_test.yaml`; there is no config-side hard cap.
+  `concurrency: 2` in `dart_test.yaml`; there is no config-side hard cap.
   That is why the fast tier is run through
-  `dart run tools/run_fast_suite.dart` (which owns the cap and refuses a
-  parallel request) — a direct `dart test -j 2` still overrides the pin and
-  runs two suites at once, and the budgets above are what keep such a run
-  honest under load.
+  `dart run tools/run_fast_suite.dart` (which owns the cap: default `-j 2`,
+  `--serial` for the debugging lane, refusal above the bound) — a direct
+  `dart test -j 4` still overrides the pin and runs four suites at once,
+  and the budgets above are what keep such a run honest under load.
 - **An explicit per-test `Timeout` overrides BOTH the tag and the root.** A
   literal below the root ceiling silently re-creates the #1994 timeout for
   that test; `B13` fails on one. Raise it, or route it through

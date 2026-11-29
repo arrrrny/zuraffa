@@ -29,6 +29,8 @@ import 'package:zuraffa/src/plugins/tdd/commands/realize_mock_command.dart';
 import 'package:zuraffa/src/plugins/tdd/services/tier2_firestore/tier2_mock_provider.dart';
 import 'package:zuraffa/src/plugins/tdd/tdd_plugin.dart';
 
+import '../../../helpers/exit_code_scope.dart';
+
 /// A Tier-2 adapter that returns the WRONG TYPE for `getById`: the
 /// Tier-1 oracle holds the int `42`, this adapter returns the string
 /// `'42'` (issue #1009's deliberately divergent method).
@@ -60,11 +62,15 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   /// Runs the command in-process with the zone print override (the
   /// realize command test pattern) and returns the captured output.
+  /// The dispatch's final `exitCode` write is read back under the
+  /// exit-span hold (#2221) into [lastExit] — never the process global a
+  /// parallel isolate can clobber mid-span.
+  late int lastExit;
+
   Future<String> runRealizeMock({
     String entity = 'Login',
     String? against,
@@ -92,12 +98,14 @@ void main() {
       if (jsonMode) '--json',
     ];
     final lines = <String>[];
-    await runZoned(
-      () => runner.run(args),
-      zoneSpecification: ZoneSpecification(
-        print: (self, parent, zone, line) => lines.add(line),
-      ),
-    );
+    lastExit = await withCapturedExitCode(() async {
+      await runZoned(
+        () => runner.run(args),
+        zoneSpecification: ZoneSpecification(
+          print: (self, parent, zone, line) => lines.add(line),
+        ),
+      );
+    });
     return lines.join('\n');
   }
 
@@ -173,7 +181,7 @@ void main() {
 
       final out = await runRealizeMock(against: 'firestore');
 
-      expect(exitCode, 0, reason: 'out: $out');
+      expect(lastExit, 0, reason: 'out: $out');
       expect(out, contains('tier-1 contract test green'));
       expect(out, contains('result=certified'));
       expect(out, contains('methods=3 mismatch=0'));
@@ -238,7 +246,7 @@ void main() {
       tier2ProviderFactory: (entity) => _WrongTypedGetById(entity: entity),
     );
 
-    expect(exitCode, 1, reason: 'out: $out');
+    expect(lastExit, 1, reason: 'out: $out');
     // The mismatched method is named.
     expect(out, contains('DIFFERENTIAL GATE MISMATCH'));
     expect(out, contains('getById'));
@@ -290,7 +298,7 @@ void main() {
 
     final out = await runRealizeMock(against: 'firestore');
 
-    expect(exitCode, 1, reason: 'out: $out');
+    expect(lastExit, 1, reason: 'out: $out');
     expect(out, contains('getById'));
     expect(out, contains('result=mismatch'));
     final receipt =
@@ -307,7 +315,7 @@ void main() {
       'zero findings)', () async {
     await writeLoginContract();
     final out = await runRealizeMock(against: 'firestore');
-    expect(exitCode, 0, reason: 'out: $out');
+    expect(lastExit, 0, reason: 'out: $out');
 
     // The receipt store (what `zfa proof check` reads) parses it as a
     // proof.v1 generation receipt.
@@ -330,7 +338,7 @@ void main() {
       'is refused', () async {
     final out = await runRealizeMock(against: null);
 
-    expect(exitCode, 1, reason: 'out: $out');
+    expect(lastExit, 1, reason: 'out: $out');
     expect(out, contains('--against'));
     expect(out, contains('result=usage-error'));
     expect(File(receiptPath()).existsSync(), isFalse);
@@ -372,7 +380,7 @@ void main() {
     () async {
       final out = await runRealizeMock(against: 'firestore');
 
-      expect(exitCode, 1, reason: 'out: $out');
+      expect(lastExit, 1, reason: 'out: $out');
       expect(out, contains('no committed contract cases'));
       expect(out, contains('result=blocked'));
       expect(File(receiptPath()).existsSync(), isFalse);
@@ -385,7 +393,7 @@ void main() {
 
     final out = await runRealizeMock(against: 'firestore', tier1SuiteExit: 1);
 
-    expect(exitCode, 1, reason: 'out: $out');
+    expect(lastExit, 1, reason: 'out: $out');
     expect(out, contains('tier-1 contract test RED'));
     expect(out, contains('result=tier1-red'));
     // No receipt: a broken baseline certifies nothing.
@@ -410,7 +418,7 @@ void main() {
         'email': 'a@b.c',
       },
     );
-    expect(exitCode, 0, reason: 'out: $certified');
+    expect(lastExit, 0, reason: 'out: $certified');
     expect(certified, contains('result=certified'));
 
     // A failing driver: the differential fails closed, runner-error.
@@ -418,7 +426,7 @@ void main() {
       against: 'firestore',
       tier1Driver: (entity, input) async => throw StateError('boom'),
     );
-    expect(exitCode, 1, reason: 'out: $failed');
+    expect(lastExit, 1, reason: 'out: $failed');
     expect(failed, contains('tier-1 driver failed'));
     expect(failed, contains('result=runner-error'));
   });
@@ -430,7 +438,7 @@ void main() {
 
       final out = await runRealizeMock(against: 'firestore', jsonMode: true);
 
-      expect(exitCode, 0, reason: 'out: $out');
+      expect(lastExit, 0, reason: 'out: $out');
       final lastLine = out.split('\n').last;
       final envelope = jsonDecode(lastLine) as Map<String, dynamic>;
       expect(envelope['schema'], 'proof.v1');
@@ -448,7 +456,7 @@ void main() {
   test('H: an unknown entity is refused with the registry hint', () async {
     final out = await runRealizeMock(entity: 'Ghost', against: 'firestore');
 
-    expect(exitCode, 1, reason: 'out: $out');
+    expect(lastExit, 1, reason: 'out: $out');
     expect(out, contains('unknown entity "Ghost"'));
     expect(out, contains('--feature'));
     expect(out, contains('result=usage-error'));

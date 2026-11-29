@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:args/command_runner.dart';
 import 'package:test/test.dart';
 import 'package:zuraffa/src/cli/exit_protocol.dart';
+
+import '../helpers/exit_code_scope.dart';
 import 'package:zuraffa/src/commands/capability_command.dart';
 import 'package:zuraffa/src/commands/service_create_command.dart';
 import 'package:zuraffa/src/core/generator_options.dart';
@@ -529,15 +531,12 @@ abstract class AuthService {
             ..addCommand(
               ServiceCreateCommand(servicePlugin(), projectRoot: tempDir.path),
             );
-          exitCode = 0;
-          late int code;
-          await expectLater(
-            () => runner.run(['create', 'Auth', '--revert']).then((_) {
-              code = exitCode;
-            }),
-            prints(contains('Nothing to revert')),
-          );
-          exitCode = 0; // hermetic: never leak a failure code into the suite
+          final code = await withCapturedExitCode(() async {
+            await expectLater(
+              () => runner.run(['create', 'Auth', '--revert']),
+              prints(contains('Nothing to revert')),
+            );
+          });
           expect(
             code,
             ExitProtocol.failure,
@@ -555,12 +554,11 @@ abstract class AuthService {
           ..addCommand(
             ServiceCreateCommand(servicePlugin(), projectRoot: tempDir.path),
           );
-        exitCode = 0;
-        await expectLater(
-          () => runner.run(['create', 'Auth', '--revert', '--json']).then((_) {
-            exitCode = 0;
-          }),
-          prints(contains('nothing to revert')),
+        await withCapturedExitCode(
+          () => expectLater(
+            () => runner.run(['create', 'Auth', '--revert', '--json']),
+            prints(contains('nothing to revert')),
+          ),
         );
       });
 
@@ -574,12 +572,11 @@ abstract class AuthService {
                 projectRoot: tempDir.path,
               ),
             );
-          exitCode = 0;
-          await expectLater(
-            () => runner.run(['create', 'Auth', '--revert']).then((_) {
-              exitCode = 0;
-            }),
-            prints(contains('⏭ Skipped (nothing to revert):')),
+          await withCapturedExitCode(
+            () => expectLater(
+              () => runner.run(['create', 'Auth', '--revert']),
+              prints(contains('⏭ Skipped (nothing to revert):')),
+            ),
           );
         },
       );

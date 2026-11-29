@@ -25,9 +25,7 @@ void main() {
     runner = CliRunner(exitOnCompletion: false);
   });
 
-  tearDown(() {
-    exitCode = 0;
-  });
+  tearDown(() {});
 
   /// Run the tdd replay subcommand against a fixture.
   Future<String> drive(

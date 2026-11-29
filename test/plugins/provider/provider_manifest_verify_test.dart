@@ -29,13 +29,11 @@ void main() {
 
     final runner = CommandRunner<void>('zfa', 'test')..addCommand(command);
     final lines = <String>[];
-    exitCode = 0;
     await _capture(
       () => runner.run(['manifest', '--verify', 'provider']),
       lines.add,
     );
     final code = exitCode;
-    exitCode = 0;
 
     expect(code, equals(0));
     final text = lines.join('\n');
@@ -54,13 +52,11 @@ void main() {
 
     final runner = CommandRunner<void>('zfa', 'test')..addCommand(command);
     final lines = <String>[];
-    exitCode = 0;
     await _capture(
       () => runner.run(['manifest', '--verify', 'probe']),
       lines.add,
     );
     final code = exitCode;
-    exitCode = 0;
 
     // SPEC 917: contract drift exits the CANONICAL 3 (the pre-protocol
     // gate exited 1 — the golden table is the treaty).
@@ -90,10 +86,8 @@ void main() {
 
       final runner = CommandRunner<void>('zfa', 'test')..addCommand(command);
       final lines = <String>[];
-      exitCode = 0;
       await _capture(() => runner.run(['manifest', '--verify']), lines.add);
       final code = exitCode;
-      exitCode = 0;
 
       // The dead probe is found without scoping. SPEC 917: drift exits 3.
       expect(code, equals(3));

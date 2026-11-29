@@ -142,7 +142,6 @@ int subject_u_001() => 0;
 
   tearDown(() {
     if (root.existsSync()) root.deleteSync(recursive: true);
-    exitCode = 0;
   });
 
   Future<String> compose() async {

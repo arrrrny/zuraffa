@@ -424,7 +424,7 @@ void main() {
   });
 }
 ''');
-        final pubGet = await Process.run('dart', [
+        final pubGet = await Process.run(Platform.resolvedExecutable, [
           'pub',
           'get',
         ], workingDirectory: root);

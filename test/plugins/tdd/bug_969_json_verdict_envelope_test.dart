@@ -140,7 +140,6 @@ coverage: 'dart test --coverage'
     // concurrent suite reading CliRunner.lastDispatchedExitCode never sees this suite's last
     // dispatched code (the cross-suite leak that flaked bug_919 A10,
     // bug #1107; same hazard family as issue #1096).
-    exitCode = 0;
   });
 
   Future<String> runJson(List<String> args) {
