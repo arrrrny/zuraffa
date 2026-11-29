@@ -1,12 +1,12 @@
 # ZFA CLI Guide
 
-Zuraffa v7 has one canonical generation workflow:
+Zuraffa v8 has one canonical generation workflow:
 
 1. `zfa entity create`
 2. `zfa make`
 3. `zfa build`
 
-This guide focuses on the current public surface. `zfa make` is the primary generator, while `zfa feature` is a wrapper over the normalized feature preset.
+This guide focuses on the current public surface. `zfa make` is the primary generator, while `zfa feature` is a wrapper over the normalized feature preset. Entities are Zorphy v3-first and `zfa build` regenerates the colocated `.zorphy.dart` parts.
 
 ---
 
@@ -79,14 +79,14 @@ zfa build
 
 ---
 
-## The v7 command model
+## The v8 command model
 
 | Command                | Purpose                                        |
 | ---------------------- | ---------------------------------------------- |
-| `zfa entity create`    | Create or evolve Zorphy entities               |
+| `zfa entity create`    | Create or evolve Zorphy v3 entities            |
 | `zfa make`             | Canonical architecture/code generation command |
 | `zfa feature scaffold` | Wrapper over `zfa make --preset=feature`       |
-| `zfa build`            | Run the codegen/build step                     |
+| `zfa build`            | Regenerate the colocated `.zorphy.dart` parts  |
 | `zfa config`           | Manage `.zfa.json` defaults                    |
 | `zfa manifest`         | Inspect available capabilities                 |
 | `zfa apply`            | Execute a previously generated plan            |
@@ -96,7 +96,7 @@ zfa build
 
 ## `zfa entity create`
 
-Use `entity create` for domain entities. In v7, entity output is fixed to:
+Use `entity create` for domain entities. In v8, entity output defaults to:
 
 ```text
 lib/src/domain/entities/{entity_snake}/{entity_snake}.dart
@@ -119,11 +119,12 @@ zfa entity enum -n OrderStatus --value pending,paid,shipped
 zfa entity add-field -n Product --field stock:int
 ```
 
-### Important v7 rules
+### Important v8 rules
 
-- Entities are **Zorphy-first** on public docs/config surfaces.
-- The domain root is fixed to `lib/src/domain`.
-- Legacy `--output` values are accepted by some commands for compatibility but are not the public v7 contract.
+- Entities are **Zorphy v3-first** (one class archetype per entity).
+- The domain root defaults to `lib/src/domain`.
+- `zfa build` regenerates the colocated `.zorphy.dart` parts; never hand-edit them.
+- Legacy `--output` values are accepted by some commands for compatibility but are not the public v8 contract.
 
 ### Forward references & cyclic entity graphs (`--allow-forward-refs`)
 
@@ -283,7 +284,7 @@ zfa make SearchProducts usecase \
 
 ## Planning and machine-readable output
 
-One of the most useful v7 capabilities is plan inspection.
+One of the most useful v8 capabilities is plan inspection.
 
 ### Show the normalized plan
 
@@ -328,7 +329,7 @@ cat make_config.json | zfa make --from-stdin --plan --format=json
 
 ## `zfa feature scaffold` is a wrapper
 
-`feature scaffold` still exists for convenience, but the public v7 docs treat it as a preset wrapper rather than the primary workflow.
+`feature scaffold` still exists for convenience, but the public v8 docs treat it as a preset wrapper rather than the primary workflow.
 
 These are equivalent in intent:
 
@@ -384,7 +385,7 @@ spec-fuzz: feature=<f> mutations=<n> killed=<k> survived=<s> not_assessed=<x> bu
 
 ## `zfa build`
 
-Use `zfa build` instead of calling `build_runner` directly in v7 docs.
+Use `zfa build` instead of calling `build_runner` directly in v8 docs.
 
 ```bash
 zfa build
@@ -411,7 +412,7 @@ zfa config set entityFirst true
 
 ### `.zfa/`
 
-The canonical v7 documentation model treats `.zfa/` as project memory for:
+The canonical v8 documentation model treats `.zfa/` as project memory for:
 
 ```text
 .zfa/
@@ -428,7 +429,7 @@ Use it as the mental model for how future agents resume work:
 - `.zfa.json` tells them the defaults.
 - `.zfa/` tells them what has already been planned, generated, or decided.
 
-During the migration to full v7 persistence, some internals may still reference older storage paths. Public docs should still point forward to `.zfa/`.
+During the migration to full v8 persistence, some internals may still reference older storage paths. Public docs should still point forward to `.zfa/`.
 
 ---
 
@@ -443,11 +444,11 @@ If you used older Zuraffa docs, update your habits to:
 
 Also assume:
 
-- fixed domain root: `lib/src/domain`
-- fixed entity root: `lib/src/domain/entities`
-- Zorphy-first entities on public v7 surfaces
+- conventional domain root: `lib/src/domain` (the default, not a hard contract)
+- conventional entity root: `lib/src/domain/entities`
+- Zorphy v3-first entities on public v8 surfaces
 
-See `doc/MIGRATION_GUIDE.md` for the legacy → v7 migration details.
+See the `8.0.0-dev.1` section of `CHANGELOG.md` and `AGENTS.md` for the v7 → v8 migration details (codemod tracked by issue #2168).
 
 ---
 

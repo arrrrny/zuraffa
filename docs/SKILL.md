@@ -1,17 +1,17 @@
 ---
 name: zuraffa-cli
-description: Use when generating or evolving architecture code in Zuraffa v7 projects. The canonical workflow is `zfa entity create` -> `zfa make` -> `zfa build`. Treat `zfa feature` as a wrapper over the feature preset and never use the removed legacy one-shot generator.
+description: Use when generating or evolving architecture code in Zuraffa v8 projects. The canonical workflow is `zfa entity create` -> `zfa make` -> `zfa build`. Entities are Zorphy v3-first (`@ZorphyEntity` and the other v3 class archetypes) and `zfa build` regenerates the colocated `.zorphy.dart` parts. Treat `zfa feature` as a wrapper over the feature preset and never use the removed legacy one-shot generator.
 ---
 
-# Zuraffa CLI (v7) Skill
+# Zuraffa CLI (v8) Skill
 
 ## Use this skill when
 
-- creating or updating Zorphy entities
+- creating or updating Zorphy v3 entities
 - generating CRUD architecture around an entity
 - adding data, VPC, DI, test, cache, mock, route, gql, or graphql layers
 - generating a custom use case or orchestrator
-- guiding another agent or user through the current v7 workflow
+- guiding another agent or user through the current v8 workflow
 
 ## The canonical workflow
 
@@ -37,13 +37,13 @@ zfa build
 ## Golden rules
 
 1. **Use `zfa make` as the primary generator.**
-2. **Use `zfa entity create` for entities.** Never hand-create them.
-3. **Use `zfa build` after generation.** Do not teach `build_runner` directly as the normal workflow.
+2. **Use `zfa entity create` for entities.** Never hand-create them; the entity declares one Zorphy v3 class archetype (`@ZorphyEntity`, `@ZorphyState`, `@ZorphyUnion`, `@ZorphyIntent`, `@ZorphyValue`).
+3. **Use `zfa build` after generation** to regenerate the colocated `.zorphy.dart` parts. Do not teach `build_runner` directly as the normal workflow, and never hand-edit a generated `.zorphy.dart` part.
 4. **Treat `zfa feature scaffold` as a wrapper**, not the canonical command.
-5. **Assume the domain root is fixed to `lib/src/domain`.**
-6. **Assume entities are Zorphy-first on public v7 surfaces.**
+5. **Assume the conventional domain root `lib/src/domain`** (the default, not a hard v7 contract).
+6. **Assume entities are Zorphy v3-first.**
 
-## Fixed paths and assumptions
+## Paths and assumptions
 
 Entity files belong at:
 
@@ -56,6 +56,10 @@ Example:
 ```text
 lib/src/domain/entities/product/product.dart
 ```
+
+The entity source declares one Zorphy v3 archetype; `zfa build` writes the
+colocated `.zorphy.dart` part beside it — there is no standalone generated file
+to edit by hand.
 
 ## Recommended `make` patterns
 
@@ -137,7 +141,7 @@ Handcraft only the manual UI and composition areas that are intentionally outsid
 Use these mental models when reasoning about project state:
 
 - **`.zfa.json`** = active defaults for this project
-- **`.zfa/`** = canonical v7 project memory for plans, runs, decisions, blueprints, manifests, and context
+- **`.zfa/`** = canonical project memory for plans, runs, decisions, blueprints, manifests, and context
 
 Canonical memory layout:
 
@@ -155,4 +159,4 @@ During migration, some internals may still reference older paths. Public-facing 
 
 ## Short migration message to give users
 
-> In Zuraffa v7, create the entity first, generate architecture with `zfa make`, and finish with `zfa build`. `zfa feature` is only a wrapper over the feature preset.
+> In Zuraffa v8, declare the entity with a Zorphy v3 archetype (`zfa entity create`), generate architecture with `zfa make`, and finish with `zfa build` to regenerate the colocated `.zorphy.dart` parts. `zfa feature` is only a wrapper over the feature preset.

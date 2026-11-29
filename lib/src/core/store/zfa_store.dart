@@ -1,6 +1,7 @@
 import 'package:zorphy_annotation/zorphy_annotation.dart';
 
 import '../failure.dart';
+import 'zfa_backend_partition.dart';
 import 'zfa_document.dart';
 import 'zfa_query.dart';
 import 'zfa_type_registry.dart';
@@ -98,6 +99,22 @@ class ZfaStore {
   List<ZfaDocument<T>> query<T extends ZorphyEntityBase<Object?>>(
     ZfaQuery<T> query,
   ) => _bucket<T>().query(query);
+
+  /// A mock-first partition over this store for entity type [T] (v8, ZFA-014).
+  ///
+  /// The [ZfaBackend] is a thin view that seeds, queries, upserts and patches
+  /// the same per-type bucket the store owns — a `Mock<Entity>DataSource` reads
+  /// and writes through it with **zero standalone maps**, so a mutation is
+  /// immediately visible to the next [query] (query visibility only; reactive
+  /// push is a later layer's concern) and to any other backend over the same
+  /// type.
+  ///
+  /// ```dart
+  /// final backend = store.backend<Product>();
+  /// backend.seed(ProductMockData.list(count: 10));
+  /// ```
+  ZfaBackend<T> backend<T extends ZorphyEntityBase<Object?>>() =>
+      ZfaBackend<T>(this, _registry);
 
   /// Removes the document stored for [key], returning whether one was present.
   bool remove<T extends ZorphyEntityBase<Object?>>(Object key) =>
