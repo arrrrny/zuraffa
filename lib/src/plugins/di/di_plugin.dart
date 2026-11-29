@@ -23,6 +23,7 @@ import '../../skew/skew_contract.dart';
 import '../../utils/file_utils.dart';
 import '../../utils/project_flavor.dart';
 import '../../utils/string_utils.dart';
+import 'builders/di_module_builder.dart';
 import 'builders/package_registrar_builder.dart';
 import 'builders/registration_builder.dart';
 import 'builders/service_locator_builder.dart';
@@ -289,6 +290,16 @@ class DiPlugin extends FileGeneratorPlugin implements CliAwarePlugin {
 
     if (config.generateUseCase) {
       files.addAll(await _generateUseCaseDIFiles(config, fs));
+    }
+
+    // Issue #2165 (ZFA-017): every entity-based feature emits a
+    // `di/<entity>_module.dart` that registers the generated
+    // `<Entity>descriptor` into the ZfaTypeRegistry, so mock-first
+    // ZfaStore.backend<T>() / ZfaQuery<T> surfaces resolve the entity
+    // without naming it. Pure code_builder; idempotent by the registry's
+    // identical-descriptor no-op contract.
+    if (config.isEntityBased && !config.revert) {
+      files.add(await _generateEntityModule(config, fs));
     }
 
     var emitSimulationBinding = false;
@@ -1206,6 +1217,30 @@ class DiPlugin extends FileGeneratorPlugin implements CliAwarePlugin {
       }
     }
     return defaultDomain;
+  }
+
+  Future<GeneratedFile> _generateEntityModule(
+    GeneratorConfig config,
+    FileSystem fs,
+  ) async {
+    final entityName = config.name;
+    final entitySnake = config.nameSnake;
+    final builder = const DiModuleBuilder();
+    final content = builder.buildModuleFile(
+      entityName: entityName,
+      entitySnake: entitySnake,
+    );
+    final diPath = path.join(outputDir, 'di', '${entitySnake}_module.dart');
+    return FileUtils.writeFile(
+      diPath,
+      content,
+      'di_module',
+      force: true,
+      dryRun: options.dryRun,
+      verbose: options.verbose,
+      revert: config.revert,
+      fileSystem: fs,
+    );
   }
 
   Future<List<GeneratedFile>> _generateEntityUseCaseDIFiles(
