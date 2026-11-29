@@ -102,3 +102,10 @@ export '../src/agent/policy/policy_shell.dart' hide ToolCallContext;
 // Pure-Dart (no package:flutter import anywhere in this subtree).
 export '../src/agent/runtime/agent_runtime_plugin.dart'
     hide McpTool, AgentHook, McpToolRegistry, AgentKernel;
+
+// ── issue #2256 — agent ↔ ZfaStore domain hub ──
+// AgentSessionDocument + the pi-event → ZorphyPatch projection, the
+// Product/Reviews/Alternatives domain-hub tools over ZfaStore.backend<T>(),
+// zero-trust fromWire tool ingress, and the cost/cancellation bridges. Pure
+// Dart (no package:flutter import anywhere in this subtree).
+export '../src/agent/store/store.dart';
