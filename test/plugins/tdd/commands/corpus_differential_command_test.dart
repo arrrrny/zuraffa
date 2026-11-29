@@ -24,6 +24,8 @@ import 'package:zuraffa/src/plugins/tdd/commands/corpus_differential_command.dar
 import 'package:zuraffa/src/plugins/tdd/services/tdd_timeout.dart';
 import 'package:zuraffa/src/plugins/tdd/tdd_plugin.dart';
 
+import '../../../helpers/exit_code_scope.dart';
+
 ProcessResult ok(String stdout) => ProcessResult(1, 0, stdout, '');
 ProcessResult fail(String stdout, [String stderr = '']) =>
     ProcessResult(2, 1, stdout, stderr);
@@ -181,8 +183,10 @@ void main() {
       spawner: (command, cwd) async => ok(''),
     );
     final runner = CommandRunner('zfa-test', 'test')..addCommand(cmd);
-    await runner.run(['differential', '--project', repoRoot.path]);
-    expect(exitCode, 2);
+    final code = await withCapturedExitCode(
+      () => runner.run(['differential', '--project', repoRoot.path]),
+    );
+    expect(code, 2);
     // Machine-readable contract: result=runner-error on missing --from.
     expect(
       recordedGit.any((g) => g.contains('result=runner-error')),
@@ -206,14 +210,16 @@ void main() {
       spawner: (command, cwd) async => ok(''),
     );
     final runner = CommandRunner('zfa-test', 'test')..addCommand(failing);
-    await runner.run([
-      'differential',
-      '--from',
-      'nope',
-      '--project',
-      repoRoot.path,
-    ]);
-    expect(exitCode, 2);
+    final code = await withCapturedExitCode(
+      () => runner.run([
+        'differential',
+        '--from',
+        'nope',
+        '--project',
+        repoRoot.path,
+      ]),
+    );
+    expect(code, 2);
     // Machine-readable contract: result=runner-error when ref cannot be resolved.
     expect(
       recordedGit.any((g) => g.contains('result=runner-error')),
@@ -225,14 +231,16 @@ void main() {
   test('a missing corpus dir is a runner-error', () async {
     final cmd = commandWith(stepSpawn: (command, cwd, label) async => ok(''));
     final runner = CommandRunner('zfa-test', 'test')..addCommand(cmd);
-    await runner.run([
-      'differential',
-      '--from',
-      'origin/master',
-      '--project',
-      repoRoot.path,
-    ]);
-    expect(exitCode, 2);
+    final code = await withCapturedExitCode(
+      () => runner.run([
+        'differential',
+        '--from',
+        'origin/master',
+        '--project',
+        repoRoot.path,
+      ]),
+    );
+    expect(code, 2);
   });
 
   test('a corrupt entry.json is a runner-error, not a stack trace', () async {
@@ -242,14 +250,16 @@ void main() {
     File(p.join(entryDir.path, 'entry.json')).writeAsStringSync('{ nope');
     final cmd = commandWith(stepSpawn: (command, cwd, label) async => ok(''));
     final runner = CommandRunner('zfa-test', 'test')..addCommand(cmd);
-    await runner.run([
-      'differential',
-      '--from',
-      'origin/master',
-      '--project',
-      repoRoot.path,
-    ]);
-    expect(exitCode, 2);
+    final code = await withCapturedExitCode(
+      () => runner.run([
+        'differential',
+        '--from',
+        'origin/master',
+        '--project',
+        repoRoot.path,
+      ]),
+    );
+    expect(code, 2);
   });
 
   test('identical behavior across refs: exit 0, result=match', () async {
@@ -264,14 +274,16 @@ void main() {
       },
     );
     final runner = CommandRunner('zfa-test', 'test')..addCommand(cmd);
-    await runner.run([
-      'differential',
-      '--from',
-      'origin/master',
-      '--project',
-      repoRoot.path,
-    ]);
-    expect(exitCode, 0);
+    final code = await withCapturedExitCode(
+      () => runner.run([
+        'differential',
+        '--from',
+        'origin/master',
+        '--project',
+        repoRoot.path,
+      ]),
+    );
+    expect(code, 0);
   });
 
   test(
@@ -283,13 +295,15 @@ void main() {
             ok('{"behaviorId":"U1","verdict":"created"}\n'),
       );
       final runner = CommandRunner('zfa-test', 'test')..addCommand(cmd);
-      await runner.run([
-        'differential',
-        '--from',
-        'origin/master',
-        '--project',
-        repoRoot.path,
-      ]);
+      await withCapturedExitCode(
+        () => runner.run([
+          'differential',
+          '--from',
+          'origin/master',
+          '--project',
+          repoRoot.path,
+        ]),
+      );
       // Pins the contract this command's seam exists for: the runner compiles
       // the ref worktree's source entrypoint, so the forwarded seam must
       // receive exactly those two candidates — never null, never the
@@ -329,14 +343,16 @@ void main() {
       },
     );
     final runner = CommandRunner('zfa-test', 'test')..addCommand(cmd);
-    await runner.run([
-      'differential',
-      '--from',
-      'origin/master',
-      '--project',
-      repoRoot.path,
-    ]);
-    expect(exitCode, 0);
+    final code = await withCapturedExitCode(
+      () => runner.run([
+        'differential',
+        '--from',
+        'origin/master',
+        '--project',
+        repoRoot.path,
+      ]),
+    );
+    expect(code, 0);
   });
 
   test('a REGRESSED step (baseline complete → head failed): exit 1 with the '
@@ -357,14 +373,16 @@ void main() {
       },
     );
     final runner = CommandRunner('zfa-test', 'test')..addCommand(cmd);
-    await runner.run([
-      'differential',
-      '--from',
-      'origin/master',
-      '--project',
-      repoRoot.path,
-    ]);
-    expect(exitCode, 1);
+    final code = await withCapturedExitCode(
+      () => runner.run([
+        'differential',
+        '--from',
+        'origin/master',
+        '--project',
+        repoRoot.path,
+      ]),
+    );
+    expect(code, 1);
   });
 
   test('a REGRESSED artifact inventory (baseline artifact lost on head): '
@@ -389,14 +407,16 @@ void main() {
       },
     );
     final runner = CommandRunner('zfa-test', 'test')..addCommand(cmd);
-    await runner.run([
-      'differential',
-      '--from',
-      'origin/master',
-      '--project',
-      repoRoot.path,
-    ]);
-    expect(exitCode, 1);
+    final code = await withCapturedExitCode(
+      () => runner.run([
+        'differential',
+        '--from',
+        'origin/master',
+        '--project',
+        repoRoot.path,
+      ]),
+    );
+    expect(code, 1);
   });
 
   test('an artifact-inventory divergence is a differ verdict', () async {
@@ -419,14 +439,16 @@ void main() {
       },
     );
     final runner = CommandRunner('zfa-test', 'test')..addCommand(cmd);
-    await runner.run([
-      'differential',
-      '--from',
-      'origin/master',
-      '--project',
-      repoRoot.path,
-    ]);
-    expect(exitCode, 1);
+    final code = await withCapturedExitCode(
+      () => runner.run([
+        'differential',
+        '--from',
+        'origin/master',
+        '--project',
+        repoRoot.path,
+      ]),
+    );
+    expect(code, 1);
   });
 
   test('a worktree setup failure is a runner-error', () async {
@@ -436,14 +458,16 @@ void main() {
       stepSpawn: (command, cwd, label) async => ok(''),
     );
     final runner = CommandRunner('zfa-test', 'test')..addCommand(cmd);
-    await runner.run([
-      'differential',
-      '--from',
-      'origin/master',
-      '--project',
-      repoRoot.path,
-    ]);
-    expect(exitCode, 2);
+    final code = await withCapturedExitCode(
+      () => runner.run([
+        'differential',
+        '--from',
+        'origin/master',
+        '--project',
+        repoRoot.path,
+      ]),
+    );
+    expect(code, 2);
   });
 
   test('worktrees are removed through git and scratch is cleaned', () async {
@@ -453,13 +477,15 @@ void main() {
           ok('{"behaviorId":"U1","verdict":"created"}\n'),
     );
     final runner = CommandRunner('zfa-test', 'test')..addCommand(cmd);
-    await runner.run([
-      'differential',
-      '--from',
-      'origin/master',
-      '--project',
-      repoRoot.path,
-    ]);
+    await withCapturedExitCode(
+      () => runner.run([
+        'differential',
+        '--from',
+        'origin/master',
+        '--project',
+        repoRoot.path,
+      ]),
+    );
     expect(
       recordedGit.where((a) => a.startsWith('worktree remove --force')),
       hasLength(2),
@@ -476,15 +502,17 @@ void main() {
           ok('{"behaviorId":"U1","verdict":"created"}\n'),
     );
     final runner = CommandRunner('zfa-test', 'test')..addCommand(cmd);
-    await runner.run([
-      'differential',
-      '--from',
-      'origin/master',
-      '--keep-scratch',
-      '--project',
-      repoRoot.path,
-    ]);
-    expect(exitCode, 0);
+    final code = await withCapturedExitCode(
+      () => runner.run([
+        'differential',
+        '--from',
+        'origin/master',
+        '--keep-scratch',
+        '--project',
+        repoRoot.path,
+      ]),
+    );
+    expect(code, 0);
     expect(scratchRoot.listSync(), isNotEmpty);
   });
 }

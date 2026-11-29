@@ -1358,12 +1358,18 @@ final RegExp _globalExitCodeWriteRe = RegExp(
 /// Issue #2221 — a READ of the global `exitCode` inside an `expect(...)`
 /// assertion. The hermetic replacement is `CliRunner.lastDispatchedExitCode`;
 /// a qualified read (`something.exitCode`) is not the global and must
-/// not match — the character class excludes a `.` immediately
-/// before the identifier (Dart RegExp has no lookbehind).
-final RegExp _globalExitCodeReadRe = RegExp(r'expect\(\s*[^.\w]exitCode\b');
+/// not match — `\s*` cannot cross the `foo.` qualifier, so a dotted read
+/// never reaches the bare identifier (Dart RegExp has no lookbehind, and
+/// the no-space `expect(exitCode, …)` form is the common spelling this
+/// must still catch).
+final RegExp _globalExitCodeReadRe = RegExp(r'expect\(\s*exitCode\b');
 
 /// Issue #2221 — a PATH-based dart child spawn
 /// (`Process.run('dart', ...)` / `Process.start('dart', ...)`). A spawn
 /// of `Platform.resolvedExecutable` (or a resolved AOT exe path) never
-/// names the bare `'dart'` literal, so it cannot match.
-final RegExp _pathDartSpawnRe = RegExp(r"Process\.(?:run|start)\(\s*'dart'");
+/// names the bare `'dart'` literal, so it cannot match. Both quote styles
+/// are accepted for completeness, though the repo's `prefer_single_quotes`
+/// lint makes the double-quoted form rare.
+final RegExp _pathDartSpawnRe = RegExp(
+  r"""Process\.(?:run|start)\(\s*['"]dart['"]""",
+);

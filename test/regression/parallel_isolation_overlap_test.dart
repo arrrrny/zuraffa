@@ -309,8 +309,13 @@ void main() {
       final results = await Future.wait<int>([
         withCapturedExitCode(() async {
           exitCode = 7;
-          // Yield so the sibling span's reset/write can interleave —
-          // exactly the window a parallel suite exposes.
+          // Yield so a sibling span can run its own reset/write while this
+          // one is open. Within one isolate the second span blocks at
+          // ExitSpanMutex.acquire() until this one releases, so the spans
+          // serialize rather than truly interleave; the cross-isolate proof
+          // is the fixture-overlap cases. The yield keeps the read-back
+          // landing after the sibling's attempt, so the span must still
+          // observe THIS span's value.
           await Future<void>.delayed(Duration.zero);
           await Future<void>.delayed(Duration.zero);
           // The span's read-back lands AFTER the interleaving, and the

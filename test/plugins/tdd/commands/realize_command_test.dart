@@ -24,6 +24,8 @@ import 'package:zuraffa/src/plugins/tdd/commands/realize_command.dart';
 import 'package:zuraffa/src/plugins/tdd/services/differential_harness.dart';
 import 'package:zuraffa/src/plugins/tdd/tdd_plugin.dart';
 
+import '../../../helpers/exit_code_scope.dart';
+
 const datasourceDi = '''
 // GENERATED - di datasource registration
 import 'package:zuraffa/zuraffa.dart';
@@ -169,6 +171,12 @@ void main() {
   /// A green fake suite runner: the MOCK-era suite passes against both
   /// bindings (contract gate scope). Output is captured with the zone
   /// print override (the benchmark command test pattern).
+  ///
+  /// The dispatch's final `exitCode` write is read back under the
+  /// exit-span hold (#2221) into [lastExit] — never the process global a
+  /// parallel isolate can clobber mid-span.
+  late int lastExit;
+
   Future<String> runRealize({
     String target = 'User',
     String? adapter,
@@ -202,12 +210,14 @@ void main() {
       if (handDeltaReason != null) ...['--reason', handDeltaReason],
     ];
     final lines = <String>[];
-    await runZoned(
-      () => runner.run(args),
-      zoneSpecification: ZoneSpecification(
-        print: (self, parent, zone, line) => lines.add(line),
-      ),
-    );
+    lastExit = await withCapturedExitCode(() async {
+      await runZoned(
+        () => runner.run(args),
+        zoneSpecification: ZoneSpecification(
+          print: (self, parent, zone, line) => lines.add(line),
+        ),
+      );
+    });
     return lines.join('\n');
   }
 
@@ -229,7 +239,7 @@ void main() {
     () async {
       final out = await runRealize(adapter: 'UserRealAdapter');
 
-      expect(exitCode, 0, reason: 'out: $out');
+      expect(lastExit, 0, reason: 'out: $out');
       expect(out, contains('result=realized'));
 
       // The DI binding is swapped behind the same interface.
@@ -286,7 +296,7 @@ void main() {
     () async {
       final out = await runRealize(adapter: null);
 
-      expect(exitCode, 1, reason: 'out: $out');
+      expect(lastExit, 1, reason: 'out: $out');
       expect(out, contains('--adapter'));
       // Nothing was rebound.
       final datasourceDiFile = await File(
@@ -332,7 +342,7 @@ void main() {
   test('A6: a behavior id target resolves through the registry', () async {
     final out = await runRealize(target: 'B-001', adapter: 'UserRealAdapter');
 
-    expect(exitCode, 0, reason: 'out: $out');
+    expect(lastExit, 0, reason: 'out: $out');
     final stateFile = File(p.join(fx.featureDir, 'tdd', 'realize-state.json'));
     expect(stateFile.existsSync(), isTrue, reason: 'out: $out');
     final state =
@@ -363,7 +373,7 @@ void main() {
       exitSequence: [0, 1],
     );
 
-    expect(exitCode, 1, reason: 'out: $out');
+    expect(lastExit, 1, reason: 'out: $out');
     expect(out, contains('contract=real-broke-contract'));
     expect(out, contains('result=blocked'));
     expect(out, contains('real impl broke the contract'));
@@ -406,7 +416,7 @@ void main() {
       'rebind and blames the mock side', () async {
     final out = await runRealize(adapter: 'UserRealAdapter', exitSequence: [1]);
 
-    expect(exitCode, 1, reason: 'out: $out');
+    expect(lastExit, 1, reason: 'out: $out');
     expect(out, contains('contract=mock-broke-contract'));
     expect(out, contains('result=blocked'));
     expect(out, contains('mock'));
@@ -445,7 +455,7 @@ void main() {
           : {'id': 'u1', 'email': null},
     );
 
-    expect(exitCode, 0, reason: 'out: $out');
+    expect(lastExit, 0, reason: 'out: $out');
     expect(out, contains('differential=pass'));
     expect(out, contains('drift=0.5'));
     expect(out, contains('result=realized'));
@@ -486,7 +496,7 @@ void main() {
           : {'id': 'u1', 'email': null},
     );
 
-    expect(exitCode, 1, reason: 'out: $out');
+    expect(lastExit, 1, reason: 'out: $out');
     expect(out, contains('differential=divergence'));
     expect(out, contains('result=blocked'));
     // The named row is printed with its four fields: input, mock
@@ -528,7 +538,7 @@ void main() {
       adapter: 'UserRealAdapter',
       handDeltas: const [],
     );
-    expect(exitCode, 1, reason: 'out: $blocked');
+    expect(lastExit, 1, reason: 'out: $blocked');
     expect(blocked, contains('hand-delta'));
     expect(blocked, contains(rel));
     expect(blocked, contains('result=blocked'));
@@ -546,7 +556,7 @@ void main() {
       handDeltas: [rel],
       handDeltaReason: 'hand-tuned for the demo fixture',
     );
-    expect(exitCode, 0, reason: 'out: $out');
+    expect(lastExit, 0, reason: 'out: $out');
     expect(out, contains('result=realized'));
 
     final ledgerFile = File(
