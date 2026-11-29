@@ -54,7 +54,6 @@ void main() {
     List<String> args, {
     FakeDriver? fake,
   }) async {
-    exitCode = 0;
     final runner = CommandRunner<void>('zfa', 'test')
       ..addCommand(SimulateCommand(skinDriver: fake?.drive));
     final output = await captureOutput(() => runner.run(['simulate', ...args]));

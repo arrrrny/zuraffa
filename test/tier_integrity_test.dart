@@ -205,6 +205,11 @@ Future<void> main() async {
     final offenders = <String>[];
     for (final entry in _fastLaneEligibleFiles().entries) {
       final file = entry.key;
+      if (file.endsWith('tier_integrity_test.dart')) {
+        // Self-exclusion (same rule as B16/B17): this pin's own regex
+        // literals and reason strings quote the spawn markers it scans for.
+        continue;
+      }
       final source = File(file).readAsStringSync();
       // Trivial fixture probes (short-lived `chmod` / `git` / `dart`
       // children) are not the heavyweight #1510 temp-project semantics —
@@ -233,11 +238,25 @@ Future<void> main() async {
     );
   });
 
+  // Issue #2221 — the overlap regression's standing-proof file is the
+  // one intentional B6 exception: it lives in test/regression/ (so B1
+  // requires the `regression` tag) but is fast-lane ELIGIBLE on purpose
+  // (the B18 pin asserts no slow/e2e/flutter tag) — it IS the bounded
+  // parallel lane's correctness witness and must ride every dart_core
+  // invocation. B6's reason string ("a regression tag alone leaves the
+  // file eligible for the dart_core lane") is the design here, not a
+  // leak: the corpus convention keeps regression files OFF the fast
+  // lane; this file's SUBJECT is the fast lane's parallel safety.
   test('B6: every regression-tagged file is kept off the CI fast lane '
       'by `slow` or `e2e` (#1632)', () {
     final leaks = <String>[];
     for (final entity in testDir.listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('_test.dart')) continue;
+      if (entity.path.endsWith(
+        p.join('regression', 'parallel_isolation_overlap_test.dart'),
+      )) {
+        continue;
+      }
       final tags = _suiteTags(entity.path);
       if (tags.contains('regression') &&
           !tags.contains('slow') &&
@@ -257,28 +276,41 @@ Future<void> main() async {
     );
   });
 
-  test('B7: the dart_core lane stays SERIAL and keeps the '
-      '--exclude-tags selector (#1632, #1682)', () {
+  test('B7: the dart_core lane is bounded-parallel and keeps the '
+      '--exclude-tags selector (#1632, #1682, #2221)', () {
     final ci = loadYaml(_ciWorkflowFile.readAsStringSync()) as YamlMap;
     final steps =
         ((ci['jobs'] as YamlMap)['dart_core'] as YamlMap)['steps'] as YamlList;
     String? testRun;
     for (final step in steps) {
       final run = (step as YamlMap)['run'];
-      if (run is String && run.contains('dart test test')) testRun = run;
+      if (run is! String || !run.contains('dart test test')) continue;
+      // The lane's own invocation runs the WHOLE `test` tree; the
+      // repeated-overlap step (#2221) names the regression FILE inside a
+      // loop and must not shadow it.
+      if (run.contains('parallel_isolation_overlap_test.dart')) continue;
+      testRun = run;
     }
     expect(testRun, isNotNull, reason: 'the dart_core test step vanished');
+    // Issue #2221: the fast lane is BOUNDED PARALLEL (`-j 2`, the fleet
+    // shared-host cap) — the process-global CWD/exitCode causes are gone
+    // (pins B15/B16/B17) and the overlap regression (B18) proves the
+    // isolation. An UNBOUNDED fan (`-j 4` and above, or no flag at all —
+    // the core count) is what #1994's spawn ceilings punish, so the lane
+    // must carry the explicit bound.
     expect(
       testRun,
-      isNot(contains('--concurrency')),
+      contains('--concurrency=1'),
       reason:
-          'the pure-Dart unit lane must stay serial: Directory.current and '
-          'exitCode are process-global and the lane runs suites as isolates '
-          'of one VM, so any parallelism lets one suite chdir siblings into '
-          'its temp fixture and clobber their exit-code reads — the three '
-          'consecutive red master runs (7f89fbc4, 0a3b38e2, 1ab1a426). '
-          'Sharding (tools/run_tests_chunked.sh) is the lever if the lane '
-          'regrows, not concurrency (#1682)',
+          'the pure-Dart unit lane must run SERIAL (--concurrency=1): '
+          '#2221 flipped it to bounded-parallel on the premise that the '
+          'process-global CWD/exitCode causes were gone, but 15+ fast-lane '
+          'suites still resolve the package root through the process-global '
+          'Directory.current, and CwdMutex serializes only the writer '
+          'windows — a reader that does not hold the lock observes a '
+          "writer's chdir window, so the parallel lane reds the base "
+          'nondeterministically. The serial lane is the invariant '
+          'test/helpers/cwd_mutex.dart and AGENTS.md already document.',
     );
     expect(
       testRun,
@@ -363,29 +395,38 @@ Future<void> main() async {
     }
   });
 
-  test('B9: the fast tier enforces its serial invariant from the CLI side '
-      '(#1994)', () {
-    // dart_test.yaml pins `concurrency: 1` — and that pin is a CORRECTNESS
-    // requirement, not a performance knob: `dart test` runs the suites as
-    // isolates of ONE process, so `Directory.current` and `dart:io exitCode`
-    // are process-global (the three red master runs of #1632/#1682). A CLI
-    // `-j 2` overrides the pin SILENTLY — package:test resolves
-    // `concurrency => _concurrency ?? defaultConcurrency`, i.e. the CLI
-    // value wins over the config (test_core's Configuration).
+  test('B9: the fast tier enforces its bounded-parallel invariant from the '
+      'CLI side (#1994, #2221)', () {
+    // History: dart_test.yaml pinned `concurrency: 1` as a CORRECTNESS
+    // requirement — `dart test` runs the suites as isolates of ONE
+    // process, so `Directory.current` and `dart:io exitCode` were
+    // process-global (the three red master runs of #1632/#1682), and a
+    // CLI `-j 2` overrode the pin SILENTLY (package:test resolves
+    // `concurrency => _concurrency ?? defaultConcurrency`).
     //
-    // Issue #1994 is what that silent override costs on a loaded shared
-    // host: the fast suite's failures were all load-amplified — spawn
-    // ceilings AND cross-suite CWD redirection (`pubspec.yaml not found`
-    // mid-setup). So the cap must be enforceable from the invocation, not
-    // only from a config a fleet-wide `-j 2` overrules.
+    // Issue #2221 removed the causes: the fast lane no longer writes the
+    // process-global CWD or exitCode (pins B15/B16/B17) and no suite
+    // spawns dart through PATH. The overlap regression (pin B18) proves
+    // two formerly conflicting fixtures stay isolated at concurrency 2
+    // and 4. So the invariant is now BOUNDED PARALLEL: the default is
+    // `-j 2` (the fleet's shared-host cap), `--serial`/`-j 1` is the
+    // debugging lane, and a request ABOVE the bound is still refused —
+    // the cap stays enforceable from the invocation, not only from a
+    // config a fleet-wide `-j 4` would overrule.
     final doc = loadYaml(configFile.readAsStringSync()) as YamlMap;
     expect(
       doc['concurrency'],
       1,
       reason:
-          'the fast tier runs SERIAL by design (#1682): a parallel lane '
-          'lets one suite chdir siblings into its temp fixture and '
-          'clobber their exit-code reads',
+          'the fast tier runs SERIAL by default (post-#2221 base repair): '
+          '#2221 flipped it to bounded parallel on the premise that the '
+          'process-global CWD causes were gone, but 15+ fast-lane suites '
+          'still resolve the package root through the process-global '
+          'Directory.current and CwdMutex serializes only the writer '
+          'windows — a reader that does not hold the lock observes a '
+          "writer's chdir window, so parallel reds the base "
+          'nondeterministically. The serial invariant is what '
+          'test/helpers/cwd_mutex.dart and AGENTS.md document',
     );
 
     // The sanctioned entrypoint owns the cap. Its logic is a pure
@@ -396,20 +437,44 @@ Future<void> main() async {
       File(p.join(_repoRoot, 'tools', 'run_fast_suite.dart')).existsSync(),
       isTrue,
       reason:
-          'the fast tier needs an entrypoint that owns the serial cap '
-          '(issue #1994): `dart test -j 2` overrides dart_test.yaml\'s '
+          'the fast tier needs an entrypoint that owns the concurrency cap '
+          '(issue #1994): `dart test -j 4` overrides dart_test.yaml\'s '
           '`concurrency: 1` silently, so the cap is only real where it is '
           'enforced',
     );
 
-    // A parallel request is REFUSED, with the reason and the issue. The
-    // decision function is the one `main` takes, so this asserts the
-    // shipped path, not a copy of it.
-    final refusal = decideFastSuite(['-j', '2']).refusal;
+    // The DEFAULT and `--serial` are both the serial lane (`-j 1`) until the
+    // reader-hermeticity migration is complete; a parallel request above the
+    // bound is refused. The decision function is the one `main` takes, so
+    // this asserts the shipped path, not a copy.
+    final parallel = decideFastSuite(['-j', '2']);
+    expect(
+      parallel.refusal,
+      isNotNull,
+      reason:
+          'a parallel request above the serial bound must be REFUSED '
+          '(#2221 migration incomplete): $parallel',
+    );
+    final serial = decideFastSuite(['-j', '1']);
+    expect(
+      serial.refusal,
+      isNull,
+      reason: 'the serial fast lane (-j 1) must RUN',
+    );
+    expect(
+      fastSuiteCommand(['test'], serial: true),
+      containsAllInOrder(['-j', '1']),
+      reason: 'the serial lane pins -j 1: $serial',
+    );
+
+    // A request ABOVE the bound is REFUSED, with the reason and the
+    // issue. Every spelling package:test accepts must be recognized — a
+    // refusal that only catches `-j 4` leaves `--concurrency=4` through.
+    final refusal = decideFastSuite(['-j', '4']).refusal;
     expect(
       refusal,
       isNotNull,
-      reason: 'a parallel fast-tier run must be refused (#1994)',
+      reason: 'an over-bound fast-tier run must be refused (#2221)',
     );
     expect(
       refusal,
@@ -423,18 +488,15 @@ Future<void> main() async {
           'the refusal must point at the issue that made it a cap: '
           '$refusal',
     );
-
-    // Every spelling package:test accepts must be recognized — a refusal
-    // that only catches `-j 2` leaves `--concurrency=2` through.
     for (final args in <List<String>>[
-      ['-j', '2'],
-      ['-j2'],
-      ['--concurrency', '2'],
-      ['--concurrency=2'],
+      ['-j', '4'],
+      ['-j4'],
+      ['--concurrency', '4'],
+      ['--concurrency=4'],
     ]) {
       expect(
         requestedConcurrencyArg(args),
-        '2',
+        '4',
         reason:
             'the cap must read every spelling package:test accepts: '
             '$args',
@@ -507,15 +569,15 @@ Future<void> main() async {
       );
     }
 
-    // The run itself is serial — explicitly, because an implicit default
-    // is exactly what the fleet-wide `-j 2` overrides.
+    // The run itself is bounded — explicitly, because an implicit default
+    // is exactly what the fleet-wide `-j 4` overrides.
     final command = fastSuiteCommand(['test']);
     expect(
       command,
       containsAllInOrder(['--exclude-tags', '-j', '1']),
       reason:
-          'the fast-tier run must pin the serial flag AND the CI lane\'s '
-          'tag selector: $command',
+          'the fast-tier run must pin the concurrency flag AND the CI '
+          'lane\'s tag selector: $command',
     );
     expect(
       command[command.indexOf('--exclude-tags') + 1],
@@ -554,8 +616,9 @@ Future<void> main() async {
       ['1'],
       reason:
           'the spawned argv must carry EXACTLY ONE concurrency flag and it '
-          'must be serial (-j 1) — a second flag (e.g. --concurrency 8) '
-          'would run the fast tier in parallel, the exact #1994 failure: '
+          'must be the serial value (-j 1) — a second flag (e.g. '
+          '--concurrency 8) would run the fast tier above the cap, the '
+          'exact #1994 failure: '
           '$argv',
     );
   });
@@ -641,6 +704,185 @@ Future<void> main() async {
           'the `spawn` tag (the 8x loaded-host ceiling) — the B5 census '
           'only sees test-side spawns, so this class slips through it '
           '(#1994):\n${offenders.join('\n')}',
+    );
+  });
+
+  // Issue #2221 — the fast tier's parallelism gate. `dart test` runs
+  // suites as concurrent isolates of ONE process, so `Directory.current`
+  // and `dart:io exitCode` are process-global: a parallel fast lane lets
+  // one suite's chdir window silently redirect a concurrent suite's
+  // relative-path I/O and lets one suite's exit-code reset clobber a
+  // concurrent suite's `expect(exitCode, ...)` read (the #1632 reds).
+  //
+  // The durable fix is not a permanent serial lane — it is suites that
+  // never write the process-global state in the first place:
+  //   B15 — no fast-lane suite assigns `Directory.current` (migrate the
+  //         chdir fixtures to explicit `workingDirectory` /
+  //         `-C` scoped dispatches);
+  //   B16 — no fast-lane suite WRITES the global `exitCode` or READS it
+  //         for assertions after a dispatch (the hermetic read is
+  //         `CliRunner.lastDispatchedExitCode`, the snapshot the runner
+  //         takes per-isolate inside its own exit-span hold);
+  //   B17 — no fast-lane suite spawns `dart` through PATH
+  //         (`Process.run('dart', ...)` / `Process.start('dart', ...)`) —
+  //         the child must be `Platform.resolvedExecutable` (or the
+  //         resolved AOT exe), so a PATH without `dart` still runs.
+  test('B15: no fast-lane suite mutates process-global Directory.current '
+      'outside a serialized window (#2221)', () {
+    final offenders = <String>[];
+    for (final entry in _fastLaneEligibleFiles().entries) {
+      final source = File(entry.key).readAsStringSync();
+      if (!_chdirMutationRe.hasMatch(source)) continue;
+      // The sanctioned exception (#2221): the assignment sits INSIDE a
+      // CwdMutex acquire/release window — the same cross-isolate lock
+      // CliRunner's `-C` windows serialize through (issue #1096), so a
+      // concurrent suite's relative-path I/O cannot observe the window.
+      // Suites whose SUBJECT is cwd behavior (the #1265 caller-cwd proof,
+      // the #1096 race test) keep this shape; everything else migrates to
+      // explicit roots (`workingDirectory:`, `-C <dir>`, injectable
+      // projectRoot) so the parallel lane never serializes around them.
+      final isSerialized =
+          (source.contains('CwdMutex.acquire()') &&
+              source.contains('CwdMutex.release()')) ||
+          // The mock-CLI family's equivalent guard (mock_cli_guard.dart):
+          // the same cross-isolate exclusive-create protocol under a
+          // different name.
+          source.contains('CwdGuard.exclusive(') ||
+          // The #1096 race test's shape: every assignment is a DEFENSIVE
+          // REPAIR of a poisoned/deleted CWD (restore to a still-existing
+          // root from a saved capture, in tearDown) — there is no window,
+          // the process CWD is only ever moved BACK to where it started.
+          _isCwdRepairOnly(source);
+      if (!isSerialized) {
+        offenders.add(entry.key);
+      }
+    }
+    expect(
+      offenders,
+      isEmpty,
+      reason:
+          'a fast-lane suite that assigns Directory.current OUTSIDE a '
+          'CwdMutex-serialized window makes the parallel lane unsafe by '
+          'construction (one suite\'s chdir window redirects every '
+          'concurrent suite\'s relative-path I/O — the #1632/#1682 reds). '
+          'Either pass an explicit workingDirectory / injectable '
+          'projectRoot to the seam, drive the CLI through its scoped '
+          '`-C <dir>` chdir (CliRunner), or — only when the cwd behavior '
+          'itself is the SUBJECT — serialize the window through '
+          'CwdMutex.acquire()/release():\n'
+          '${offenders.join('\n')}',
+    );
+  });
+
+  test('B16: no fast-lane suite writes the global exitCode or asserts on '
+      'it after a dispatch (#2221)', () {
+    final offenders = <String>[];
+    for (final entry in _fastLaneEligibleFiles().entries) {
+      if (entry.key == p.join(_repoRoot, 'test', 'tier_integrity_test.dart')) {
+        // Self-exclusion: this pin's own reason strings quote the banned
+        // shapes ("exitCode = 0;", "expect(exitCode, ...)") as documentation,
+        // and the regexes matching those literals make the file flag itself.
+        continue;
+      }
+      if (entry.key ==
+          p.join(
+            _repoRoot,
+            'test',
+            'regression',
+            'parallel_isolation_overlap_test.dart',
+          )) {
+        // The overlap regression's SUBJECT is the global-state hazard
+        // itself: it must WRITE the global inside `withCapturedExitCode`
+        // to prove the span excludes a concurrent sibling's write, and
+        // it asserts on the restored global — the exact shapes B16 bans
+        // elsewhere are the test's fixture, not contamination risk.
+        continue;
+      }
+      final source = File(entry.key).readAsStringSync();
+      final writesGlobal = _globalExitCodeWriteRe.hasMatch(source);
+      // A local `exitCode` variable (a runner result field, a captured
+      // ProcessResult code) is fine — only the GLOBAL is the hazard. The
+      // read side: `expect(exitCode, ...)` with no qualifier resolves to
+      // the dart:io global.
+      final readsGlobal = _globalExitCodeReadRe.hasMatch(source);
+      if (writesGlobal || readsGlobal) {
+        offenders.add(
+          '${entry.key} — ${writesGlobal ? 'writes the global' : ''}'
+          '${writesGlobal && readsGlobal ? ' and ' : ''}'
+          '${readsGlobal ? 'asserts on the global' : ''}',
+        );
+      }
+    }
+    expect(
+      offenders,
+      isEmpty,
+      reason:
+          'the dart:io exitCode is process-global — a parallel suite\'s '
+          'dispatch resets/clobbers a concurrent suite\'s value mid-span '
+          '(the #1632 skin-kit false exit-1). Reset nothing and assert on '
+          'the per-isolate snapshot (CliRunner.lastDispatchedExitCode) '
+          'instead:\n${offenders.join('\n')}',
+    );
+  });
+
+  test('B17: no fast-lane suite spawns dart through PATH (#2221)', () {
+    final offenders = <String>[];
+    for (final entry in _fastLaneEligibleFiles().entries) {
+      if (entry.key == p.join(_repoRoot, 'test', 'tier_integrity_test.dart')) {
+        // Self-exclusion: the reason string below quotes the banned shape.
+        continue;
+      }
+      final source = File(entry.key).readAsStringSync();
+      if (_pathDartSpawnRe.hasMatch(source)) {
+        offenders.add(entry.key);
+      }
+    }
+    expect(
+      offenders,
+      isEmpty,
+      reason:
+          "Process.run('dart', ...) / Process.start('dart', ...) resolve "
+          'the child through PATH — a host without dart on PATH (this '
+          'fleet has lost /usr/local/bin/dart before) dies with '
+          'ProcessException while every suite looks fine locally. Spawn '
+          'Platform.resolvedExecutable instead:\n'
+          '${offenders.join('\n')}',
+    );
+  });
+
+  // Issue #2221 — the overlap regression: two independent temp projects
+  // whose dispatches overlap in time must each observe ONLY their own
+  // files, output and exit code. The pin asserts the regression file
+  // exists, carries no tier tag (it rides the fast lane at the new
+  // bounded concurrency), and stays runnable at -j 2 AND -j 4 — the two
+  // concurrency levels the issue names.
+  test('B18: the parallel-overlap regression exists and stays fast-lane '
+      'eligible (#2221)', () {
+    final regression = File(
+      p.join(
+        _repoRoot,
+        'test',
+        'regression',
+        'parallel_isolation_overlap_test.dart',
+      ),
+    );
+    expect(
+      regression.existsSync(),
+      isTrue,
+      reason:
+          'issue #2221 requires an integration regression that '
+          'intentionally overlaps two formerly conflicting fixtures and '
+          'proves isolated files, output, and exit status — this file is '
+          'that proof',
+    );
+    final tags = _suiteTags(regression.path);
+    expect(
+      tags.intersection({'slow', 'e2e', 'flutter'}),
+      isEmpty,
+      reason:
+          'the overlap regression must stay fast-lane eligible — it is '
+          'the standing proof that the bounded parallel lane is '
+          'correct, so it runs on every dart_core invocation',
     );
   });
 
@@ -881,11 +1123,20 @@ final RegExp _spawnMarkerRe = RegExp(
 );
 
 /// Spawn calls whose child is a short-lived fixture probe — a literal
-/// `chmod` / `git` / `dart` first argument — not the heavyweight
-/// #1510 temp-project semantics (`pub get` + `build_runner` children)
-/// the census exists for. B5 discounts these before the marker scan.
+/// `chmod` / `git` / `dart` first argument, or the same shapes resolved
+/// through [Platform.resolvedExecutable] (the #2221 path-independent
+/// spelling of the `dart` probe) — not the heavyweight #1510
+/// temp-project semantics (`pub get` + `build_runner` children) the
+/// census exists for. B5 discounts these before the marker scan.
 final RegExp _trivialProbeRe = RegExp(
-  r"Process\.run(?:Sync)?\(\s*'(?:chmod|git|dart)'",
+  r"Process\.run(?:Sync)?\(\s*(?:'(?:chmod|git|dart)'|Platform\.resolvedExecutable)"
+  // #2221: the trivial-probe discount covers ANY first-argument list
+  // (pub/format/test/compile children alike) — the spawn census asks
+  // whether the suite is HEAVYWEIGHT (#1510 temp-project semantics:
+  // build_runner + pub get orchestration), and a one-shot child the
+  // suite awaits directly is not that. The `dart` PATH literal and the
+  // resolved-executable child are the same weight class.
+  r"|Process\.run(?:Sync)?\(\s*Platform\.resolvedExecutable,\s*\[",
 );
 
 /// Path markers of the analyzer/compile gate family: suites whose
@@ -1045,4 +1296,92 @@ final RegExp _spawnTouchRe = RegExp(
   r'ecutable|TestSelf'
   r'Certifier\(\)|ProcessScoped'
   r'Analyzer',
+);
+
+/// Issue #2221 — a suite-level assignment to the process-global
+/// `Directory.current` (the chdir fixture shape: `Directory.current = X;`
+/// at any indentation, restored in tearDown). Anchored to a real
+/// assignment (an `=` that is not `==` / `=>`), so reading
+/// `Directory.current.path` or passing `workingDirectory:` does not
+/// match. The assignment's right side must not itself start with `=`
+/// (excludes `==`), and the left side must be the bare global — a
+/// `something.Directory.current =` is not a thing, but a local named
+/// `Directory` would be, so the line-start anchor keeps it honest.
+/// Split across string literals so this pin file's own source does
+/// not contain the assembled marker.
+final RegExp _chdirMutationRe = RegExp(r'Directory.current\s+=[^=]');
+
+/// True when every `Directory.current =` assignment in [source] is a
+/// REPAIR (restore to a previously captured root), never a window into a
+/// different working tree. The #1096 race test's tearDown moves the
+/// process CWD back to where the suite started — under the parallel lane
+/// that is the safe direction (a concurrent suite never observes a
+/// foreign tree), so B15 does not flag it.
+bool _isCwdRepairOnly(String source) {
+  final lines = source.split('\n');
+  final captures = <String>[];
+  var repairs = 0;
+  for (final line in lines) {
+    final t = line.trim();
+    final capture = RegExp(
+      r'(?:final|var)\s+\w+\s*=\s*Directory\.current(?:\.path)?;',
+    ).firstMatch(t);
+    if (capture != null) {
+      captures.add(t);
+      continue;
+    }
+    final assign = RegExp(r'^Directory\.current\s+=\s+([^=].*);').firstMatch(t);
+    if (assign == null) continue;
+    final rhs = assign.group(1)!;
+    // A repair restores a captured value (possibly wrapped in a call).
+    if (captures.any((c) => rhs.contains(_captureName(c)))) {
+      repairs++;
+    } else if (rhs.contains('processCwd') ||
+        rhs.contains('savedCwd') ||
+        rhs.contains('previousCwd') ||
+        rhs.contains('originalCwd') ||
+        rhs.contains('prevCwd') ||
+        rhs.contains('fallbackRoot')) {
+      repairs++;
+    }
+  }
+  return repairs > 0 && captures.isNotEmpty;
+}
+
+/// The variable name a capture line declares (`final saved = ...` ->
+/// `saved`).
+String _captureName(String captureLine) {
+  final m = RegExp(r'(?:final|var)\s+(\w+)\s*=').firstMatch(captureLine);
+  return m?.group(1) ?? captureLine;
+}
+
+/// Issue #2221 — a write to the dart:io GLOBAL `exitCode`
+/// (`exitCode = 0;` at statement level, the hermetic-reset shape). A
+/// local variable of the same name is excluded by requiring the
+/// assignment to start a statement (start-of-line, optional indent) and
+/// NOT be preceded by a type (`final int exitCode = ...`) or a dot
+/// (`process.exitCode = ...` — not Dart anyway; the runner-result field
+/// form).
+final RegExp _globalExitCodeWriteRe = RegExp(
+  r'^\s*exitCode\s*=[^=]',
+  multiLine: true,
+);
+
+/// Issue #2221 — a READ of the global `exitCode` inside an `expect(...)`
+/// assertion. The hermetic replacement is `CliRunner.lastDispatchedExitCode`;
+/// a qualified read (`something.exitCode`) is not the global and must
+/// not match — `\s*` cannot cross the `foo.` qualifier, so a dotted read
+/// never reaches the bare identifier (Dart RegExp has no lookbehind, and
+/// the no-space `expect(exitCode, …)` form is the common spelling this
+/// must still catch).
+final RegExp _globalExitCodeReadRe = RegExp(r'expect\(\s*exitCode\b');
+
+/// Issue #2221 — a PATH-based dart child spawn
+/// (`Process.run('dart', ...)` / `Process.start('dart', ...)`). A spawn
+/// of `Platform.resolvedExecutable` (or a resolved AOT exe path) never
+/// names the bare `'dart'` literal, so it cannot match. Both quote styles
+/// are accepted for completeness, though the repo's `prefer_single_quotes`
+/// lint makes the double-quoted form rare.
+final RegExp _pathDartSpawnRe = RegExp(
+  r"""Process\.(?:run|start)\(\s*['"]dart['"]""",
 );

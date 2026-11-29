@@ -27,8 +27,6 @@ import 'package:zuraffa/src/cli/cli_runner.dart';
 import 'package:zuraffa/src/mcp/session_store.dart';
 import 'package:zuraffa/src/mcp/v2_tools.dart';
 
-import '../../helpers/cwd_mutex.dart';
-
 const fixtureServer = r'''
 import 'dart:convert';
 import 'dart:io';
@@ -176,13 +174,9 @@ void main() {
 
   group('S4/S5/S6: zfa mcp replay <session-id> (e2e)', () {
     late Directory root;
-    late String originalCwd;
 
     setUp(() async {
-      await CwdMutex.acquire();
-      originalCwd = Directory.current.path;
       root = await Directory.systemTemp.createTemp('zfa-1136');
-      Directory.current = root.path;
       File(
         '${root.path}/pubspec.yaml',
       ).writeAsStringSync('name: fixture_app\nenvironment:\n  sdk: ^3.0.0\n');
@@ -192,14 +186,18 @@ void main() {
     });
 
     tearDown(() async {
-      Directory.current = originalCwd;
       await root.delete(recursive: true);
-      CwdMutex.release();
     });
 
     Future<(int, String)> runReplay(String arg) async {
       final runner = CliRunner(exitOnCompletion: false);
-      final output = await runner.runCapturing(['mcp', 'replay', arg]);
+      final output = await runner.runCapturing([
+        '-C',
+        root.path,
+        'mcp',
+        'replay',
+        arg,
+      ]);
       return (CliRunner.lastDispatchedExitCode, output);
     }
 

@@ -11,23 +11,24 @@
 // — was the lie-certifying PASS this bug removes. An empty project is an
 // `insufficient-input` verdict (exit 2), never a silent PASS.
 
-import 'dart:io';
-
 import 'package:args/command_runner.dart';
 import 'package:test/test.dart';
 import 'package:zuraffa/src/commands/route_command.dart';
 import 'package:zuraffa/src/plugins/route/route_plugin.dart';
 
+import '../../../helpers/exit_code_scope.dart';
+
 void main() {
   test(
     'O1: zfa route verify executes end-to-end and reports insufficient-input (exit 2) on an empty project',
     () async {
-      exitCode = 0;
-      final runner = CommandRunner<void>('zfa', 'test')
-        ..addCommand(RouteCommand(RoutePlugin(outputDir: 'lib/src')));
-      await runner.run(['route', 'verify']);
+      final code = await withCapturedExitCode(() async {
+        final runner = CommandRunner<void>('zfa', 'test')
+          ..addCommand(RouteCommand(RoutePlugin(outputDir: 'lib/src')));
+        await runner.run(['route', 'verify']);
+      });
       expect(
-        exitCode,
+        code,
         equals(2),
         reason:
             'no route inputs is insufficient-input (exit 2), never a silent PASS (#1060)',

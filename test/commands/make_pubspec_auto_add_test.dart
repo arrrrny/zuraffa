@@ -31,8 +31,6 @@ import 'package:zuraffa/src/commands/make_command.dart';
 import 'package:zuraffa/src/core/plugin_system/plugin_registry.dart';
 import 'package:zuraffa/src/skew/skew_contract.dart';
 
-import '../helpers/cwd_mutex.dart';
-
 /// Records spawned `pub add` commands; [simulate] applies the effect a real
 /// `pub add` would have on the sandbox pubspec.
 class _RecordingRunner {
@@ -86,7 +84,6 @@ Future<String> captureOutput(Future<void> Function() body) async {
 void main() {
   late Directory dir;
   late _RecordingRunner runner;
-  var prevCwd = Directory.current.path;
 
   setUpAll(() {
     // The process-global plugin registry is empty outside the real CLI;
@@ -106,13 +103,7 @@ void main() {
   });
 
   setUp(() async {
-    // Issue #1632 dart_core lane: serialize the process-global chdir
-    // window through the same cross-isolate lock CliRunner's `-C`
-    // windows use (the entity_builder_preflight_test.dart pattern).
-    await CwdMutex.acquire();
     dir = await Directory.systemTemp.createTemp('zfa-1265-make-');
-    prevCwd = Directory.current.path;
-    Directory.current = dir.path;
     await File('${dir.path}/pubspec.yaml').writeAsString('''
 name: sandbox_app
 environment:
@@ -130,8 +121,6 @@ dev_dependencies:
   });
 
   tearDown(() async {
-    Directory.current = prevCwd;
-    CwdMutex.release();
     try {
       await dir.delete(recursive: true);
     } catch (_) {}
@@ -149,11 +138,9 @@ dev_dependencies:
 
   Future<void> seedEntity() async {
     try {
-      await EntityCommand().execute([
-        'create',
-        '-n',
-        'car',
-      ], exitOnCompletion: false);
+      await EntityCommand(
+        projectRoot: dir.path,
+      ).execute(['create', '-n', 'car'], exitOnCompletion: false);
     } catch (_) {}
   }
 

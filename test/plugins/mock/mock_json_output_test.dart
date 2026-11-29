@@ -25,15 +25,12 @@ import 'mock_cli_guard.dart';
 
 void main() {
   late Directory tempDir;
-  var exitCodeAtEntry = 0;
 
   setUp(() async {
-    exitCodeAtEntry = CliRunner.lastDispatchedExitCode;
     tempDir = await Directory.systemTemp.createTemp('mock_json_out_970_');
   });
 
   tearDown(() async {
-    exitCode = exitCodeAtEntry;
     if (tempDir.existsSync()) {
       await tempDir.delete(recursive: true);
     }
@@ -148,7 +145,6 @@ void main() {
     () async {
       await _scaffoldProduct(tempDir.path);
       final out = await runCli(['mock', 'create', 'Product', '--json']);
-      exitCode = exitCodeAtEntry;
 
       // stdout is EXACTLY the envelope: the whole captured output must be
       // one parseable JSON document (diagnostics went to stderr).
@@ -199,7 +195,6 @@ void main() {
     () async {
       await _scaffoldProduct(tempDir.path);
       final out = await runCli(['mock', 'data', 'Product', '--json']);
-      exitCode = exitCodeAtEntry;
 
       final decoded = jsonDecode(out);
       expectEnvelope(decoded);
@@ -226,7 +221,6 @@ void main() {
     () async {
       await _scaffoldProduct(tempDir.path);
       final out = await runCli(['mock', 'json', 'Product', '--json']);
-      exitCode = exitCodeAtEntry;
 
       final decoded = jsonDecode(out);
       expectEnvelope(decoded);
@@ -269,7 +263,6 @@ void main() {
         isNot(contains('"schema"')),
         reason: 'no success envelope on failure',
       );
-      exitCode = exitCodeAtEntry;
     },
     timeout: const Timeout(Duration(minutes: 3)),
   );

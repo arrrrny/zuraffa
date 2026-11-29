@@ -33,6 +33,8 @@ import '../helpers/tdd_fixture.dart';
 import 'package:zuraffa/src/plugins/tdd/commands/realize_mock_command.dart';
 import 'package:zuraffa/src/plugins/tdd/tdd_plugin.dart';
 
+import '../../../helpers/exit_code_scope.dart';
+
 void main() {
   late TddFixture fx;
 
@@ -46,11 +48,15 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   /// Runs the command in-process with the zone print override (the
   /// realize command test pattern) and returns the captured output.
+  /// The dispatch's final `exitCode` write is read back under the
+  /// exit-span hold (#2221) into [lastExit] — never the process global a
+  /// parallel isolate can clobber mid-span.
+  late int lastExit;
+
   Future<String> runRealizeMock({
     String entity = 'Login',
     String? against,
@@ -74,12 +80,14 @@ void main() {
       if (feature != null) ...['--feature', feature],
     ];
     final lines = <String>[];
-    await runZoned(
-      () => runner.run(args),
-      zoneSpecification: ZoneSpecification(
-        print: (self, parent, zone, line) => lines.add(line),
-      ),
-    );
+    lastExit = await withCapturedExitCode(() async {
+      await runZoned(
+        () => runner.run(args),
+        zoneSpecification: ZoneSpecification(
+          print: (self, parent, zone, line) => lines.add(line),
+        ),
+      );
+    });
     return lines.join('\n');
   }
 
@@ -205,7 +213,7 @@ void main() {
     final out = await runRealizeMock(against: 'firestore');
 
     // The gate certifies — the crash from the issue is gone.
-    expect(exitCode, 0, reason: 'out: $out');
+    expect(lastExit, 0, reason: 'out: $out');
     expect(out, contains('result=certified'));
     expect(out, contains('methods=3 mismatch=0'));
     expect(out, isNot(contains('runner-error')));
@@ -238,7 +246,7 @@ void main() {
 
     final out = await runRealizeMock(against: 'firestore');
 
-    expect(exitCode, 0, reason: 'out: $out');
+    expect(lastExit, 0, reason: 'out: $out');
     expect(out, contains('skipped foreign.json (schema world-v2)'));
     expect(out, contains('methods=1 mismatch=0'));
     expect(out, contains('result=certified'));
@@ -254,7 +262,7 @@ void main() {
 
     final out = await runRealizeMock(against: 'firestore');
 
-    expect(exitCode, 0, reason: 'out: $out');
+    expect(lastExit, 0, reason: 'out: $out');
     expect(out, contains('skipped schemaless.json (schema unknown)'));
     expect(out, contains('methods=1 mismatch=0'));
   });
@@ -266,7 +274,7 @@ void main() {
 
     final out = await runRealizeMock(against: 'firestore');
 
-    expect(exitCode, 0, reason: 'out: $out');
+    expect(lastExit, 0, reason: 'out: $out');
     expect(out, contains('skipped broken.json (schema unknown)'));
     expect(out, contains('methods=1 mismatch=0'));
     expect(out, contains('result=certified'));
@@ -279,7 +287,7 @@ void main() {
 
     final out = await runRealizeMock(against: 'firestore');
 
-    expect(exitCode, 1, reason: 'out: $out');
+    expect(lastExit, 1, reason: 'out: $out');
     expect(out, contains('result=blocked'));
     expect(out, isNot(contains('result=runner-error')));
     expect(out, isNot(contains('result=certified')));
@@ -301,7 +309,7 @@ void main() {
 
     final out = await runRealizeMock(against: 'firestore');
 
-    expect(exitCode, 0, reason: 'out: $out');
+    expect(lastExit, 0, reason: 'out: $out');
     expect(out, contains('result=certified'));
     expect(out, contains('methods=3 mismatch=0'));
     expect(out, isNot(contains('skipped ')));
@@ -320,7 +328,7 @@ void main() {
 
     final out = await runRealizeMock(against: 'firestore');
 
-    expect(exitCode, 1, reason: 'out: $out');
+    expect(lastExit, 1, reason: 'out: $out');
     expect(out, contains('carries no input.op'));
     expect(out, contains('result=runner-error'));
   });
@@ -335,7 +343,7 @@ void main() {
 
     final out = await runRealizeMock(against: 'firestore');
 
-    expect(exitCode, 1, reason: 'out: $out');
+    expect(lastExit, 1, reason: 'out: $out');
     expect(
       out,
       contains('is stamped realize-diff.v1 but carries no input map'),
@@ -356,7 +364,7 @@ void main() {
 
     final out = await runRealizeMock(against: 'firestore');
 
-    expect(exitCode, 1, reason: 'out: $out');
+    expect(lastExit, 1, reason: 'out: $out');
     expect(
       out,
       contains('is stamped realize-diff.v1 but carries no input map'),
@@ -376,7 +384,7 @@ void main() {
 
     final out = await runRealizeMock(against: 'firestore');
 
-    expect(exitCode, 1, reason: 'out: $out');
+    expect(lastExit, 1, reason: 'out: $out');
     expect(
       out,
       contains('is not parseable JSON but is stamped realize-diff.v1'),

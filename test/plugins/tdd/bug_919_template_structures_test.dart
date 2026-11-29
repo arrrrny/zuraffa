@@ -65,7 +65,6 @@ void main() {
 
   tearDown(() {
     if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
-    exitCode = 0;
   });
 
   test('A1: table-declared Key Entities land in the plan artifact with fields '

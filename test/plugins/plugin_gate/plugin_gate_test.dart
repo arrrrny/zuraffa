@@ -19,6 +19,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+
+import '../../helpers/cwd_mutex.dart';
 import 'package:zuraffa/src/plugins/plugin_gate/plugin_catalog.dart';
 import 'package:zuraffa/src/plugins/plugin_gate/plugin_gate.dart';
 
@@ -154,39 +156,49 @@ void main() {
       );
     }
 
-    test('a RELATIVE rootUri anchors at the package_config directory — '
-        'with CWD at the project root (the documented path: install)', () {
-      seedConfig({
-        'name': 'zuraffa_graphql',
-        'rootUri': p.relative(
-          companion.path,
-          from: p.join(project.path, '.dart_tool'),
-        ),
-        'languageVersion': '3.11',
-      });
-      // The bug fires when the CLI runs with CWD = the project root (the
-      // user's terminal shape): Directory.current must NOT be consulted.
-      final previousCwd = Directory.current.path;
-      Directory.current = project.path;
-      addTearDown(() => Directory.current = previousCwd);
+    test(
+      'a RELATIVE rootUri anchors at the package_config directory — '
+      'with CWD at the project root (the documented path: install)',
+      () async {
+        seedConfig({
+          'name': 'zuraffa_graphql',
+          'rootUri': p.relative(
+            companion.path,
+            from: p.join(project.path, '.dart_tool'),
+          ),
+          'languageVersion': '3.11',
+        });
+        // The bug fires when the CLI runs with CWD = the project root (the
+        // user's terminal shape): Directory.current must NOT be consulted.
+        // #2221: the process-global chdir window is serialized through the
+        // cross-isolate CWD lock (CliRunner's `-C` protocol) so the parallel
+        // lane cannot overlap it with a sibling's window.
+        await CwdMutex.acquire();
+        final previousCwd = Directory.current.path;
+        Directory.current = project.path;
+        addTearDown(() {
+          Directory.current = previousCwd;
+          CwdMutex.release();
+        });
 
-      final entry = PluginGate.companionEntry(
-        'graphql',
-        projectRoot: project.path,
-      );
+        final entry = PluginGate.companionEntry(
+          'graphql',
+          projectRoot: project.path,
+        );
 
-      expect(
-        entry,
-        p.join(companion.path, 'bin', 'zuraffa_graphql.dart'),
-        reason:
-            'the relative rootUri resolves against .dart_tool/ (where pub '
-            'anchors it), not against Directory.current — issue #1690 §1',
-      );
-      expect(File(entry!).existsSync(), isTrue);
-    });
+        expect(
+          entry,
+          p.join(companion.path, 'bin', 'zuraffa_graphql.dart'),
+          reason:
+              'the relative rootUri resolves against .dart_tool/ (where pub '
+              'anchors it), not against Directory.current — issue #1690 §1',
+        );
+        expect(File(entry!).existsSync(), isTrue);
+      },
+    );
 
     test('a relative rootUri still resolves when CWD is unrelated to the '
-        'project (no reliance on Directory.current)', () {
+        'project (no reliance on Directory.current)', () async {
       seedConfig({
         'name': 'zuraffa_graphql',
         'rootUri': p.relative(
@@ -195,27 +207,14 @@ void main() {
         ),
         'languageVersion': '3.11',
       });
+      // #2221: serialized chdir window (see the first window above).
+      await CwdMutex.acquire();
       final previousCwd = Directory.current.path;
       Directory.current = Directory.systemTemp.path;
-      addTearDown(() => Directory.current = previousCwd);
-
-      final entry = PluginGate.companionEntry(
-        'graphql',
-        projectRoot: project.path,
-      );
-
-      expect(entry, p.join(companion.path, 'bin', 'zuraffa_graphql.dart'));
-    });
-
-    test('an absolute file:// rootUri keeps resolving (no regression)', () {
-      seedConfig({
-        'name': 'zuraffa_graphql',
-        'rootUri': Uri.file(companion.path).toString(),
-        'languageVersion': '3.11',
+      addTearDown(() {
+        Directory.current = previousCwd;
+        CwdMutex.release();
       });
-      final previousCwd = Directory.current.path;
-      Directory.current = Directory.systemTemp.path;
-      addTearDown(() => Directory.current = previousCwd);
 
       final entry = PluginGate.companionEntry(
         'graphql',
@@ -224,6 +223,32 @@ void main() {
 
       expect(entry, p.join(companion.path, 'bin', 'zuraffa_graphql.dart'));
     });
+
+    test(
+      'an absolute file:// rootUri keeps resolving (no regression)',
+      () async {
+        seedConfig({
+          'name': 'zuraffa_graphql',
+          'rootUri': Uri.file(companion.path).toString(),
+          'languageVersion': '3.11',
+        });
+        // #2221: serialized chdir window (see the first window above).
+        await CwdMutex.acquire();
+        final previousCwd = Directory.current.path;
+        Directory.current = Directory.systemTemp.path;
+        addTearDown(() {
+          Directory.current = previousCwd;
+          CwdMutex.release();
+        });
+
+        final entry = PluginGate.companionEntry(
+          'graphql',
+          projectRoot: project.path,
+        );
+
+        expect(entry, p.join(companion.path, 'bin', 'zuraffa_graphql.dart'));
+      },
+    );
 
     test('a percent-encoded relative rootUri decodes to the real directory '
         'before the filesystem is touched', () {

@@ -42,7 +42,6 @@ void main() {
 
   tearDown(() {
     fx.dispose();
-    exitCode = 0;
   });
 
   Future<String> runCorpus({List<String> extra = const []}) async {

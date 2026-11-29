@@ -5,6 +5,8 @@ import 'package:args/args.dart';
 
 import 'package:test/test.dart';
 import 'package:zuraffa/src/commands/datasource_command.dart';
+
+import '../../helpers/exit_code_scope.dart';
 import 'package:zuraffa/src/core/generator_options.dart';
 import 'package:zuraffa/src/core/plugin_system/capability.dart';
 import 'package:zuraffa/src/models/generated_file.dart';
@@ -116,7 +118,6 @@ void main() {
     if (tempDir.existsSync()) {
       await tempDir.delete(recursive: true);
     }
-    exitCode = 0;
   });
 
   group('lie #1 — missing args never exit 0', () {
@@ -131,20 +132,22 @@ void main() {
     test(
       'programmatic run() with no entity exits 2 via reportSubcommandUsage',
       () async {
-        exitCode = 0;
-        final plugin = DataSourcePlugin(
-          outputDir: outputDir,
-          options: const GeneratorOptions(),
-        );
-        final command = DataSourceCommand(plugin);
-        // Direct programmatic invocation: argResults is null exactly as the
-        // base-class contract documents for hosts that call run() directly.
-        // run() must treat the missing entity as a usage error, never fall
-        // through looking like a success.
-        final output = await captureOutput(() => command.run());
+        var output = '';
+        final code = await withCapturedExitCode(() async {
+          final plugin = DataSourcePlugin(
+            outputDir: outputDir,
+            options: const GeneratorOptions(),
+          );
+          final command = DataSourceCommand(plugin);
+          // Direct programmatic invocation: argResults is null exactly as the
+          // base-class contract documents for hosts that call run() directly.
+          // run() must treat the missing entity as a usage error, never fall
+          // through looking like a success.
+          output = await captureOutput(() => command.run());
+        });
 
         expect(
-          exitCode,
+          code,
           2,
           reason:
               'bare command must signal a usage error (SPEC 917: canonical '
@@ -169,15 +172,17 @@ void main() {
 
   group('lie #2 — failure branch never exits 0', () {
     test('failure exits 1 and prints --> fix: with the reason', () async {
-      exitCode = 0;
-      final command = _InjectableDataSourceCommand(
-        _FailingPlugin(outputDir: outputDir),
-      );
-      command.accept(['Product']);
+      var output = '';
+      final code = await withCapturedExitCode(() async {
+        final command = _InjectableDataSourceCommand(
+          _FailingPlugin(outputDir: outputDir),
+        );
+        command.accept(['Product']);
 
-      final output = await captureOutput(() => command.run());
+        output = await captureOutput(() => command.run());
+      });
 
-      expect(exitCode, 1, reason: 'a failed generation must exit 1, not 0');
+      expect(code, 1, reason: 'a failed generation must exit 1, not 0');
       expect(output, contains('--> fix:'));
       expect(output, contains('simulated generation failure'));
     });
@@ -253,16 +258,18 @@ void main() {
     'zero-files success is refused on the standalone path (#769 mirror)',
     () {
       test('success:true with zero files exits 1 (non-dry-run)', () async {
-        exitCode = 0;
-        final command = _InjectableDataSourceCommand(
-          _EmptySuccessPlugin(outputDir: outputDir),
-        );
-        command.accept(['Product']);
+        var output = '';
+        final code = await withCapturedExitCode(() async {
+          final command = _InjectableDataSourceCommand(
+            _EmptySuccessPlugin(outputDir: outputDir),
+          );
+          command.accept(['Product']);
 
-        final output = await captureOutput(() => command.run());
+          output = await captureOutput(() => command.run());
+        });
 
         expect(
-          exitCode,
+          code,
           1,
           reason: 'a success result with zero generated files must not exit 0',
         );

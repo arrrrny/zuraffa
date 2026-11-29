@@ -10,7 +10,6 @@ import 'package:zuraffa/src/commands/datasource_command.dart';
 import 'package:zuraffa/src/core/generator_options.dart';
 import 'package:zuraffa/src/core/proof/proof_checker.dart';
 import 'package:zuraffa/src/plugins/datasource/datasource_plugin.dart';
-import '../../helpers/cwd_mutex.dart';
 
 /// Spec #977 — proof receipts on the standalone `zfa datasource` path.
 ///
@@ -37,7 +36,7 @@ Future<String> captureOutput(Future<void> Function() body) async {
 /// invocation (package:args rejects it at dispatch when subcommands are
 /// registered), which is exactly the host path run() must serve honestly.
 class _InjectableDataSourceCommand extends DataSourceCommand {
-  _InjectableDataSourceCommand(super.plugin);
+  _InjectableDataSourceCommand(super.plugin, {super.projectRoot});
 
   ArgResults? injected;
 
@@ -49,21 +48,15 @@ class _InjectableDataSourceCommand extends DataSourceCommand {
 
 void main() {
   late Directory tempDir;
-  late String originalCwd;
 
   setUp(() async {
-    await CwdMutex.acquire();
     tempDir = await Directory.systemTemp.createTemp('zuraffa_977_receipt_');
-    originalCwd = Directory.current.path;
-    Directory.current = tempDir.path;
   });
 
   tearDown(() async {
-    Directory.current = originalCwd;
     if (tempDir.existsSync()) {
       await tempDir.delete(recursive: true);
     }
-    CwdMutex.release();
   });
 
   _InjectableDataSourceCommand command() {
@@ -71,13 +64,11 @@ void main() {
       outputDir: '${tempDir.path}/lib/src',
       options: const GeneratorOptions(),
     );
-    return _InjectableDataSourceCommand(plugin);
+    return _InjectableDataSourceCommand(plugin, projectRoot: tempDir.path);
   }
 
   group('standalone datasource receipts', () {
     test('successful generation writes datasource-<entity>.json', () async {
-      exitCode = 0;
-
       final cmd = command()..accept(['--no-local', 'Product']);
       await captureOutput(() => cmd.run());
 
@@ -120,8 +111,6 @@ void main() {
     });
 
     test('written receipts keep `proof check` green', () async {
-      exitCode = 0;
-
       final cmd = command()..accept(['--no-local', 'Product']);
       await captureOutput(() => cmd.run());
 
@@ -132,8 +121,6 @@ void main() {
     });
 
     test('dry-run does not write a receipt', () async {
-      exitCode = 0;
-
       final cmd = command()..accept(['--dry-run', 'Product']);
       await captureOutput(() => cmd.run());
 
@@ -148,8 +135,6 @@ void main() {
     test(
       'local variant generation records the id-field in the receipt too',
       () async {
-        exitCode = 0;
-
         final cmd = command()..accept(['--local', 'Product']);
         await captureOutput(() => cmd.run());
 

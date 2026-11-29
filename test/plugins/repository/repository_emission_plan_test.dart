@@ -181,7 +181,6 @@ environment:
     });
 
     tearDown(() {
-      exitCode = 0;
       if (workspace.existsSync()) {
         workspace.deleteSync(recursive: true);
       }
