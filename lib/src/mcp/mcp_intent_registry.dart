@@ -14,6 +14,8 @@
 // here (the issue #2046 posture). A malformed payload never throws across the
 // boundary — it comes back as a rejection on the [McpIntentOutcome].
 
+import 'dart:io';
+
 import 'package:zuraffa/src/core/context/zfa_context.dart';
 import 'package:zuraffa/src/core/failure.dart';
 import 'package:zuraffa/src/core/result.dart';
@@ -83,6 +85,10 @@ final class McpIntentOutcome {
 
 /// A registry of `@ZorphyIntent` tools the MCP server exposes.
 ///
+/// The [McpSchema] builders in the example come from
+/// `src/core/module/mcp_usecase_tool.dart`; import it alongside this library
+/// when building an `inputSchema`.
+///
 /// ```dart
 /// final registry = McpIntentRegistry()
 ///   ..register<GreetIntent, String>(
@@ -151,8 +157,14 @@ final class McpIntentRegistry {
     final ZorphyIntentBase intent;
     try {
       intent = tool.decode(arguments);
-    } catch (e) {
-      return McpIntentOutcome.rejected('Invalid arguments for "$name": $e');
+    } catch (e, stackTrace) {
+      // The client is untrusted: the rejection stays a STABLE message that
+      // never echoes the decoder's exception (its text can embed payload
+      // field names/values), while the detail goes to the server's log.
+      stderr.writeln(
+        '[mcp-intent] "$name" rejected a malformed payload: $e\n$stackTrace',
+      );
+      return McpIntentOutcome.rejected('Invalid arguments for "$name"');
     }
 
     final context = ZfaContext.root().childSpan(operation: 'mcp');
