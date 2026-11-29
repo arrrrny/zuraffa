@@ -11,6 +11,8 @@ import 'package:zuraffa/src/plugins/di/di_plugin.dart';
 import 'package:zuraffa/src/plugins/di/capabilities/verify_capability.dart';
 import 'package:zuraffa/src/plugins/tdd/models/verdict_envelope.dart';
 
+import '../../helpers/exit_code_scope.dart';
+
 /// SPEC 0974 (issue #974, order 2): `zfa di verify` resolves every
 /// `getIt<T>()` / `getIt.registerXxx<T>()` call in generated registrations
 /// against classes on disk; a dangling binding fails the verdict (exit 1 at
@@ -160,6 +162,21 @@ void main() {
       return output.join('\n');
     }
 
+    /// The hermetic capture (#2221): the dispatch runs inside
+    /// [withCapturedExitCode], so the returned code is the one THIS body's
+    /// dispatched `exitCode` write left behind — read back under the
+    /// exit-span hold, never the process global a parallel isolate can
+    /// clobber. Returns `(output, exitCode)`.
+    Future<(String, int)> captureOutputAndExit(
+      Future<void> Function() body,
+    ) async {
+      late String output;
+      final code = await withCapturedExitCode(() async {
+        output = await captureOutput(body);
+      });
+      return (output, code);
+    }
+
     CommandRunner<void> runner() {
       final command = DiVerifyCommand(buildPlugin(), projectRoot: projectRoot);
       return CommandRunner<void>('zfa', 'test')..addCommand(command);
@@ -206,11 +223,11 @@ void main() {
             '}\n',
       );
 
-      final output = await captureOutput(
+      final (output, code) = await captureOutputAndExit(
         () => runner().run(['verify', '--json']),
       );
 
-      expect(exitCode, 0);
+      expect(code, 0);
       final envelope = decodeEnvelope(output);
       expect(envelope.keys.toSet(), envelopeKeys);
       expect(envelope['schema'], VerdictEnvelope.schema);
@@ -241,11 +258,11 @@ void main() {
               '}\n',
         );
 
-        final output = await captureOutput(
+        final (output, code) = await captureOutputAndExit(
           () => runner().run(['verify', '--json']),
         );
 
-        expect(exitCode, 1);
+        expect(code, 1);
         final envelope = decodeEnvelope(output);
         expect(envelope.keys.toSet(), envelopeKeys);
         expect(envelope['schema'], 'zuraffa.verdict.v1');
@@ -296,11 +313,11 @@ void main() {
             '}\n',
       );
 
-      final output = await captureOutput(
+      final (output, code) = await captureOutputAndExit(
         () => runner().run(['verify', '--json']),
       );
 
-      expect(exitCode, 1);
+      expect(code, 1);
       final envelope = decodeEnvelope(output);
       expect(envelope['verdict'], 'fail');
       // The dead import makes the class unresolvable too, so the gate
@@ -319,11 +336,11 @@ void main() {
     });
 
     test('missing di/ tree: pass envelope (nothing to verify)', () async {
-      final output = await captureOutput(
+      final (output, code) = await captureOutputAndExit(
         () => runner().run(['verify', '--json']),
       );
 
-      expect(exitCode, 0);
+      expect(code, 0);
       final envelope = decodeEnvelope(output);
       expect(envelope['verdict'], 'pass');
       expect(envelope['exit_class'], 'ok');
@@ -344,9 +361,11 @@ void main() {
               '}\n',
         );
 
-        final output = await captureOutput(() => runner().run(['verify']));
+        final (output, code) = await captureOutputAndExit(
+          () => runner().run(['verify']),
+        );
 
-        expect(exitCode, 1);
+        expect(code, 1);
         expect(output, contains('--> fix:'));
         expect(output, isNot(contains('"schema":"zuraffa.verdict.v1"')));
       },
