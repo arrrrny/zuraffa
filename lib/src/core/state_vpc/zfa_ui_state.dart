@@ -18,11 +18,13 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
     required ZfaStore store,
     required ZfaQuery<T> activeQuery,
     required Object activeKey,
+    this.maxUndoDepth,
   }) : _store = store,
        _activeQuerySignal = ZfaSignal<ZfaQuery<T>>(activeQuery),
        _activeKeySignal = ZfaSignal<Object>(activeKey),
        _editDraftSignal = ZfaSignal<ZorphyPatch<T>?>(null),
        _sliceSignal = ZfaSignal<AsyncSlice<T>>(AsyncSlice<T>.idle()) {
+    _watchActiveKey();
     _syncSlice();
   }
 
@@ -32,8 +34,36 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
   final ZfaSignal<ZorphyPatch<T>?> _editDraftSignal;
   final ZfaSignal<AsyncSlice<T>> _sliceSignal;
 
-  final List<ZorphyPatch<T>> _undoStack = <ZorphyPatch<T>>[];
+  /// Each undo entry carries the principal key its inverse patch was computed
+  /// against, so [undo] applies the inverse to the committed entity even if
+  /// the active key changed after the commit (issue #2242 review).
+  final List<({Object key, ZorphyPatch<T> patch})> _undoStack =
+      <({Object key, ZorphyPatch<T> patch})>[];
+
+  /// Optional cap on the undo history depth. Beyond the cap the oldest
+  /// entries are dropped (issue #2242 review); `null` (the default) or a
+  /// non-positive value leaves the history unbounded.
+  final int? maxUndoDepth;
+
+  /// The [ZfaStore.watch] subscription for [activeKey]: any commit, undo or
+  /// remove from ANY writer — including another [ZfaUiState] on the same
+  /// key — refreshes this instance's slice. Re-bound whenever [activeKey]
+  /// changes and cancelled in [dispose].
+  ZfaStoreSubscription? _storeWatch;
+
   bool _disposed = false;
+
+  void _watchActiveKey() {
+    _storeWatch = _store.watch<T>(activeKey, _syncSlice);
+  }
+
+  void _trimUndoStack() {
+    final cap = maxUndoDepth;
+    if (cap == null || cap <= 0) return;
+    while (_undoStack.length > cap) {
+      _undoStack.removeAt(0);
+    }
+  }
 
   ZfaQuery<T> get activeQuery => _activeQuerySignal.value;
   set activeQuery(ZfaQuery<T> query) {
@@ -44,7 +74,15 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
   Object get activeKey => _activeKeySignal.value;
   set activeKey(Object key) {
     _assertNotDisposed();
+    if (key == _activeKeySignal.value) return;
     _activeKeySignal.value = key;
+    // The draft and the undo history belong to the previous entity: the
+    // draft would overlay the new key, and the undo entries were inverted
+    // against the previous entity's value (issue #2242 review).
+    _editDraftSignal.value = null;
+    _undoStack.clear();
+    _storeWatch?.cancel();
+    _watchActiveKey();
     _syncSlice();
   }
 
@@ -78,11 +116,18 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
     if (_disposed) return;
     try {
       final doc = _store.get<T>(activeKey);
-      if (doc != null) {
-        _sliceSignal.value = AsyncSlice<T>.ready(doc.value);
-      } else {
+      if (doc == null) {
         _sliceSignal.value = AsyncSlice<T>.idle();
+        return;
       }
+      // Publish the draft-overlaid value while a draft is active, using the
+      // same non-committing store.preview as previewValue, so sliceSignal
+      // consumers observe the preview without the store changing.
+      final draft = _editDraftSignal.value;
+      final value = draft == null || draft.isEmpty
+          ? doc.value
+          : _store.preview<T>(activeKey, draft).value;
+      _sliceSignal.value = AsyncSlice<T>.ready(value);
     } catch (e) {
       _sliceSignal.value = AsyncSlice<T>.failed(AppFailure.from(e));
     }
@@ -103,9 +148,20 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
   }
 
   /// Commit the active [editDraft] atomically to the store via [ZfaStore.applyPatch].
+  ///
+  /// The undo inverse is recorded only after the store write succeeds, so a
+  /// rejected patch leaves no stale entry on the undo stack. On failure the
+  /// slice is published as [AsyncSlice.failed] carrying the last committed
+  /// value as `staleData` and the error is rethrown; the failed slice stays
+  /// until the next successful state sync — a [preview], a successful
+  /// [commit]/[undo], or an [activeKey] change — clears it.
   void commit() {
     _assertNotDisposed();
     final draft = _editDraftSignal.value;
+    assert(
+      draft != null && draft.isNotEmpty,
+      'commit() called with no active edit draft — call preview() first.',
+    );
     if (draft == null || draft.isEmpty) return;
 
     try {
@@ -116,11 +172,13 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
           resourceId: '$activeKey',
         );
       }
-      // Record undo inverse before applying
+      // Compute the undo inverse before the write ...
       final undoPatch = draft.invert(docBefore.value);
-      _undoStack.add(undoPatch);
 
       _store.applyPatch<T>(activeKey, draft);
+      // ... but record it only once the write succeeded.
+      _undoStack.add((key: activeKey, patch: undoPatch));
+      _trimUndoStack();
       _editDraftSignal.value = null;
       _syncSlice();
     } catch (e) {
@@ -132,17 +190,27 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
   }
 
   /// Undo the last commit using patch inversion ([ZorphyPatch.invert]).
+  ///
+  /// The inverse is applied to the principal key it was committed against,
+  /// not necessarily the currently active key, and the entry is popped only
+  /// after the store applies it — a failed undo keeps the entry so a retry
+  /// after the entity is restored can still apply it.
   void undo() {
     _assertNotDisposed();
+    assert(
+      _undoStack.isNotEmpty,
+      'undo() called with an empty undo stack — nothing to undo.',
+    );
     if (_undoStack.isEmpty) return;
-    final undoPatch = _undoStack.removeLast();
+    final entry = _undoStack.last;
     try {
-      _store.applyPatch<T>(activeKey, undoPatch);
+      _store.applyPatch<T>(entry.key, entry.patch);
+      _undoStack.removeLast();
       _editDraftSignal.value = null;
       _syncSlice();
     } catch (e) {
       final failure = AppFailure.from(e);
-      final doc = _store.get<T>(activeKey);
+      final doc = _store.get<T>(entry.key);
       _sliceSignal.value = AsyncSlice<T>.failed(failure, staleData: doc?.value);
       rethrow;
     }
@@ -152,6 +220,8 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _storeWatch?.cancel();
+    _storeWatch = null;
     _activeQuerySignal.dispose();
     _activeKeySignal.dispose();
     _editDraftSignal.dispose();
