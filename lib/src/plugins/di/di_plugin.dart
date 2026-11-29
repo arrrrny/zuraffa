@@ -2067,7 +2067,30 @@ class DiPlugin extends FileGeneratorPlugin implements CliAwarePlugin {
       registrationCalls.add('registerSimulationBindings(getIt);');
     }
 
-    if (registrationCalls.isEmpty) {
+    // Issue #2254 (follow-up to #2165/#2247): connect the emitted per-entity
+    // `di/<entity>_module.dart` into the composition root. #2247 emits
+    // `register<Entity>Module(ZfaTypeRegistry registry)` but nothing called
+    // it and no template constructed a `ZfaTypeRegistry`, so
+    // `ZfaStore(registry: ...).backend<T>()` threw `No ZorphyEntityDescriptor
+    // registered for T` unless the app hand-wired the registry. Here the
+    // composition root constructs ONE registry, registers it into GetIt so
+    // the app's `ZfaStore` can reach it, and invokes every emitted module
+    // against it — the seam is now connected, not just emitted.
+    final moduleEntities = <String>[];
+    for (final file in files) {
+      if (file.type != 'di_module' || file.action == 'deleted') continue;
+      final fileName = path.basename(file.path);
+      if (!fileName.endsWith('_module.dart')) continue;
+      final entitySnake = fileName.substring(
+        0,
+        fileName.length - '_module.dart'.length,
+      );
+      if (entitySnake.isEmpty) continue;
+      moduleEntities.add(StringUtils.convertToPascalCase(entitySnake));
+      importPaths.add('${entitySnake}_module.dart');
+    }
+
+    if (registrationCalls.isEmpty && moduleEntities.isEmpty) {
       if (deletedPaths.isNotEmpty &&
           (await fileSystem.exists(mainIndexPath) ||
               files.any((f) => f.path == mainIndexPath))) {
@@ -2082,6 +2105,20 @@ class DiPlugin extends FileGeneratorPlugin implements CliAwarePlugin {
       return null;
     }
 
+    // The registry construction + per-entity module calls, as raw statement
+    // sources shared by both the fresh and the incremental emission paths so
+    // the two can never disagree (issue #2254). Empty when no module was
+    // emitted, leaving the composition root byte-identical to its pre-#2254
+    // shape for a feature with no Zorphy entity.
+    final moduleStatements = <String>[
+      if (moduleEntities.isNotEmpty) ...[
+        'final registry = ZfaTypeRegistry();',
+        'getIt.registerSingleton<ZfaTypeRegistry>(registry);',
+        for (final entity in moduleEntities)
+          'register${entity}Module(registry);',
+      ],
+    ];
+
     String content;
     if (await fileSystem.exists(mainIndexPath) && !options.force && !revert) {
       content = _updateIndexFile(
@@ -2090,6 +2127,7 @@ class DiPlugin extends FileGeneratorPlugin implements CliAwarePlugin {
         exportPaths: exportPaths,
         functionName: 'setupDependencies',
         registrationCalls: registrationCalls,
+        extraStatements: moduleStatements,
         revert: false,
         isMainIndex: true,
         coreImport: _coreImport,
@@ -2099,12 +2137,11 @@ class DiPlugin extends FileGeneratorPlugin implements CliAwarePlugin {
         ...exportPaths.map(Directive.export),
         ...importPaths.map(Directive.import),
       ];
-      final registrationStatements = registrationCalls
-          .map(
-            (call) =>
-                refer(call.split('(').first).call([refer('getIt')]).statement,
-          )
-          .toList();
+      final registrationStatements = <Code>[
+        for (final call in registrationCalls)
+          refer(call.split('(').first).call([refer('getIt')]).statement,
+        for (final statement in moduleStatements) Code(statement),
+      ];
       content = registrationBuilder.buildIndexFile(
         functionName: 'setupDependencies',
         registrations: registrationStatements,
@@ -2129,6 +2166,7 @@ class DiPlugin extends FileGeneratorPlugin implements CliAwarePlugin {
     required List<String> exportPaths,
     required String functionName,
     required List<String> registrationCalls,
+    List<String> extraStatements = const [],
     bool revert = false,
     bool isMainIndex = false,
     String? coreImport,
@@ -2187,6 +2225,21 @@ class DiPlugin extends FileGeneratorPlugin implements CliAwarePlugin {
         source: content,
         functionName: functionName,
         memberSource: registration,
+      );
+      final result = revert
+          ? appendExecutor.undo(request)
+          : appendExecutor.execute(request);
+      content = result.source;
+    }
+
+    // Issue #2254: the registry construction + per-entity module calls, appended
+    // after the category registrations so the incremental (force:false) path
+    // connects the module seam exactly as the full regeneration does.
+    for (final statement in extraStatements) {
+      final request = AppendRequest.functionStatement(
+        source: content,
+        functionName: functionName,
+        memberSource: statement,
       );
       final result = revert
           ? appendExecutor.undo(request)
