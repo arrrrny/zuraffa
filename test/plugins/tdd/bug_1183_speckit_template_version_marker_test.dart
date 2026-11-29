@@ -46,7 +46,6 @@ void main() {
 
   tearDown(() {
     if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
-    exitCode = 0;
   });
 
   group('bug #1183 — the speckit spec template ships the treaty pin', () {

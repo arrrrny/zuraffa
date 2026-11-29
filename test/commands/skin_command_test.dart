@@ -13,7 +13,7 @@ import 'package:zuraffa/src/cli/exit_protocol.dart';
 import 'package:zuraffa/src/plugins/skin/commands/skin_command.dart';
 import 'package:zuraffa/src/plugins/skin/skin_plugin.dart';
 
-import '../helpers/exit_span_mutex.dart';
+import '../helpers/exit_code_scope.dart';
 
 Future<String> captureOutput(Future<void> Function() body) async {
   final output = <String>[];
@@ -54,18 +54,18 @@ dependencies:
   });
 
   Future<(String, int)> runSkin(List<String> args) async {
-    // The bare `CommandRunner` dispatch sets the PROCESS-GLOBAL
-    // `dart:io exitCode` and this suite reads the global right after —
-    // no CliRunner snapshot protects the pair. Hold the same
-    // cross-isolate exit-span lock the runner's reset/snapshot/re-apply
-    // spans use (issue #1632 dart_core lane): a sibling dispatch landing
-    // in the gap between the command's write and the read below returned
-    // a sibling's code (observed: expected 0, got a sibling's 1).
-    await ExitSpanMutex.acquire();
-    try {
-      exitCode = 0;
-      // Spec 1276: the `zfa skin` group is the skin plugin's command, with
-      // the runtime auditor subcommands (kit/verify/drive) mounted on it.
+    // Issue #2221: the bare `CommandRunner` dispatch sets the PROCESS-GLOBAL
+    // `dart:io exitCode`. Run the dispatch inside [withCapturedExitCode] —
+    // the hermetic span that resets the global, runs the body, reads the
+    // dispatched code back, and restores the global, all under the SAME
+    // cross-isolate exit-span lock CliRunner holds (issue #1632). A sibling
+    // dispatch can no longer clobber the value this run produced (observed:
+    // expected 0, got a sibling's 1).
+    //
+    // Spec 1276: the `zfa skin` group is the skin plugin's command, with the
+    // runtime auditor subcommands (kit/verify/drive) mounted on it.
+    final output = <String>[];
+    final code = await withCapturedExitCode(() async {
       final runner = CommandRunner<void>('zfa', 'test')
         ..addCommand(
           SkinCommand(
@@ -73,11 +73,9 @@ dependencies:
             projectRoot: projectRoot,
           ),
         );
-      final output = await captureOutput(() => runner.run(['skin', ...args]));
-      return (output, exitCode);
-    } finally {
-      ExitSpanMutex.release();
-    }
+      output.add(await captureOutput(() => runner.run(['skin', ...args])));
+    });
+    return (output.join('\n'), code);
   }
 
   String kitPath() =>

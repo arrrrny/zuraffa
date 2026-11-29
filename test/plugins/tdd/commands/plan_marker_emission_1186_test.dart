@@ -14,6 +14,8 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:zuraffa/src/cli/cli_runner.dart';
 
+import '../../../helpers/project_root.dart';
+
 /// A spec shaped like the speckit template's output: a widget-observable
 /// acceptance scenario with NO `**Type**` marker, and an FR traced to a
 /// declared Layer Contracts row (so the FR lane is declared and the
@@ -493,37 +495,42 @@ How to write a scenario:
   );
 
   group('#1186: the speckit spec template emits the strict grammar', () {
-    final repoTemplate = File(
-      '.specify/templates/spec-template.md',
-    ).readAsStringSync();
+    // Resolved from the CWD-INDEPENDENT repo root (#2221): a relative
+    // path here reads whatever tree the process CWD happens to be in,
+    // and under the bounded parallel lane a sibling suite's chdir window
+    // can own that CWD while this isolate loads.
+    Future<String> repoTemplate() async {
+      final root = await findProjectRoot();
+      return File(
+        p.join(root, '.specify', 'templates', 'spec-template.md'),
+      ).readAsString();
+    }
 
-    test('scenario examples carry the `**Type**` marker', () {
-      expect(repoTemplate, contains('**Type**:'));
+    test('scenario examples carry the `**Type**` marker', () async {
+      expect(await repoTemplate(), contains('**Type**:'));
     });
 
-    test('the template declares a `## Layer Contracts` section', () {
+    test('the template declares a `## Layer Contracts` section', () async {
       expect(
-        repoTemplate,
+        await repoTemplate(),
         contains(RegExp(r'^## Layer Contracts', multiLine: true)),
       );
     });
 
-    test('the Key Entities heading parses (bare heading, no suffix)', () {
+    test('the Key Entities heading parses (bare heading, no suffix)', () async {
       // The suffixed form `### Key Entities *(include if...)*` never
       // matched the parser's `key entities$` heading — the same
       // template-drift family as the version marker (#1183).
+      final template = await repoTemplate();
       expect(
-        repoTemplate,
+        template,
         contains(RegExp(r'^#{1,6} Key Entities\s*$', multiLine: true)),
       );
-      expect(
-        repoTemplate,
-        isNot(contains('*(include if feature involves data)*')),
-      );
+      expect(template, isNot(contains('*(include if feature involves data)*')));
     });
 
-    test('FR examples show the `traces:` continuation grammar', () {
-      expect(repoTemplate, contains('traces:'));
+    test('FR examples show the `traces:` continuation grammar', () async {
+      expect(await repoTemplate(), contains('traces:'));
     });
   });
 }

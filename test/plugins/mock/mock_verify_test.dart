@@ -33,16 +33,13 @@ import 'mock_cli_guard.dart';
 
 void main() {
   late Directory tempDir;
-  var exitCodeAtEntry = 0;
 
   setUp(() async {
-    exitCodeAtEntry = CliRunner.lastDispatchedExitCode;
     tempDir = await Directory.systemTemp.createTemp('mock_verify_1121_');
     await _scaffoldProduct(tempDir.path);
   });
 
   tearDown(() async {
-    exitCode = exitCodeAtEntry;
     // Restore the production analyze runner (static test seam).
     MockCertifier.analyzeRunnerOverride = null;
     if (tempDir.existsSync()) {
@@ -155,7 +152,6 @@ void main() {
       () async {
         greenAnalyze();
         await runCli(['mock', 'create', 'Product']);
-        exitCode = exitCodeAtEntry;
 
         final before = treeSnapshot();
         final out = await runCli(['mock', 'verify', 'Product']);
@@ -182,7 +178,6 @@ void main() {
       () async {
         greenAnalyze();
         await runCli(['mock', 'create', 'Product']);
-        exitCode = exitCodeAtEntry;
         await driftMockByRemoving('update');
 
         final out = await runCli(['mock', 'verify', 'Product']);
@@ -225,7 +220,6 @@ void main() {
     test('A4: --json on a conforming mock → canonical pass envelope', () async {
       greenAnalyze();
       await runCli(['mock', 'create', 'Product']);
-      exitCode = exitCodeAtEntry;
 
       final out = await runCli(['mock', 'verify', 'Product', '--json']);
 
@@ -256,7 +250,6 @@ void main() {
     test('A4b: --json on a drifted mock → canonical fail envelope', () async {
       greenAnalyze();
       await runCli(['mock', 'create', 'Product']);
-      exitCode = exitCodeAtEntry;
       await driftMockByRemoving('update');
 
       final out = await runCli(['mock', 'verify', 'Product', '--json']);
@@ -292,7 +285,6 @@ void main() {
       () async {
         greenAnalyze();
         await runCli(['mock', 'create', 'Product']);
-        exitCode = exitCodeAtEntry;
 
         // A committed spec-1001 receipt (the `--certify` artifact) makes the
         // per-method certification status visible to explain.
@@ -360,7 +352,6 @@ void main() {
       () async {
         greenAnalyze();
         await runCli(['mock', 'create', 'Product']);
-        exitCode = exitCodeAtEntry;
         await driftMockByRemoving('update');
 
         final out = await runCli(['mock', 'explain', 'Product']);
@@ -384,7 +375,6 @@ void main() {
     test('A6: --json carries the full report under details.explain', () async {
       greenAnalyze();
       await runCli(['mock', 'create', 'Product']);
-      exitCode = exitCodeAtEntry;
       await addSelectorAndBinding();
 
       final out = await runCli(['mock', 'explain', 'Product', '--json']);

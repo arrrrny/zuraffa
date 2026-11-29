@@ -236,7 +236,7 @@ Future<void> main(List<String> args) async {
 }
 ''');
 
-    final result = await Process.run('dart', [
+    final result = await Process.run(Platform.resolvedExecutable, [
       '--packages=${p.join(repoRoot, '.dart_tool', 'package_config.json')}',
       child.path,
       fixture,

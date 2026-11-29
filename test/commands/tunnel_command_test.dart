@@ -14,6 +14,8 @@ import 'package:zuraffa/src/tunnel/endpoint_auth_probe.dart';
 import 'package:zuraffa/src/tunnel/tunnel_state.dart';
 import 'package:zuraffa/src/tunnel/tunnel_supervisor.dart';
 
+import '../helpers/exit_code_scope.dart';
+
 /// `zfa tunnel` command-level behavior: usage/validation refusals, the
 /// unauthenticated-endpoint guard, status, and the guarded happy path with
 /// an injected fake cloudflared. The tunnel LIFECYCLE itself (spawn, URL
@@ -32,7 +34,6 @@ void main() {
   });
 
   tearDown(() async {
-    exitCode = 0;
     if (server != null) {
       try {
         await server!.close(force: true);
@@ -181,32 +182,33 @@ void main() {
       EndpointProbeResult probeResult = EndpointProbeResult.unauthenticated,
     }) async {
       final buffer = StringBuffer();
-      // The command resolves its TunnelState from Directory.current at
-      // construction — chdir into the sandbox BEFORE building it (the
-      // CliRunner path does this via -C).
-      final prior = Directory.current;
-      Directory.current = tmp.path;
-      try {
-        final cr = CommandRunner<void>('zfa-test', 'test')
-          ..addCommand(
-            TunnelCommand(
-              TunnelPlugin(outputDir: 'lib/src'),
-              locator: StubLocator('/fake/cloudflared'),
-              probe: EndpointProbeStub(probeResult),
-              processFactory: (executable, arguments) async => fake,
-              interrupt: interrupt,
-            ),
-          );
-        final exit = await runZoned(
-          () => cr.run(['tunnel', ...args]).then((_) => exitCode),
+      // The state file location is resolved through the injected
+      // TunnelState — no chdir at all (#2221: a Directory.current
+      // assignment is process-global; the explicit projectRoot is the
+      // path-independent shape the B15 pin requires).
+      final cr = CommandRunner<void>('zfa-test', 'test')
+        ..addCommand(
+          TunnelCommand(
+            TunnelPlugin(outputDir: 'lib/src'),
+            locator: StubLocator('/fake/cloudflared'),
+            probe: EndpointProbeStub(probeResult),
+            processFactory: (executable, arguments) async => fake,
+            interrupt: interrupt,
+            state: TunnelState(projectRoot: tmp.path),
+          ),
+        );
+      // The hermetic exit span (#2221): the bare dispatch's
+      // `exitCode` write is captured per-call — the process global
+      // is never read back here, and never left clobbered.
+      final exit = await withCapturedExitCode(
+        () => runZoned(
+          () => cr.run(['tunnel', ...args]),
           zoneSpecification: ZoneSpecification(
             print: (self, parent, zone, line) => buffer.writeln(line),
           ),
-        );
-        return (exit: exit, output: buffer.toString());
-      } finally {
-        Directory.current = prior;
-      }
+        ),
+      );
+      return (exit: exit, output: buffer.toString());
     }
 
     test(

@@ -198,7 +198,6 @@ Column(
 
     tearDown(() {
       fx.dispose();
-      exitCode = 0;
     });
 
     Future<String> runView({String? id = 'A-001'}) async {

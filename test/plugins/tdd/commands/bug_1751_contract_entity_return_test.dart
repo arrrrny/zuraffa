@@ -211,7 +211,6 @@ environment:
 
   tearDown(() {
     if (tmp.existsSync()) tmp.deleteSync(recursive: true);
-    exitCode = 0;
   });
 
   test("an entity return on disk gets a real return-type case (the issue's "
