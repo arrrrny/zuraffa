@@ -128,7 +128,9 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
           ? doc.value
           : _store.preview<T>(activeKey, draft).value;
       _sliceSignal.value = AsyncSlice<T>.ready(value);
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       _sliceSignal.value = AsyncSlice<T>.failed(AppFailure.from(e));
     }
   }
@@ -141,9 +143,9 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
       _store.preview<T>(activeKey, draftPatch);
       _editDraftSignal.value = draftPatch;
       _syncSlice();
-    } catch (e) {
+    } catch (e, st) {
       _sliceSignal.value = AsyncSlice<T>.failed(AppFailure.from(e));
-      rethrow;
+      Error.throwWithStackTrace(e, st);
     }
   }
 
@@ -190,11 +192,11 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
       _trimUndoStack();
       _editDraftSignal.value = null;
       _syncSlice();
-    } catch (e) {
+    } catch (e, st) {
       final failure = AppFailure.from(e);
       final doc = _store.get<T>(activeKey);
       _sliceSignal.value = AsyncSlice<T>.failed(failure, staleData: doc?.value);
-      rethrow;
+      Error.throwWithStackTrace(e, st);
     }
   }
 
@@ -217,11 +219,11 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
       _undoStack.removeLast();
       _editDraftSignal.value = null;
       _syncSlice();
-    } catch (e) {
+    } catch (e, st) {
       final failure = AppFailure.from(e);
       final doc = _store.get<T>(entry.key);
       _sliceSignal.value = AsyncSlice<T>.failed(failure, staleData: doc?.value);
-      rethrow;
+      Error.throwWithStackTrace(e, st);
     }
   }
 

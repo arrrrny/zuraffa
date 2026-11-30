@@ -254,7 +254,9 @@ class OtelLogExporter {
       } else {
         ok = true;
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       _logger.warning('OTel log export failed: $e');
     }
 

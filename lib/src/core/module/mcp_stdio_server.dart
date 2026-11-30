@@ -104,7 +104,9 @@ class McpStdioServer {
     try {
       request = jsonDecode(line) as Map<String, dynamic>;
       requestId = request['id'];
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       _emit({
         'jsonrpc': '2.0',
         'error': {'code': -32700, 'message': 'Parse error: $e'},

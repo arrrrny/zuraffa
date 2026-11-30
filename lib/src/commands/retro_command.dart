@@ -177,7 +177,9 @@ class RetroScanCommand extends Command<void> {
       }
       final decoded = jsonDecode(result.stdout as String);
       issues = (decoded as List).cast<Map<String, dynamic>>();
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('Failed to run gh: $e');
       exitCode = 1;
       return;

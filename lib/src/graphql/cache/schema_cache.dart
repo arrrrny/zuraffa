@@ -198,7 +198,9 @@ class SchemaCache {
     final GqlSchema schema;
     try {
       schema = GqlSchema.fromIntrospection(data);
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       throw SchemaCacheError(
         "Pulled schema for '$name' is malformed and was NOT written: $e",
       );

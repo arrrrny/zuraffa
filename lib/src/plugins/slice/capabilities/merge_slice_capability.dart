@@ -149,7 +149,9 @@ class MergeSliceCapability implements ZuraffaCapability {
         args: args,
         changes: changes,
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return EffectReport(
         planId: 'merge-$sliceName',
         pluginId: 'slice',

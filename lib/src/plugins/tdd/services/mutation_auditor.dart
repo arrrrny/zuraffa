@@ -722,7 +722,9 @@ class MutationAuditor {
       // (the verifier owns the kill), so this branch is the one an
       // injected `runMutation` reaches — the same verdict either way.
       notAssessedReason = 'mutation run timed out: $e';
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       notAssessedReason = 'mutation audit failed: $e';
     } finally {
       // Always restore, even on interrupt (FR-021).

@@ -284,7 +284,9 @@ class UseCaseCreateCommand extends Command<void> {
       }
       exitCode = ExitProtocol.failure;
       return;
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // Surface any other failure (I/O, parse, ...) verbatim instead of
       // mislabeling it as a service-method resolution refusal (#1863 review).
       final msg = e.toString();
@@ -667,7 +669,9 @@ class UseCaseCreateCommand extends Command<void> {
       final store = ReceiptStore(projectRoot: projectRoot);
       final written = await store.saveCapability(receipt);
       return _projectRelativePosix(written.path, projectRoot);
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('⚠️  Generation receipt not written: $e');
       return null;
     }

@@ -183,7 +183,9 @@ class CutSliceCapability implements ZuraffaCapability {
         args: args,
         changes: changes,
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return EffectReport(
         planId: 'cut-$sliceName',
         pluginId: 'slice',

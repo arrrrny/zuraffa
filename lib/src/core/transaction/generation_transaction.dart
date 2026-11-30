@@ -109,7 +109,9 @@ class GenerationTransaction {
         conflicts: const [],
         errors: const [],
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       for (final operation in applied.reversed) {
         try {
           await operation.rollback(fileSystem: fileSystem);

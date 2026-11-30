@@ -79,7 +79,9 @@ class ZapClient {
           errors.add(ZapError.fromValidated(message));
           break;
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // A line that decodes but violates the typed contract must not
       // kill the stream — the reference client never dies on a bad
       // line; it drops the offender and keeps consuming.

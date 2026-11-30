@@ -67,7 +67,9 @@ class RouteDDAPlugin extends ZorphyDecoratorPlugin {
             _generator = RouteGenerator(packageName: name);
           }
         }
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         // Silently ignore errors reading pubspec
       }
     }

@@ -290,7 +290,9 @@ class McpSseServer {
     Map<String, dynamic> rpc;
     try {
       rpc = jsonDecode(body) as Map<String, dynamic>;
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       request.response
         ..statusCode = HttpStatus.badRequest
         ..write('Invalid JSON: $e')

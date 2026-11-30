@@ -68,7 +68,9 @@ class CycleLogTerminalReceipt {
         files: {p.join(featureDir, 'tdd', 'cycle-log.md'): 'update'},
         input: {'sanctioned': true, 'terminal': true},
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       stderr.writeln(
         'zfa $command: warning: terminal cycle-log receipt not written '
         '($e) — re-run to restore the provenance record (issue #1327).',

@@ -135,7 +135,9 @@ class ServiceConformanceChecker {
     final String expectedSource;
     try {
       expectedSource = await const ServiceInterfaceBuilder().build(config);
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return ServiceConformanceResult(
         ok: false,
         serviceClass: config.effectiveService ?? '${config.name}Service',

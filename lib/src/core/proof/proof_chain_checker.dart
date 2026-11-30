@@ -869,7 +869,9 @@ class ProofChainChecker {
             ),
           );
         }
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         // The gate refusing to run (missing entity source, unreadable
         // config) is a gap, not a crash.
         items.add(

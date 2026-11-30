@@ -362,7 +362,9 @@ class RouteCreateCommand extends Command<void> {
           },
         );
         envelope.receipts.add(_projectRelative(receiptFile.path));
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         // Best-effort by design (entity_command precedent): the artifacts
         // exist; a receipt-write failure degrades to a warning.
         print('⚠️  Routes receipt not written: $e');

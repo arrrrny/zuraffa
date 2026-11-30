@@ -380,7 +380,9 @@ class SkinKitCommand extends Command<void> {
             ),
           );
         }
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         // Best-effort (#996): the artifacts exist; never fail here.
         stderr.writeln('⚠️  skin kit receipt not written: $e');
       }

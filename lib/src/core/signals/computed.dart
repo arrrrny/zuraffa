@@ -43,7 +43,7 @@ class Computed<T> implements ReadonlySignal<T> {
     for (final dep in _dependencies) {
       try {
         _subscriptions.add(dep.listen((_) => _markDirty()));
-      } catch (e) {
+      } catch (e, st) {
         // A disposed dependency throws from `listen` and the caller never
         // receives this Computed, so nobody can dispose it: release the
         // subscriptions already taken before propagating.
@@ -51,7 +51,7 @@ class Computed<T> implements ReadonlySignal<T> {
           sub.cancel();
         }
         _subscriptions.clear();
-        rethrow;
+        Error.throwWithStackTrace(e, st);
       }
     }
   }
@@ -178,11 +178,11 @@ class Computed<T> implements ReadonlySignal<T> {
         _lastDelivered = _value;
         _hasDelivered = true;
       }
-    } catch (e) {
+    } catch (e, st) {
       // Eager delivery failed — remove the registration before propagating
       _listeners.remove(listener);
       _listenerEpoch++;
-      rethrow;
+      Error.throwWithStackTrace(e, st);
     }
     return SignalSubscription(() {
       _listeners.remove(listener);

@@ -655,7 +655,9 @@ class ApiBridgeBuilder {
     final Map<String, dynamic> json;
     try {
       json = jsonDecode(args['args'] ?? '{}') as Map<String, dynamic>;
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return ZuraffaApiBridge.errorResponse('deserialization', e.toString());
     }
     json.putIfAbsent('id', () => DateTime.now().microsecondsSinceEpoch.toString());
@@ -692,7 +694,9 @@ class ApiBridgeBuilder {
     final Map<String, dynamic> json;
     try {
       json = jsonDecode(args['args'] ?? '{}') as Map<String, dynamic>;
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return ZuraffaApiBridge.errorResponse('deserialization', e.toString());
     }
     json.putIfAbsent('id', () => DateTime.now().microsecondsSinceEpoch.toString());

@@ -458,7 +458,9 @@ class TestPlugin extends FileGeneratorPlugin implements CliAwarePlugin {
     );
     try {
       await TestReceiptStore(projectRoot: projectRoot).write(receipt);
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // A receipt write failure must never mask a green generation, but
       // it is never silent either.
       print('  ⚠️  Failed to write test receipt for ${config.name}: $e');

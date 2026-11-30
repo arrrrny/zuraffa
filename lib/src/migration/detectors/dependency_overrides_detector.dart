@@ -97,7 +97,9 @@ class DependencyOverridesDetector extends MigrationDetector {
           );
         }
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // If YAML parsing fails, return empty findings
       return DetectorResult(detectorId: detectorId, findings: findings);
     }

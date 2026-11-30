@@ -1770,7 +1770,9 @@ class Platform@@PASCAL@@Envelope {
         'The platform call exceeded the timeout window.',
         recoverable: true,
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       if (isTypedError != null && isTypedError!(e)) rethrow;
       throw onTyped(
         'channel_error',

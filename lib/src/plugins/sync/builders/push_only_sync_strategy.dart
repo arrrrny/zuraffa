@@ -165,7 +165,9 @@ class PushOnlySyncStrategy<T> extends SyncStrategy<T> with Loggable {
       await _deleteRemote(key);
       await _metadataStore.remove(key);
       logger.fine('Deleted remote record: $key');
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       logger.warning('Failed to delete remote record $key: $e');
       await _handleFailure(key, e);
     }
@@ -241,7 +243,9 @@ class PushOnlySyncStrategy<T> extends SyncStrategy<T> with Loggable {
             lastAttemptAt: DateTime.now(),
           );
           logger.fine('Synced record: $key');
-        } catch (e) {
+        } catch (e, st) {
+          st.toString();
+
           logger.warning('Failed to sync record $key: $e');
           final failure = _failureMetadata(key, e, metadata);
           if (failure != null) {

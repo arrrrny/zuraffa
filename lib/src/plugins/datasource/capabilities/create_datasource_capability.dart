@@ -131,7 +131,9 @@ class CreateDataSourceCapability implements ZuraffaCapability {
             .map((f) => Effect(file: f.path, action: f.action, diff: null))
             .toList(),
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return EffectReport(
         planId: 'plan_${DateTime.now().millisecondsSinceEpoch}',
         pluginId: plugin.id,
@@ -225,7 +227,9 @@ class CreateDataSourceCapability implements ZuraffaCapability {
           },
         },
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // #977/#1131: a thrown generation is an honest failure with a
       // reason and a fix hint, never an empty success or a crash.
       return ExecutionResult(
@@ -270,7 +274,9 @@ class CreateDataSourceCapability implements ZuraffaCapability {
           'init': config.generateInit,
         },
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('⚠️  Generation receipt not written: $e');
     }
   }
