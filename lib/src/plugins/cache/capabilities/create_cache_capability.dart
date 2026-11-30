@@ -1,6 +1,6 @@
 import 'package:path/path.dart' as path;
 
-import '../../../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../../../core/plugin_system/capability.dart';
 import '../../../models/generated_file.dart';
 import '../../../utils/string_utils.dart';

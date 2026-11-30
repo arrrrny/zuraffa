@@ -1,7 +1,5 @@
 import '../module/interceptor.dart';
-import '../signals/signal_result.dart';
-import '../usecase/zuraffa_usecase.dart';
-import '../context/zuraffa_context.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 
 /// A [ZuraffaUseCase] subclass that supports interceptor pipeline
 /// integration.
