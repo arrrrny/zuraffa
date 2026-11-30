@@ -432,14 +432,9 @@ abstract class \$User {
 
   group('profile check (U10)', () {
     test(
-      'U10: missing profile fails suggesting tdd init; fix creates it',
+      'U10: missing profile fails; issue #2169 removed the tdd-init heal',
       () async {
         final dir = await _sandbox();
-        // The branch version is unpublished, so heal against this checkout.
-        // The root comes from the CWD-INDEPENDENT resolver (#2221):
-        // Directory.current under the bounded parallel lane can be inside
-        // a sibling suite's chdir window while this pubspec is written,
-        // and a path-dependency pointing there cannot resolve.
         await _writePubspec(
           dir,
           zuraffa: '{path: ${jsonEncode(await findProjectRoot())}}',
@@ -451,16 +446,18 @@ abstract class \$User {
         ).runAll(fix: false);
         final profile = _pick(results, 'profile');
         expect(profile.status, DoctorCheckStatus.fail);
-        expect(profile.suggestedFix, 'zfa tdd init');
+        expect(profile.suggestedFix, contains('tdd-profile.md'));
 
+        // The `zfa tdd init` heal was removed with the tdd plugin (#2169);
+        // a fix pass no longer creates the profile.
         final fixed = await DoctorChecksRunner(
           projectDir: dir.path,
         ).runAll(fix: true);
         final after = _pick(fixed, 'profile');
-        expect(after.status, DoctorCheckStatus.fixed);
+        expect(after.status, DoctorCheckStatus.fail);
         expect(
           File('${dir.path}/.specify/memory/tdd-profile.md').existsSync(),
-          isTrue,
+          isFalse,
         );
       },
     );
