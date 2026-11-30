@@ -2236,7 +2236,7 @@ class RunDriverCore {
       // that immediately follows the token line — the branched wording is
       // dynamic, so the token is the only stable key).
       if (step == 'gen' && result.success) {
-        _forwardGuardOnlyWarning(result.output);
+        forwardGuardOnlyWarning(result.output);
       }
 
       // Issue #1652: a make that green-applied just certified the current
@@ -2297,7 +2297,7 @@ class RunDriverCore {
           final adopted = result.outcome == 'adopted';
           final placeholderReDrive = result.outcome == 'adopted-placeholder';
           final adoptedInterrupted = result.outcome == 'adopted-interrupted';
-          if (!await _hasEvidence(evidence.greenEvidence, row.id)) {
+          if (!await hasEvidence(evidence.greenEvidence, row.id)) {
             await CycleLog(featureDir).append(
               CycleLogEntry(
                 behaviorId: row.id,
@@ -3804,7 +3804,7 @@ class RunDriverCore {
   /// `--> fix:` line that immediately follows it — via the shared
   /// [guardOnlyWarningLinesToForward] scanner. The scan stays surgical:
   /// never a dump of the whole captured output.
-  void _forwardGuardOnlyWarning(String output) {
+  void forwardGuardOnlyWarning(String output) {
     for (final line in guardOnlyWarningLinesToForward(output)) {
       print(line);
     }
@@ -3855,18 +3855,18 @@ class RunDriverCore {
   }) async {
     switch (step) {
       case 'verify-red':
-        if (!await _hasEvidence(evidence.redEvidence, behaviorId)) {
+        if (!await hasEvidence(evidence.redEvidence, behaviorId)) {
           return 'verify-red certified but no red evidence entry exists for '
               '"$behaviorId" in tdd/cycle-log.md';
         }
       case 'make':
-        if (!await _hasEvidence(evidence.greenEvidence, behaviorId)) {
+        if (!await hasEvidence(evidence.greenEvidence, behaviorId)) {
           return 'make reported green but no green evidence entry exists for '
               '"$behaviorId" in tdd/cycle-log.md';
         }
       case 'refactor':
-        final hasRed = await _hasEvidence(evidence.redEvidence, behaviorId);
-        final hasGreen = await _hasEvidence(evidence.greenEvidence, behaviorId);
+        final hasRed = await hasEvidence(evidence.redEvidence, behaviorId);
+        final hasGreen = await hasEvidence(evidence.greenEvidence, behaviorId);
         // Issue #1542: red is defined out of existence for two classes —
         // (a) the CONTRACT lane, whose verify-red verdict is BLOCKED,
         // never a certified red (issue #1007); (b) the born-green hand
@@ -3896,13 +3896,6 @@ class RunDriverCore {
         }
     }
     return null;
-  }
-
-  Future<bool> _hasEvidence(
-    Future<Set<String>> Function() evidence,
-    String behaviorId,
-  ) async {
-    return (await evidence()).contains(behaviorId);
   }
 
   // -------------------------------------------------------------------
@@ -4206,6 +4199,11 @@ class RunDriverCore {
   /// hides the failing pass the operator needs.
   static const int _consoleExcerptLines = 10;
 
+  /// Issue #1412: the diagnostic excerpt of [output] — the compact
+  /// (blank-line-stripped) tail, routed through the SAME `_outputTail`
+  /// helper the cycle-log/journal paths record so there is no second tail
+  /// implementation and the honest truncation marker rides along. Empty
+  /// output prints nothing.
   void _printOutputExcerpt(String output) {
     // Issue #1412: the excerpt is the diagnostic TAIL, routed through the
     // SAME _outputTail helper the cycle-log/journal paths record (no
