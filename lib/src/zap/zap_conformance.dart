@@ -278,7 +278,9 @@ abstract final class ZapConformance {
           'verifyReceipt: verdict + checks + digest all agree',
         ),
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       checks.add(
         ZapConformanceCheck(
           'session:reference-client',
@@ -314,7 +316,9 @@ abstract final class ZapConformance {
           'a passing red flips the receipt to fail with the rule named',
         ),
       ];
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return [
         ZapConformanceCheck(
           'session:discipline-fail',
@@ -404,7 +408,9 @@ abstract final class ZapConformance {
                 : 'schema DRIFTED (bytes differ from the canonical export)',
           ),
         );
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         checks.add(ZapConformanceCheck(name, false, 'unreadable: $e'));
       }
     }
@@ -429,7 +435,9 @@ abstract final class ZapConformance {
                 : 'golden DRIFTED (bytes differ from the canonical export)',
           ),
         );
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         checks.add(ZapConformanceCheck(name, false, 'unreadable: $e'));
       }
     }

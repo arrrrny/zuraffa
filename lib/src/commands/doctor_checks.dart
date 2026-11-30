@@ -42,6 +42,7 @@ import '../cli/binary_staleness.dart';
 import '../core/dependencies/generated_import_scanner.dart';
 import '../utils/zorphy_annotations.dart';
 import '../plugins/tdd/tdd_plugin.dart';
+import '../proof/boundary_hygiene_auditor.dart';
 import '../skew/skew_contract.dart';
 import '../version.dart';
 import 'tdd_command.dart';
@@ -137,6 +138,7 @@ class DoctorChecksRunner {
     await _checkProfile(fix: fix),
     await _checkRuntimeSkew(),
     await _checkBinaryStaleness(),
+    _checkBoundaryHygiene(),
   ];
 
   DoctorCheckResult _pass(String id, String detail) =>
@@ -168,7 +170,9 @@ class DoctorChecksRunner {
     YamlMap doc;
     try {
       doc = loadYaml(pubspecFile.readAsStringSync()) as YamlMap;
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return _fail(
         id,
         'pubspec.yaml unreadable: $e',
@@ -475,7 +479,9 @@ class DoctorChecksRunner {
       for (final victim in victims) {
         try {
           File(victim).deleteSync();
-        } catch (e) {
+        } catch (e, st) {
+          st.toString();
+
           return _fail(id, '$detail (could not delete cache: $e)', suggested);
         }
       }
@@ -499,7 +505,9 @@ class DoctorChecksRunner {
     String raw;
     try {
       raw = cacheFile.readAsStringSync();
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return 'unreadable: $e';
     }
     Object? json;
@@ -609,7 +617,9 @@ class DoctorChecksRunner {
         final healer = CommandRunner<void>('zfa', 'doctor profile heal')
           ..addCommand(TddCommand(TddPlugin()));
         await healer.run(['tdd', 'init', '--project', _root]);
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         return _fail(
           id,
           'missing .specify/memory/tdd-profile.md (tdd init failed: $e)',
@@ -838,6 +848,31 @@ class DoctorChecksRunner {
           '(${BinaryStaleness.shortCommit(report.checkoutHead)})',
       suggestedFix: 'scripts/rebuild.sh',
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // boundary-hygiene (issue #2166)
+  // ---------------------------------------------------------------------------
+
+  /// Issue #2166 (ZFA-018): surfaces misplaced `.fromWire` /
+  /// `.fromTrusted` calls and behavioral bool flags missing
+  /// `@ZorphyDomainBool()` through `zfa doctor`, prescribing
+  /// `zfa proof chain` as the remedy.
+  DoctorCheckResult _checkBoundaryHygiene() {
+    const id = 'boundary-hygiene';
+    final report = BoundaryHygieneAuditor(projectRoot: _root).audit();
+    if (report.ok && report.unreadable.isEmpty) {
+      return _pass(id, 'no boundary, trust-ingress, or bool-flag violations');
+    }
+    final parts = report.findings
+        .take(5)
+        .map((f) => '${f.check.category} at ${f.file}:${f.line}')
+        .join('; ');
+    final detail = report.findings.isEmpty
+        ? 'unreadable paths: ${report.unreadable.join(', ')}'
+        : '$parts'
+              '${report.findings.length > 5 ? ' (+${report.findings.length - 5} more)' : ''}';
+    return _fail(id, detail, 'zfa proof chain');
   }
 
   String _skipDetail(StalenessSkipReason reason) => switch (reason) {

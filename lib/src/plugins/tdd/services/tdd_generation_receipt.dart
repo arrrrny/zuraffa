@@ -108,7 +108,9 @@ class TddGenerationReceipts {
         files: files,
         input: input,
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       stderr.writeln(
         'zfa $command: warning: proof receipt not written '
         '($e) — re-run to restore the provenance record.',

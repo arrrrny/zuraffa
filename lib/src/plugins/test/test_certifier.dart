@@ -176,7 +176,9 @@ class ProcessScopedAnalyzer implements ScopedAnalyzer {
         ran: true,
         errors: ScopedAnalyzer.parseMachineLines(lines),
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // The analyzer itself could not run — that is NOT a pass.
       return ScopedAnalysisResult(
         ran: false,

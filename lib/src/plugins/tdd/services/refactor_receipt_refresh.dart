@@ -129,7 +129,9 @@ class RefactorReceiptRefresh {
         changedPaths: changedPaths,
         passes: passes,
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       stderr.writeln(
         'zfa tdd refactor: warning: proof receipt refresh not written '
         '($e) — re-run to restore the provenance record (issue #1311).',

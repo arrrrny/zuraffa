@@ -154,7 +154,9 @@ class McpUseCaseTool<T extends Object?, P extends Object?>
     final P params;
     try {
       params = decode(arguments);
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // The MCP client is untrusted: a malformed payload is a
       // tool-level error, never an exception across the boundary.
       return McpToolResult.error('Invalid arguments for tool "$name": $e');
@@ -178,7 +180,9 @@ class McpUseCaseTool<T extends Object?, P extends Object?>
         }
         return McpToolResult.ok(encoded?.toString() ?? '');
       }, (failure) => McpToolResult.error(failure.toString()));
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // UseCase.call already wraps execute failures in AppFailure; this
       // guards adapter-level surprises (e.g. a throwing custom encode).
       return McpToolResult.error(e.toString());
