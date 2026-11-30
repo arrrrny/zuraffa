@@ -89,6 +89,7 @@ import '../services/widget_scaffold.dart'
 import '../services/tdd_transaction.dart';
 import '../../../core/dependencies/builder_dependency_preflight.dart';
 import '../../../cli/zfa_executable.dart';
+import 'run_driver_guards.dart';
 
 /// One lane invocation's machine outcome — everything the commands need to
 /// print their summary line, set the exit code, and (for the meta driver)
@@ -2547,7 +2548,7 @@ class RunDriverCore {
             feature: feature,
             behaviorId: row.id,
           );
-          if (_testCarriesScaffoldedMarker(testPath)) {
+          if (testCarriesScaffoldedMarker(testPath)) {
             updated = updated.advance(row.id, state);
             await store.save(updated, activeBehaviorIds: activeIds);
             await tx.clear();
@@ -2598,7 +2599,7 @@ class RunDriverCore {
           // recovery is make's own born-green transition, which
           // re-verifies the whole gate honestly.
           if (sawUnexpectedGreen && testPath != null) {
-            final bornContent = _readTestContentFailOpen(testPath);
+            final bornContent = readTestContentFailOpen(testPath);
             if (bornContent != null) {
               final attested = contentCarriesHandStepHeader(
                 bornContent,
@@ -2695,7 +2696,7 @@ class RunDriverCore {
             'outcome=${result.outcome}',
           );
           _printOutputExcerpt(result.output);
-          if (_testCarriesVacuousGuardMarker(testPath)) {
+          if (testCarriesVacuousGuardMarker(testPath)) {
             final relPath = p.relative(testPath!, from: projectRoot);
             // Issue #1677: since #1651 the marker-present arm covers TWO
             // contract shapes — the void/entity shape (the assertion set
@@ -2710,7 +2711,7 @@ class RunDriverCore {
             // excerpt printed above it on the same screen. Content-
             // discriminated, fail-open: an unreadable test keeps the
             // #1308 wording (the shape this arm's guard actually saw).
-            final markerContent = _readTestContentFailOpen(testPath);
+            final markerContent = readTestContentFailOpen(testPath);
             final scalarTypes = markerContent == null
                 ? null
                 : scalarTypeOnlyDeclaredTypes(markerContent);
@@ -3682,86 +3683,22 @@ class RunDriverCore {
     // seam file vanishing between `_existingGeneratedTestPath`'s probe and
     // this read must fail open (re-drive), not be read as "not newer".
     if (!File(testPath).existsSync()) return null;
-    if (_isNewerThan(File(testPath), blockedAt)) return null;
+    if (isNewerThan(File(testPath), blockedAt)) return null;
     // 2. The contract row — the test list the behavior is declared in.
-    if (_isNewerThan(
+    if (isNewerThan(
       File(p.join(featureDir, 'tdd', 'test-list.md')),
       blockedAt,
     )) {
       return null;
     }
     // 3. The implementation — any lib/ source newer than the verdict.
-    if (await _treeChangedAfter(
+    if (await treeChangedAfter(
       Directory(p.join(projectRoot, 'lib')),
       blockedAt,
     )) {
       return null;
     }
     return receipt.blockedAt;
-  }
-
-  /// Whether [file] exists and was modified after [at]. An unreadable
-  /// file is treated as changed (fail open — re-drive).
-  bool _isNewerThan(File file, DateTime at) {
-    try {
-      if (!file.existsSync()) return false;
-      return file.lastModifiedSync().isAfter(at);
-    } on FileSystemException {
-      return true;
-    }
-  }
-
-  /// Whether any file under [dir] was modified after [at] (recursive; a
-  /// missing directory changed nothing). An unreadable entry is treated
-  /// as changed (fail open — re-drive).
-  Future<bool> _treeChangedAfter(Directory dir, DateTime at) async {
-    if (!await dir.exists()) return false;
-    try {
-      await for (final entity in dir.list(
-        recursive: true,
-        followLinks: false,
-      )) {
-        if (entity is! File) continue;
-        try {
-          if ((await entity.lastModified()).isAfter(at)) return true;
-        } on FileSystemException {
-          return true;
-        }
-      }
-    } on FileSystemException {
-      return true;
-    }
-    return false;
-  }
-
-  /// Whether the generated test at [testPath] carries the
-  /// [vacuousGuardMarker]. Unreadable files (deleted between
-  /// `_existingGeneratedTestPath`'s exists check and this read,
-  /// permission-denied, or a directory at the test path) fail OPEN —
-  /// marker absent — so the vacuous-green stop falls into the
-  /// fallback-remedy arm instead of crashing the whole run with an
-  /// unhandled FileSystemException.
-  bool _testCarriesVacuousGuardMarker(String? testPath) {
-    if (testPath == null) return false;
-    try {
-      return contentCarriesVacuousGuardMarker(
-        File(testPath).readAsStringSync(),
-      );
-    } on FileSystemException {
-      return false;
-    }
-  }
-
-  /// Issue #1373: whether the generated test at [testPath] carries the
-  /// [scaffoldedMarker] (issue #912 defect 3). Unreadable files fail
-  /// OPEN — marker absent — mirroring the vacuous-guard probe.
-  bool _testCarriesScaffoldedMarker(String? testPath) {
-    if (testPath == null) return false;
-    try {
-      return contentIsScaffolded(File(testPath).readAsStringSync());
-    } on FileSystemException {
-      return false;
-    }
   }
 
   /// Issue #1651: whether the registry [record]'s artifact state is the
@@ -3800,19 +3737,6 @@ class RunDriverCore {
       );
     } on FileSystemException {
       return false;
-    }
-  }
-
-  /// Issue #1411: the generated test's CURRENT content for the
-  /// born-green hand-off dispatch. Null when the file is missing
-  /// between the path probe and this read, permission-denied, or a
-  /// directory — the arm then stands down (no hand-off can be trusted
-  /// without the content).
-  String? _readTestContentFailOpen(String testPath) {
-    try {
-      return File(testPath).readAsStringSync();
-    } on FileSystemException {
-      return null;
     }
   }
 
