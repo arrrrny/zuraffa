@@ -709,18 +709,26 @@ void main() {
       // error handler and must not stop delivery to the later watcher or
       // propagate out of the mutation that triggered the pass.
       final errors = <Object>[];
+      var mutationReturned = false;
+      late final ZfaStoreSubscription throwingSub;
+      late final ZfaStoreSubscription laterSub;
       runZonedGuarded(() {
-        final throwingSub = store.watch<_Product>('sku-1', () {
+        throwingSub = store.watch<_Product>('sku-1', () {
           throw StateError('watcher boom');
         });
-        final laterSub = store.watch<_Product>('sku-1', () => laterCalls++);
+        laterSub = store.watch<_Product>('sku-1', () => laterCalls++);
 
         store.upsert(const _Product(id: 'sku-1', name: 'Gadget', price: 1.0));
-        expect(laterCalls, 1);
-
-        throwingSub.cancel();
-        laterSub.cancel();
+        mutationReturned = true;
       }, (error, _) => errors.add(error));
+      // Assert delivery and normal completion OUTSIDE the guarded body: a
+      // synchronous error caught by the guard would skip these cancellations
+      // yet still satisfy `errors.single`, so the test must distinguish a
+      // normal return from a caught propagation.
+      expect(mutationReturned, isTrue);
+      expect(laterCalls, 1);
+      throwingSub.cancel();
+      laterSub.cancel();
       expect(errors.single, isA<StateError>());
     });
 
