@@ -1,6 +1,6 @@
 import 'package:test/test.dart';
-import 'package:zuraffa/src/core/signals/signal_result.dart';
-import 'package:zuraffa/src/core/context/zuraffa_context.dart';
+import 'package:zuraffa_core/src/core/signals/signal_result.dart';
+import 'package:zuraffa_core/src/core/context/zuraffa_context.dart';
 import 'package:zuraffa/src/core/usecase_interceptor/interceptable_usecase.dart';
 import 'package:zuraffa/src/core/module/interceptor.dart';
 

@@ -1,5 +1,5 @@
 import 'package:test/test.dart';
-import 'package:zuraffa/src/core/cancel_token.dart';
+import 'package:zuraffa_core/src/core/cancel_token.dart';
 import 'package:zuraffa/src/core/module/mcp_dispatcher.dart';
 import 'package:zuraffa/src/core/module/mcp_tool.dart';
 import 'package:zuraffa/src/core/module/mcp_tool_registry.dart';

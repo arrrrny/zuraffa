@@ -1,6 +1,6 @@
 import 'package:path/path.dart' as path;
 
-import '../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../models/generator_config.dart';
 import '../plugins/repository/contract/repository_contract_manifest.dart';
 import 'method_extractor.dart';
