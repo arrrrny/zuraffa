@@ -95,6 +95,17 @@ class ZfaSignal<T> implements ZfaReadonlySignal<T> {
   int _listenerEpoch = 0;
   bool _disposed = false;
 
+  // Weak back-reference to the owner this signal is registered under, so an
+  // individual dispose can unlink itself from the owner's expando list without
+  // the signal holding a strong reference to its owner (#2271).
+  WeakReference<Object>? _ownerRef;
+
+  // Set while this signal is notifying its listeners, so a write made by a
+  // listener during notification is queued as a follow-up pass instead of
+  // recursing (#2271).
+  bool _notifying = false;
+  bool _pendingNotify = false;
+
   // Expando for weak ownership tracking. There is deliberately NO strong
   // global registry: a signal owned by an expando key must become collectible
   // as soon as its owner and its callers drop it.
@@ -104,6 +115,19 @@ class ZfaSignal<T> implements ZfaReadonlySignal<T> {
   static void _bindOwner(Object owner, ZfaSignal<dynamic> signal) {
     final list = _ownerExpando[owner] ??= [];
     list.add(signal);
+    signal._ownerRef = WeakReference<Object>(owner);
+  }
+
+  void _unlinkOwner() {
+    final ref = _ownerRef;
+    if (ref == null) return;
+    _ownerRef = null;
+    final owner = ref.target;
+    if (owner == null) return;
+    final list = _ownerExpando[owner];
+    if (list == null) return;
+    list.remove(this);
+    if (list.isEmpty) _ownerExpando[owner] = null;
   }
 
   /// Automatically dispose all signals owned by [owner] (via WeakReference / Expando).
@@ -128,6 +152,11 @@ class ZfaSignal<T> implements ZfaReadonlySignal<T> {
     _version++;
     if (_batchDepth > 0) {
       _pendingSignals.add(this);
+    } else if (_notifying) {
+      // A listener is writing to this same signal while it is being notified.
+      // Queue a follow-up pass instead of recursing, so every listener sees
+      // the current pass's value before the queued value is delivered (#2271).
+      _pendingNotify = true;
     } else {
       _notify();
     }
@@ -188,6 +217,7 @@ class ZfaSignal<T> implements ZfaReadonlySignal<T> {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _unlinkOwner();
     final hooks = _disposeHooks;
     _disposeHooks = null;
     _listeners.clear();
@@ -203,19 +233,24 @@ class ZfaSignal<T> implements ZfaReadonlySignal<T> {
 
   void _notify() {
     if (_disposed) return;
+    _notifying = true;
     Object? firstError;
     StackTrace? firstStack;
     // Keep the whole listener pass in one propagation scope: every dependent
     // computed is invalidated before the first of them is allowed to deliver.
     zfaEnterPropagation();
     try {
+      // Capture a fixed value for this pass: a listener that reads or writes
+      // the signal mid-pass must not change what the remaining listeners in
+      // this pass receive (#2271).
+      final value = _value;
       final snapshot = _listeners.toList(growable: false);
       final epoch = _listenerEpoch;
       for (final listener in snapshot) {
         if (_disposed) break;
         if (epoch != _listenerEpoch && !_listeners.contains(listener)) continue;
         try {
-          listener.callback(_value);
+          listener.callback(value);
         } on Object catch (e, st) {
           // A throwing callback must not stop later listeners — in particular
           // the computed-subscription listeners that invalidate dependents.
@@ -225,6 +260,13 @@ class ZfaSignal<T> implements ZfaReadonlySignal<T> {
       }
     } finally {
       zfaExitPropagation();
+      _notifying = false;
+    }
+    // Deliver same-signal writes queued during the pass above in order, each as
+    // its own propagation scope, before reporting any listener failure.
+    while (_pendingNotify && !_disposed) {
+      _pendingNotify = false;
+      _notify();
     }
     if (firstError != null) {
       Error.throwWithStackTrace(firstError, firstStack!);
@@ -289,30 +331,37 @@ T batch<T>(T Function() callback) {
 }
 
 void _flushBatch() {
-  if (_pendingSignals.isEmpty) return;
+  if (_pendingSignals.isEmpty && _pendingComputed.isEmpty) return;
   _batchDepth++;
   Object? firstError;
   StackTrace? firstStack;
   try {
-    // One scope for every pending signal: all writes in the batch settle
-    // before any computed node is allowed to recompute and deliver.
-    zfaEnterPropagation();
-    try {
-      while (_pendingSignals.isNotEmpty) {
-        final pending = _pendingSignals.toList(growable: false);
-        _pendingSignals.clear();
-        for (final signal in pending) {
-          if (signal._disposed) continue;
-          try {
-            signal._notify();
-          } on Object catch (e, st) {
-            firstError ??= e;
-            firstStack ??= st;
+    // Drain both pending queues to a stable state before returning. Each wave
+    // keeps its signal notifications in one propagation scope so computed
+    // delivery (which runs at the scope's close) cannot start before every
+    // sibling invalidation. A computed listener that writes to another signal
+    // re-queues it; the outer loop runs those waves until nothing is pending
+    // (#2271) — otherwise the second signal's listeners stay stale until the
+    // next batch.
+    while (_pendingSignals.isNotEmpty || _pendingComputed.isNotEmpty) {
+      zfaEnterPropagation();
+      try {
+        while (_pendingSignals.isNotEmpty) {
+          final pending = _pendingSignals.toList(growable: false);
+          _pendingSignals.clear();
+          for (final signal in pending) {
+            if (signal._disposed) continue;
+            try {
+              signal._notify();
+            } on Object catch (e, st) {
+              firstError ??= e;
+              firstStack ??= st;
+            }
           }
         }
+      } finally {
+        zfaExitPropagation();
       }
-    } finally {
-      zfaExitPropagation();
     }
   } finally {
     _batchDepth--;
