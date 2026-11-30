@@ -327,7 +327,7 @@ Every non-zero exit ends with a machine-actionable `--> fix:` line: errors are a
 
 **The treaty gate**: `zfa manifest --verify [pluginIds...]` certifies manifest `inputSchemas` ↔ CLI flags ↔ help text for every CLI-aware plugin (schema→flags, help text, dead-flag, and resolution legs). Drift exits **3**; a clean pass exits 0 and drops into CI. `--format json` emits one machine-verifiable `manifest-verify.v1` document.
 
-**Machine verdicts**: every `zfa tdd` verb and every `zfa corpus` subcommand accepts `--json` and closes with a versioned `verdict.v1` envelope as the final stdout line (errors included — the envelope carries the same `--> fix:` remediation). The driving verbs (`tdd run`, `run-engine`, `run-skin`) also accept `--stream`: one NDJSON `step-verdict.v1` event per completed loop step as it happens, terminated by the final `verdict.v1` envelope. The table itself is printed by `zfa --help` and embedded in `zfa schema` (`x-zfa-exit-protocol`).
+**Machine verdicts**: `zfa verify` accepts `--json` and emits a one-line summary (counts of `@ZorphyIntent` / `.fromWire` / `contractId` / `ZfaSignal` seams) alongside the `.zfa/receipts/verify.v1.json` receipt it writes. The receipt is a pure function of the tree — no wall-clock, no host load — so it is reproducible in CI. The command table is printed by `zfa --help` and embedded in `zfa schema` (`x-zfa-exit-protocol`).
 
 ---
 
@@ -386,9 +386,8 @@ turns the certification red — plus a `mock-cert.<Entity>.json` receipt with
 per-method `satisfied` flags and the contract digest. `zfa mock certify
 <Entity>` re-proves the contract live and registers the receipt in the
 feature's `tdd/fixtures/` #832 manifest (`mocks:` provenance, hash-chained
-`kind: mock-cert` cycle evidence). `zfa tdd run-engine <feature>` (and the
-`zfa tdd run` preflight) refuse to proceed when any CORE (declared Key
-Entity) mock is present but uncertified.
+`kind: mock-cert` cycle evidence). The mock-cert gate refuses to certify a
+CORE (declared Key Entity) mock that is present but uncertified.
 
 `zfa mock verify <Entity>` (spec 1121) re-runs the SAME conformance gate
 `--certify` uses against the mock files already on disk and the current
@@ -422,7 +421,8 @@ final sample = await ProductMockJson.loadSampleProduct();
 ## Self-hosting loop (v0)
 
 Zuraffa builds zuraffa: every new generator plugin in this repo is born through
-`zfa tdd plan → run → verify` on its own dogfooding fixture, and CI proves it.
+the LLM-guided `speckit-tdd` plan → run loop on its own dogfooding fixture,
+then audited by `zfa verify`, and CI proves it.
 The repo's own specs are the corpus; gaps found while self-hosting become
 generator issues immediately. See `docs/VISION.md`, issue #804 (Pillar F), and issue
 #821 for the roadmap and the first loop-built exhibit.
