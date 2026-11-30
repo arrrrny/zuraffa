@@ -218,6 +218,25 @@ class FeatureSliceComposer {
       );
       generatedFiles.add(diRel);
       written.add(diRel);
+
+      // v8 typed composition root (issue #2226, Requirement 3): the
+      // canonical mock-first entrypoint. Built from the PUBLIC runtime
+      // (ZfaTypeRegistry / ZfaStore / ZfaContext) — no string tokens, no
+      // `Object` locator, no `dynamic noSuchMethod`, no global singleton.
+      final rootRel = 'engine/di/slice_composition_root.dart';
+      _writeGenerated(
+        p.join(sliceRoot, rootRel),
+        XrayLayerDecorators.stampSplit(
+          source: _typedCompositionRootSource(
+            contract: contract,
+            boundaryTypeName: boundary.typeName,
+          ),
+          split: XraySplit.engine,
+          featureId: contract.id,
+        ),
+      );
+      generatedFiles.add(rootRel);
+      written.add(rootRel);
     }
 
     // — skin: the contract's routes (most specific route first, so a
@@ -677,6 +696,87 @@ final SliceLocator sliceDi = SliceLocator()
 Object throwUnsupported() => throw UnsupportedError(
   'wire the $typeName boundary mock (spec 1114 slice composition)',
 );
+''';
+  }
+
+  /// The v8 TYPED composition root (issue #2226, Requirement 3).
+  ///
+  /// Replaces the string-keyed [SliceLocator] + `dynamic noSuchMethod`
+  /// boundary fake as the slice's canonical entrypoint. Built ONLY from
+  /// the public v8 runtime — [ZfaTypeRegistry], [ZfaStore], [ZfaContext]
+  /// — so a fresh [create] owns a fresh registry, store and context
+  /// (Requirement 4: two roots never share state). The declared boundary
+  /// port is bound by its TYPE, never by a string token.
+  static String _typedCompositionRootSource({
+    required FeatureContract contract,
+    required String boundaryTypeName,
+  }) {
+    final entities = contract.entities ?? const <String>[];
+    final registrations = entities
+        .map((e) => '    ..register<$e>($e.descriptor)')
+        .join('\n');
+    final entityList = entities.map((e) => "'$e'").join(', ');
+    return '''
+// GENERATED — v8 typed slice composition root (issue #2226).
+//
+// The canonical mock-first entrypoint for the "$boundaryTypeName" feature
+// slice. A fresh create() constructs a fresh typed registry + store +
+// context, so two roots in one process never observe each other's state
+// (Requirement 4). No string service tokens, no Object locator, no
+// dynamic noSuchMethod boundary, no global mutable singleton.
+library;
+
+import 'package:zuraffa/zuraffa.dart';
+
+/// The v8 typed composition root for this slice.
+///
+/// Owns EXCLUSIVE instances of the registry, store and context: callers
+/// compose through [create] and dispose the returned root, never a shared
+/// global. The declared port `$boundaryTypeName` is bound by its TYPE
+/// (a typed adapter the realization flow swaps), never by a string token.
+class SliceCompositionRoot {
+  /// The entity type registry (typed descriptors, no reflection).
+  final ZfaTypeRegistry registry;
+
+  /// The Zorphy-typed store over [registry].
+  final ZfaStore store;
+
+  /// The root request context this slice dispatches under.
+  final ZfaContext context;
+
+  /// The feature's declared boundary port, bound by type.
+  final $boundaryTypeName port;
+
+  const SliceCompositionRoot._({
+    required this.registry,
+    required this.store,
+    required this.context,
+    required this.port,
+  });
+
+  /// Builds a fresh, isolated composition root bound to [port].
+  ///
+  /// Every call returns a root with its OWN registry / store / context —
+  /// the isolation contract of Requirement 4. The port is the slice's only
+  /// seam; the mock-first flow passes a certified mock here, the
+  /// realization flow passes the production adapter, with no change to the
+  /// domain, intents or UI documents.
+  static SliceCompositionRoot create($boundaryTypeName port) {
+    final registry = ZfaTypeRegistry();
+    $registrations
+    final store = ZfaStore(registry: registry);
+    final context = ZfaContext.root();
+    return SliceCompositionRoot._(
+      registry: registry,
+      store: store,
+      context: context,
+      port: port,
+    );
+  }
+}
+
+/// The declared entity types this slice composes.
+const List<String> sliceEntityTypes = <String>[$entityList];
 ''';
   }
 
