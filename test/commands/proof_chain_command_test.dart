@@ -80,7 +80,7 @@ void main() {
       expect(result.stdout, contains('OK'));
     });
 
-    test('--json emits one parseable proof-chain.v1 verdict object', () async {
+    test('--json emits one parseable proof-chain.v2 verdict object', () async {
       await seedHealthyReceipt();
 
       final result = await runZfaSource([
@@ -91,7 +91,7 @@ void main() {
 
       expect(result.exitCode, 0, reason: 'stdout=${result.stdout}');
       final decoded = jsonDecode(result.stdout) as Map<String, dynamic>;
-      expect(decoded['schema'], 'proof-chain.v1');
+      expect(decoded['schema'], 'proof-chain.v2');
       expect(decoded['ok'], isTrue);
       expect(decoded['exitCode'], 0);
       expect(decoded['counts'], isMap);
