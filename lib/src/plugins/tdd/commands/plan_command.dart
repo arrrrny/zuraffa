@@ -991,7 +991,8 @@ class PlanCommand extends Command<void> {
       final tokens = frTraces[entry.currentId];
       if (tokens == null || tokens.isEmpty) continue;
       try {
-        contractTraces[entry.behavior.id] = _qualifiedTraces(
+        contractTraces[entry.behavior.id] = const PlanLaneBuilder()
+            .qualifiedTraces(
           tokens: tokens,
           description: entry.behavior.description,
           criterion: entry.behavior.sourceCriterion,
@@ -1062,7 +1063,7 @@ class PlanCommand extends Command<void> {
               .map((e) => e.key)
               .where((id) => !persistenceMarked.contains(id))
               .toList()
-            ..sort(_unitIdOrder);
+            ..sort(PlanProvenanceBuilder.unitIdOrder);
       if (unitFallbackIds.isNotEmpty) {
         final criterionById = {
           for (final entry in expressibleEntries)
@@ -1152,13 +1153,13 @@ class PlanCommand extends Command<void> {
     };
     final laneResult = lanes.isEmpty
         ? (splitReceiptExists
-              ? _heuristicLaneResolution(
+              ? const PlanLaneBuilder().heuristicLaneResolution(
                   expressible,
                   preservedFfi,
                   contractBehaviors,
                 )
               : null)
-        : _resolveLanes(
+        : const PlanLaneBuilder().resolveLanes(
             lanes,
             expressible,
             preservedFfi,
@@ -1185,7 +1186,7 @@ class PlanCommand extends Command<void> {
     final laneRefusals = <String>[
       ...?laneResult?.refusals,
       if (laneResult != null)
-        ..._enginePurityRefusals(
+        ...const PlanPurityChecker().enginePurityRefusals(
           entities: entities,
           layerContracts: layerContracts,
           contractBehaviors: contractBehaviors,
@@ -1280,7 +1281,7 @@ class PlanCommand extends Command<void> {
         final postMarkers = SpecParser.parseScenarioTypeMarkers(
           markerEmission.content,
         );
-        final postProvenance = _provenanceLines(
+        final postProvenance = const PlanProvenanceBuilder().provenanceLines(
           expressibleEntries,
           preservedFfi,
           SpecDeclarations(
@@ -1383,30 +1384,33 @@ class PlanCommand extends Command<void> {
       // honesty-first toolchain). They are engine-side by construction
       // (`_resolveLanes` refuses every non-CORE declaration), so only
       // the engine row list carries them.
-      final contractRows = _contractLaneRows(contractBehaviors, laneResult);
+      final contractRows = const PlanLaneBuilder().contractLaneRows(
+        contractBehaviors,
+        laneResult,
+      );
       final engineRows = <LaneRow>[
         for (final b in expressible)
-          ..._derivedLaneRows(
+          ...const PlanLaneBuilder().derivedLaneRows(
             b,
             laneResult,
             declarations.persistence,
             goldenIds,
             contractTraces,
           ),
-        ..._ffiLaneRows(preservedFfi, laneResult),
+        ...const PlanLaneBuilder().ffiLaneRows(preservedFfi, laneResult),
         ...contractRows,
         ...laneResult.handRows,
       ].where((r) => r.lane.destinedForEngine).toList();
       final skinRows = <LaneRow>[
         for (final b in expressible)
-          ..._derivedLaneRows(
+          ...const PlanLaneBuilder().derivedLaneRows(
             b,
             laneResult,
             declarations.persistence,
             goldenIds,
             contractTraces,
           ),
-        ..._ffiLaneRows(preservedFfi, laneResult),
+        ...const PlanLaneBuilder().ffiLaneRows(preservedFfi, laneResult),
         ...laneResult.handRows,
       ].where((r) => r.lane.destinedForSkin).toList();
       final adaptiveSlots = lanes

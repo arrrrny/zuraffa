@@ -10,6 +10,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../services/vacuous_guard.dart';
+
 /// The snake_case file stem for [id] — the one identifier convention the
 /// #827 namespaced artifact layout keys its paths on.
 String snakeCaseId(String id) =>
@@ -54,4 +56,22 @@ String? existingSeamRelativePath(
   );
   if (existing == null) return null;
   return p.relative(existing, from: projectRoot).replaceAll(r'\', '/');
+}
+
+/// Whether [evidence] certifies [behaviorId] — the one-line predicate the
+/// driver's evidence gates read through.
+Future<bool> hasEvidence(
+  Future<Set<String>> Function() evidence,
+  String behaviorId,
+) async {
+  return (await evidence()).contains(behaviorId);
+}
+
+/// Forward the guard-only warning lines [output] carries, if any. A guard
+/// that fired without stopping the run still owes the operator its
+/// remediation text on stdout.
+void forwardGuardOnlyWarning(String output) {
+  for (final line in guardOnlyWarningLinesToForward(output)) {
+    print(line);
+  }
 }
