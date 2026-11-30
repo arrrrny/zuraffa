@@ -14,7 +14,7 @@ import 'package:path/path.dart' as p;
 
 import '../core/project/project_root.dart';
 import '../core/verdict_envelope.dart';
-import '../plugins/tdd/services/spec_parser.dart';
+import '../evidence/services/spec_parser.dart';
 
 class SpecDiffCommand extends Command<void> {
   SpecDiffCommand() {

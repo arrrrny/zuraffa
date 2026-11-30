@@ -5,7 +5,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 
-import '../plugins/tdd/models/verdict_envelope.dart';
+import '../evidence/models/verdict_envelope.dart';
 import '../utils/string_utils.dart';
 import '../cli/exit_protocol.dart';
 

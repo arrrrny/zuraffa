@@ -4,7 +4,7 @@ import 'package:args/command_runner.dart';
 
 import '../cli/exit_protocol.dart';
 import '../plugins/datasource/datasource_verifier.dart';
-import '../plugins/tdd/models/verdict_envelope.dart';
+import '../evidence/models/verdict_envelope.dart';
 
 /// `zfa datasource verify <Entity>` (spec #1131, order 1).
 ///

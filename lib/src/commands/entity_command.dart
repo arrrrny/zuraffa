@@ -22,7 +22,7 @@ import '../core/dependencies/pubspec_auto_add.dart' show PubspecProcessRunner;
 import '../core/format/format_runner.dart';
 import '../core/policy/approval_gate.dart';
 import '../plugins/cli/cli_plugin.dart';
-import '../plugins/tdd/services/entity_lookup.dart';
+import '../evidence/services/entity_lookup.dart';
 import '../cli/exit_protocol.dart';
 
 class EntityCommand {

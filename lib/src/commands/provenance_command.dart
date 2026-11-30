@@ -12,7 +12,7 @@ import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/project/project_root.dart';
-import '../plugins/tdd/services/provenance_scanner.dart';
+import '../evidence/services/provenance_scanner.dart';
 
 class ProvenanceCommand extends Command<void> {
   ProvenanceCommand() {

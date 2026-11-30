@@ -23,7 +23,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/project/corpus_manifest.dart';
-import '../../plugins/tdd/services/spec_parser.dart';
+import '../../evidence/services/spec_parser.dart';
 import '../../utils/file_utils.dart';
 
 /// Per-feature copy decision.

@@ -5,10 +5,10 @@ import 'dart:io';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as p;
 
-import '../../plugins/tdd/services/artifact_registry.dart';
-import '../../plugins/tdd/services/cycle_evidence.dart';
-import '../../plugins/tdd/services/cycle_log_sections.dart';
-import '../../plugins/tdd/services/import_resolution.dart';
+import '../../evidence/services/artifact_registry.dart';
+import '../../evidence/services/cycle_evidence.dart';
+import '../../evidence/services/cycle_log_sections.dart';
+import '../../evidence/services/import_resolution.dart';
 import '../../plugins/usecase/conformance/usecase_gate.dart';
 import '../../proof/boundary_hygiene_auditor.dart';
 import '../project/receipt_store.dart';

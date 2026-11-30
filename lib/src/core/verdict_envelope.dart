@@ -487,7 +487,7 @@ class VerdictEnvelope {
 /// no-`--json` channel is unchanged.
 ///
 /// Naming note: the tdd plugin's `VerdictEnvelope`
-/// (`lib/src/plugins/tdd/models/verdict_envelope.dart`) keeps its class
+/// (`lib/src/evidence/models/verdict_envelope.dart`) keeps its class
 /// name and its `verdict.v1` schema string — migrating every emitter to
 /// THIS canonical schema is issue #1105's own sweep, deliberately outside
 /// SPEC 1124's one-PR scope (which only wires the repository create verb).

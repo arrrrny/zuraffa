@@ -227,7 +227,7 @@ export 'src/core/uncaught_error_funnel.dart';
 /// consumes — journal entries, the refs-followed lane receipts, the
 /// cycle-log content, the per-behavior green evidence, and the derived
 /// one-line verdict.
-export 'src/plugins/tdd/services/journal.dart'
+export 'src/evidence/services/journal.dart'
     show
         JournalReader,
         JournalWriter,

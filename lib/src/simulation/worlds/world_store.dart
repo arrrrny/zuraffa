@@ -17,8 +17,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-import '../../plugins/tdd/services/cycle_evidence.dart';
-import '../../plugins/tdd/services/cycle_log.dart';
+import '../../evidence/services/cycle_evidence.dart';
+import '../../evidence/services/cycle_log.dart';
 import 'world_manifest.dart';
 
 /// Where a feature's worlds live.

@@ -20,7 +20,7 @@ import 'package:path/path.dart' as p;
 import '../../../domain/entities/feature_contract/feature_contract.dart';
 import '../../../domain/entities/feature_contract/feature_contract_registry.dart';
 import '../../../skin/contract/skin_contract_parser.dart';
-import '../../tdd/services/spec_parser.dart';
+import '../../../evidence/services/spec_parser.dart';
 
 /// A resolved contract plus WHERE it was declared from.
 class ResolvedFeatureContract {

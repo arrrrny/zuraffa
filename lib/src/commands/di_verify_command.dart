@@ -5,7 +5,7 @@ import 'package:args/command_runner.dart';
 
 import '../plugins/di/capabilities/verify_capability.dart';
 import '../plugins/di/di_plugin.dart';
-import '../plugins/tdd/models/verdict_envelope.dart';
+import '../evidence/models/verdict_envelope.dart';
 
 /// `zfa di verify [--json]` — the DI dangling-binding gate (spec #974),
 /// now with the canonical machine verdict (SPEC 1106, issue #1106).

@@ -33,7 +33,6 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
@@ -41,11 +40,9 @@ import '../config/zfa_config.dart';
 import '../cli/binary_staleness.dart';
 import '../core/dependencies/generated_import_scanner.dart';
 import '../utils/zorphy_annotations.dart';
-import '../plugins/tdd/tdd_plugin.dart';
 import '../proof/boundary_hygiene_auditor.dart';
 import '../skew/skew_contract.dart';
 import '../version.dart';
-import 'tdd_command.dart';
 
 /// The remedy for every artifacts finding: rebuild the generated outputs.
 const String kArtifactsFix =
@@ -611,37 +608,9 @@ class DoctorChecksRunner {
     );
     if (profileFile.existsSync()) return _pass(id, 'tdd profile present');
 
-    const suggested = 'zfa tdd init';
-    if (fix) {
-      try {
-        final healer = CommandRunner<void>('zfa', 'doctor profile heal')
-          ..addCommand(TddCommand(TddPlugin()));
-        await healer.run(['tdd', 'init', '--project', _root]);
-      } catch (e, st) {
-        st.toString();
-
-        return _fail(
-          id,
-          'missing .specify/memory/tdd-profile.md (tdd init failed: $e)',
-          suggested,
-        );
-      }
-      if (profileFile.existsSync()) {
-        return DoctorCheckResult(
-          id: id,
-          status: DoctorCheckStatus.fixed,
-          detail: 'regenerated .specify/memory/tdd-profile.md via tdd init',
-          suggestedFix: suggested,
-          fixedItems: ['.specify/memory/tdd-profile.md'],
-        );
-      }
-      return _fail(
-        id,
-        'missing .specify/memory/tdd-profile.md '
-        '(tdd init did not create it)',
-        suggested,
-      );
-    }
+    const suggested =
+        'add .specify/memory/tdd-profile.md (zfa tdd init was removed in v8 — '
+        'see issue #2169)';
     return _fail(id, 'missing .specify/memory/tdd-profile.md', suggested);
   }
 

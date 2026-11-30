@@ -21,8 +21,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
-import '../plugins/tdd/services/cycle_evidence.dart';
-import '../plugins/tdd/services/cycle_log.dart';
+import '../evidence/services/cycle_evidence.dart';
+import '../evidence/services/cycle_log.dart';
 import 'certified_worlds.dart';
 
 /// Raised when a committed fixture no longer matches its manifest hash,

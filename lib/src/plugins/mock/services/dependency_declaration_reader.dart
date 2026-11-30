@@ -7,8 +7,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-import '../../tdd/services/spec_parser.dart';
-import '../../tdd/services/test_list_reader.dart';
+import '../../../evidence/services/spec_parser.dart';
+import '../../../evidence/services/test_list_reader.dart';
 
 /// One declared row + its spec line (for refusals/provenance).
 class DependencyRow {
