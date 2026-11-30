@@ -90,6 +90,7 @@ import '../services/tdd_transaction.dart';
 import '../../../core/dependencies/builder_dependency_preflight.dart';
 import '../../../cli/zfa_executable.dart';
 import 'run_driver_guards.dart';
+import 'run_driver_paths.dart';
 
 /// One lane invocation's machine outcome — everything the commands need to
 /// print their summary line, set the exit code, and (for the meta driver)
@@ -2543,7 +2544,7 @@ class RunDriverCore {
         // classified it unexpected-green and make found no certified
         // red. Name the hand step and the exact --author remedy.
         if (step == 'make' && result.outcome == 'not-certified-red') {
-          final testPath = _existingGeneratedTestPath(
+          final testPath = existingGeneratedTestPath(
             projectRoot: projectRoot,
             feature: feature,
             behaviorId: row.id,
@@ -2683,7 +2684,7 @@ class RunDriverCore {
           }
         }
         if (step == 'make' && result.outcome == 'vacuous-green') {
-          final testPath = _existingGeneratedTestPath(
+          final testPath = existingGeneratedTestPath(
             projectRoot: projectRoot,
             feature: feature,
             behaviorId: row.id,
@@ -2922,7 +2923,7 @@ class RunDriverCore {
           }
           if (declaredTraceContext != null) {
             final declaredTestPath =
-                _existingGeneratedTestPath(
+                existingGeneratedTestPath(
                   projectRoot: projectRoot,
                   feature: feature,
                   behaviorId: row.id,
@@ -2931,7 +2932,7 @@ class RunDriverCore {
                   'test',
                   'tdd',
                   feature,
-                  '${_snakeCase(row.id)}_test.dart',
+                  '${snakeCaseId(row.id)}_test.dart',
                 );
             print(
               '   the generated test is GUARD-ONLY '
@@ -2989,7 +2990,7 @@ class RunDriverCore {
         // messaging only — the state advance and the honest-stop
         // semantics are the generic ones.
         if (step == 'make' && result.outcome == 'hand-delta-required') {
-          final testPath = _existingGeneratedTestPath(
+          final testPath = existingGeneratedTestPath(
             projectRoot: projectRoot,
             feature: feature,
             behaviorId: row.id,
@@ -3016,7 +3017,7 @@ class RunDriverCore {
                   'test',
                   'tdd',
                   feature,
-                  '${_snakeCase(row.id)}_test.dart',
+                  '${snakeCaseId(row.id)}_test.dart',
                 );
           print(
             '   the generated test\'s _argN() placeholder IS the designed '
@@ -3548,7 +3549,7 @@ class RunDriverCore {
       if (await registry.findRecordTolerant(row.id) != null) {
         return true;
       }
-      final snakeId = _snakeCase(row.id);
+      final snakeId = snakeCaseId(row.id);
       final namespacedTestPath = p.join(
         projectRoot,
         'test',
@@ -3573,9 +3574,6 @@ class RunDriverCore {
     return false;
   }
 
-  String _snakeCase(String id) =>
-      id.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_');
-
   /// Issue #1589 (review fix): record [behaviorId]'s parked verdict for the
   /// phase-2 refactor gate — the seam file ONLY when it exists on disk (the
   /// `--parked-seam` handoff must never name a file the driver did not see
@@ -3593,7 +3591,7 @@ class RunDriverCore {
     required String feature,
     String? attestedOutput,
   }) {
-    final seamPath = _existingSeamRelativePath(
+    final seamPath = existingSeamRelativePath(
       behaviorId,
       projectRoot: projectRoot,
       feature: feature,
@@ -3607,47 +3605,6 @@ class RunDriverCore {
     if (output != null && output.trim().isNotEmpty) {
       _parkedFailureIdentifiers.addAll(parseFailingTestNames(output));
     }
-  }
-
-  /// Issue #1589 (review fix): the project-relative POSIX path of
-  /// [behaviorId]'s generated contract test, or null when no seam file is
-  /// on disk — the existence-gated counterpart of
-  /// [HandSurface.seamPathFor]'s display-only canonical fallback, resolved
-  /// through the same two candidates.
-  String? _existingSeamRelativePath(
-    String behaviorId, {
-    required String projectRoot,
-    required String feature,
-  }) {
-    final existing = _existingGeneratedTestPath(
-      projectRoot: projectRoot,
-      feature: feature,
-      behaviorId: behaviorId,
-    );
-    if (existing == null) return null;
-    return p.relative(existing, from: projectRoot).replaceAll(r'\', '/');
-  }
-
-  /// The generated unit test file for [behaviorId] when one exists on
-  /// disk — the #827 namespaced layout first, the legacy flat fallback
-  /// second (the same resolution `_hasPendingWithArtifacts` uses). The
-  /// file is the single source of truth the #1308 vacuous-green stop arm
-  /// keys on: the traced entity/void path's test carries the
-  /// [vacuousGuardMarker], the fallback path's does not.
-  String? _existingGeneratedTestPath({
-    required String projectRoot,
-    required String feature,
-    required String behaviorId,
-  }) {
-    final snakeId = _snakeCase(behaviorId);
-    final candidates = [
-      p.join(projectRoot, 'test', 'tdd', feature, '${snakeId}_test.dart'),
-      p.join(projectRoot, 'test', 'tdd', '${snakeId}_test.dart'),
-    ];
-    for (final candidate in candidates) {
-      if (File(candidate).existsSync()) return candidate;
-    }
-    return null;
   }
 
   /// Issue #1544: the `blocked_at` timestamp to skip a still-blocked
@@ -3673,7 +3630,7 @@ class RunDriverCore {
     final blockedAt = DateTime.tryParse(receipt.blockedAt);
     if (blockedAt == null) return null;
     // 1. The seam file — the generated contract test the verdict ran.
-    final testPath = _existingGeneratedTestPath(
+    final testPath = existingGeneratedTestPath(
       projectRoot: projectRoot,
       feature: feature,
       behaviorId: row.id,
@@ -3780,14 +3737,19 @@ class RunDriverCore {
   }) {
     final behaviorId = stoppedAt.substring(0, stoppedAt.lastIndexOf(':'));
     final feature = p.basename(featureDir);
-    final testPath = _existingGeneratedTestPath(
+    final testPath = existingGeneratedTestPath(
       projectRoot: projectRoot,
       feature: feature,
       behaviorId: behaviorId,
     );
     final relativeTestPath = testPath != null
         ? p.relative(testPath, from: projectRoot)
-        : p.join('test', 'tdd', feature, '${_snakeCase(behaviorId)}_test.dart');
+        : p.join(
+            'test',
+            'tdd',
+            feature,
+            '${snakeCaseId(behaviorId)}_test.dart',
+          );
     if (testPath != null) {
       try {
         final hit = argPlaceholderHitInContent(

@@ -53,6 +53,10 @@ import '../../../skin/contract/adaptive_skin_contract.dart';
 import '../../../skin/contract/adaptive_skin_contract_parser.dart';
 import '../../../core/project/project_root.dart';
 import '../../../utils/framework_export_surface.dart';
+import 'plan_contract_builder.dart';
+import 'plan_lane_builder.dart';
+import 'plan_provenance.dart';
+import 'plan_purity_checker.dart';
 
 class PlanCommand extends Command<void> {
   /// The kinds each lane plan renders a section for (issue #1432) — the
@@ -767,14 +771,15 @@ class PlanCommand extends Command<void> {
         'preserved (${e.message})',
       );
     }
-    final contractBehaviors = _reconcileContractBehaviors(
-      _deriveContractBehaviors(
-        feature,
-        layerContracts,
-        entities.map((e) => e.name).toSet(),
-      ),
-      priorContract,
-    );
+    final contractBehaviors = const PlanContractBuilder()
+        .reconcileContractBehaviors(
+          const PlanContractBuilder().deriveContractBehaviors(
+            feature,
+            layerContracts,
+            entities.map((e) => e.name).toSet(),
+          ),
+          priorContract,
+        );
     final ffiCriteria = preservedFfi.map((r) => r.traces).toSet();
     final expressibleEntries = reconciledEntries
         .where((entry) => !ffiCriteria.contains(entry.behavior.sourceCriterion))
@@ -954,7 +959,7 @@ class PlanCommand extends Command<void> {
       exitCode = 2;
       return;
     }
-    final provenance = _provenanceLines(
+    final provenance = const PlanProvenanceBuilder().provenanceLines(
       expressibleEntries,
       preservedFfi,
       declarations,

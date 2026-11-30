@@ -7,7 +7,7 @@ library;
 import '../models/behavior.dart';
 import '../models/routing.dart';
 import '../services/routing_resolver.dart';
-import '../services/spec_parser.dart';
+import '../services/test_list_reader.dart';
 
 class PlanProvenanceBuilder {
   /// Issue #1186: the fallback-routed behaviors' classified kinds also

@@ -92,17 +92,14 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
-import 'package:yaml/yaml.dart';
 
 import '../../../cli/exit_protocol.dart';
 
-import '../models/channel_scenario.dart';
 import '../models/routing.dart';
 import '../models/verdict_envelope.dart';
 import '../services/artifact_registry.dart';
 import '../services/cross_feature_ownership.dart';
 import '../services/behavior_test_writer.dart';
-import '../services/contract_test_writer.dart';
 import '../services/feature_path_resolver.dart';
 import '../services/finder_taxonomy.dart';
 import '../services/generated_shape.dart';
@@ -111,24 +108,18 @@ import '../services/i18n_key_contract.dart';
 import '../services/nuance_receipts.dart';
 import '../services/profile_preflight.dart';
 import '../services/scenario_example.dart';
-import '../services/spec_parser.dart';
 import '../services/vacuous_guard.dart';
 import '../services/tdd_generation_receipt.dart';
 import '../services/declared_routing.dart';
 import '../services/golden_harness_writer.dart';
 import '../services/platform_harness_context.dart';
-import '../services/platform_harness_subject_writer.dart';
-import '../services/platform_harness_test_writer.dart';
 import '../services/subject_writer.dart';
 import '../services/test_list_reader.dart';
-import '../services/theme_harness_subject_writer.dart';
-import '../services/theme_harness_test_writer.dart';
 import '../services/unit_contract_shape.dart';
 import '../tdd_plugin.dart';
 import '../services/tdd_timeout.dart';
 import '../services/verdict_emitter.dart';
 import '../services/widget_scaffold.dart';
-import '../../../config/zfa_config.dart';
 import '../../../core/project/project_root.dart';
 
 import 'gen_behavior_resolver.dart';
@@ -351,7 +342,10 @@ class GenCommand extends Command<void> {
     // unchanged (it runs after a row was found and never saw the
     // escape).
     if (featureFlag != null && featureFlag.isNotEmpty) {
-      final scopeRejection = GenSupport.testListScopeRejection(cwd, featureFlag);
+      final scopeRejection = GenSupport.testListScopeRejection(
+        cwd,
+        featureFlag,
+      );
       if (scopeRejection != null) {
         usageException('zfa tdd gen: $scopeRejection');
       }
@@ -414,7 +408,7 @@ class GenCommand extends Command<void> {
         i18nExpansion: i18nExpansion,
         deadline: deadline,
       );
-    } on _GenFlowTimeout catch (e) {
+    } on GenFlowTimeout catch (e) {
       // Misfire-stop, #742 house pattern (make_command): the
       // classification is printed ONCE through the capturable stdout
       // channel and the command exits 1 — no stderr duplication and no
@@ -607,7 +601,7 @@ class GenCommand extends Command<void> {
         stderr.writeln('zfa tdd gen: ${e.message}');
         stoppedAt = id;
         break;
-      } on _GenFlowTimeout {
+      } on GenFlowTimeout {
         print(
           'zfa tdd gen: timeout after ${formatTddTimeout(budget)} — '
           'batch stopped at behavior=$id',
@@ -824,10 +818,10 @@ class GenCommand extends Command<void> {
     required String cwd,
     required WidgetAppShell widgetShell,
     required List<String> i18nExpansion,
-    required _FlowDeadline deadline,
+    required FlowDeadline deadline,
   }) async {
     // Every awaited stage runs under the shared deadline (bug #744). A
-    // fired deadline throws _GenFlowTimeout from INSIDE the flow so the
+    // fired deadline throws GenFlowTimeout from INSIDE the flow so the
     // transactional cleanup below runs before the classification
     // surfaces; an already-expired deadline aborts a stage BEFORE it
     // starts, which is what stops an abandoned continuation (the
@@ -1298,7 +1292,12 @@ class GenCommand extends Command<void> {
     final namespacedPairPresent =
         File(testPath).existsSync() && File(subjectPath).existsSync();
     if (prior != null &&
-        GenValidator.recordsFlatLayout(prior, flatTestPath, flatSubjectPath, cwd)) {
+        GenValidator.recordsFlatLayout(
+          prior,
+          flatTestPath,
+          flatSubjectPath,
+          cwd,
+        )) {
       // The RECORD names the flat layout — honor it on EVERY later run,
       // adopted or not. The computed namespaced paths would otherwise
       // mismatch the recorded flat ones, and the ownership preflight
@@ -1799,14 +1798,14 @@ class GenCommand extends Command<void> {
       } catch (error, stackTrace) {
         // Transactional cleanup: remove what THIS attempt created. The
         // timeout path is included by construction — the deadline fires
-        // inside the flow, so _GenFlowTimeout is caught here like any
+        // inside the flow, so GenFlowTimeout is caught here like any
         // other failure (the pre-hardening #748 wrapper-level .timeout()
         // bypassed this catch entirely and could leave an orphan file
         // that poisons the next run with an FR-008 ownership conflict).
         for (final path in createdPaths) {
           await _deleteIfCreated(path);
         }
-        if (error is _GenFlowTimeout) {
+        if (error is GenFlowTimeout) {
           // The timed-out stage's underlying I/O cannot be cancelled and
           // may complete shortly after the deadline fired, re-creating an
           // orphan file AFTER the cleanup above. One grace pass
@@ -2088,6 +2087,122 @@ class GenCommand extends Command<void> {
     return verdictToken;
   }
 
+  /// Emit the machine-readable JSON verdict (bug #840): the LAST stdout
+  /// line, parseable by the recovery tooling, with the adopted/created
+  /// split and the audit-log location for adopt runs.
+  ///
+  /// Issue #1979: without [--json] the command prints the human-readable
+  /// `key=value` summary AND THEN the raw JSON verdict — the recovery
+  /// commands' contract (bug #840's verification record: "every command's
+  /// final stdout line is a parseable JSON object"). `zfa tdd doctor`
+  /// already kept that shape; gen and reset had drifted to the text-only
+  /// summary, so the recovery tooling could not parse their verdict.
+  ///
+  /// Issue #969: under --json in SINGLE mode the verdict folds into the
+  /// wrapper's envelope context (ONE final machine line); in --all batch
+  /// mode each behavior keeps its own envelope line as mid-stream
+  /// progress above the final batch envelope.
+  void _printVerdict({
+    required String behaviorId,
+    required String verdict,
+    String? reason,
+    List<String> adopted = const [],
+    List<String> created = const [],
+    String? featureName,
+    // Issue #1471: the feature's display reference (the real directory,
+    // `specs/<name>` or `.specify/bugs/<slug>`) for the audit-log path —
+    // [featureName] stays the namespacing label.
+    String? featureDisplay,
+    // Bug #830: the effective subject kind and whether a golden baseline
+    // hook was requested — additive fields, the recovery tooling parses
+    // only the keys it knows.
+    String? kind,
+    bool golden = false,
+    // Issue #1495: a repair run — the audit_log detail is emitted for the
+    // repair (not only for adoptions).
+    bool repaired = false,
+    String? goldenTestPath,
+    String? goldenFixturesDir,
+  }) {
+    if (!_jsonMode) {
+      print(
+        'gen: behavior=$behaviorId verdict=$verdict'
+        '${kind != null ? ' kind=$kind' : ''}'
+        '${reason != null ? ' reason="$reason"' : ''}'
+        '${adopted.isNotEmpty ? ' adopted=${adopted.length}' : ''}'
+        '${created.isNotEmpty ? ' created=${created.length}' : ''}',
+      );
+      // Issue #1979: the raw JSON verdict — the LAST stdout line (bug
+      // #840's recovery-tooling contract, the shape `zfa tdd doctor`
+      // still emits). The text summary above stays for the human reader.
+      print(
+        jsonEncode({
+          'command': 'gen',
+          'feature': ?featureName,
+          'behavior': behaviorId,
+          'verdict': verdict,
+          'reason': ?reason,
+          'kind': ?kind,
+          if (golden) 'golden': true,
+          if (adopted.isNotEmpty) 'adopted': adopted,
+          if (created.isNotEmpty) 'created': created,
+          if ((adopted.isNotEmpty || repaired) && featureDisplay != null)
+            'audit_log': p.join(featureDisplay, 'tdd', 'audit.log'),
+          'golden_test': ?goldenTestPath,
+          'golden_fixtures': ?goldenFixturesDir,
+        }),
+      );
+      return;
+    }
+    final batchMode = argResults?['all'] as bool? ?? false;
+    if (!batchMode) {
+      _verdict
+        ..feature = featureName ?? _verdict.feature
+        ..details['behavior'] = behaviorId
+        ..details['verdict'] = verdict;
+      if (reason != null) _verdict.details['reason'] = reason;
+      if (kind != null) _verdict.details['kind'] = kind;
+      if (golden) _verdict.details['golden'] = true;
+      if (adopted.isNotEmpty) _verdict.details['adopted'] = adopted;
+      if (created.isNotEmpty) _verdict.details['created'] = created;
+      if ((adopted.isNotEmpty || repaired) && featureDisplay != null) {
+        _verdict.details['audit_log'] = p.join(
+          featureDisplay,
+          'tdd',
+          'audit.log',
+        );
+      }
+      if (goldenTestPath != null) {
+        _verdict.details['golden_test'] = goldenTestPath;
+      }
+      if (goldenFixturesDir != null) {
+        _verdict.details['golden_fixtures'] = goldenFixturesDir;
+      }
+      if (verdict == 'refused' || verdict == 'foreign-owned') {
+        _verdict.outcome = VerdictOutcome.fail;
+      }
+      return;
+    }
+    VerdictEnvelope.emit(
+      command: 'gen',
+      outcome: (verdict == 'refused' || verdict == 'foreign-owned')
+          ? VerdictOutcome.fail
+          : VerdictOutcome.pass,
+      details: <String, Object?>{
+        'behavior': behaviorId,
+        'verdict': verdict,
+        'reason': ?reason,
+        'kind': ?kind,
+        if (golden) 'golden': true,
+        if (adopted.isNotEmpty) 'adopted': adopted,
+        if (created.isNotEmpty) 'created': created,
+        if ((adopted.isNotEmpty || repaired) && featureDisplay != null)
+          'audit_log': p.join(featureDisplay, 'tdd', 'audit.log'),
+        'golden_test': ?goldenTestPath,
+        'golden_fixtures': ?goldenFixturesDir,
+      },
+    );
+  }
 
   /// Append the adoption audit record (bug #840): one JSONL line per
   /// adoption in `specs/<feature>/tdd/audit.log`.
@@ -2383,6 +2498,4 @@ class GenCommand extends Command<void> {
       await file.delete();
     }
   }
-
-
 }
