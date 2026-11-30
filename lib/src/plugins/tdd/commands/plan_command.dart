@@ -659,7 +659,7 @@ class PlanCommand extends Command<void> {
         if (m == null) continue;
         // Issue #1401: escaped-pipe-aware split — the reconcile reader
         // must parse the SAME dialect the writer emits (and run reads).
-        final cells = PlanLaneBuilder.splitRowUnescapingPipes(
+        final cells = _splitRowUnescapingPipes(
           m.group(2)!,
         ).map((c) => c.trim()).toList();
         if (cells.length < 3) continue; // id + traces + state minimum
@@ -771,15 +771,14 @@ class PlanCommand extends Command<void> {
         'preserved (${e.message})',
       );
     }
-    final contractBehaviors = const PlanContractBuilder()
-        .reconcileContractBehaviors(
-          const PlanContractBuilder().deriveContractBehaviors(
-            feature,
-            layerContracts,
-            entities.map((e) => e.name).toSet(),
-          ),
-          priorContract,
-        );
+    final contractBehaviors = _reconcileContractBehaviors(
+      _deriveContractBehaviors(
+        feature,
+        layerContracts,
+        entities.map((e) => e.name).toSet(),
+      ),
+      priorContract,
+    );
     final ffiCriteria = preservedFfi.map((r) => r.traces).toSet();
     final expressibleEntries = reconciledEntries
         .where((entry) => !ffiCriteria.contains(entry.behavior.sourceCriterion))
@@ -959,7 +958,7 @@ class PlanCommand extends Command<void> {
       exitCode = 2;
       return;
     }
-    final provenance = const PlanProvenanceBuilder().provenanceLines(
+    final provenance = _provenanceLines(
       expressibleEntries,
       preservedFfi,
       declarations,
@@ -991,8 +990,7 @@ class PlanCommand extends Command<void> {
       final tokens = frTraces[entry.currentId];
       if (tokens == null || tokens.isEmpty) continue;
       try {
-        contractTraces[entry.behavior.id] = const PlanLaneBuilder()
-            .qualifiedTraces(
+        contractTraces[entry.behavior.id] = _qualifiedTraces(
           tokens: tokens,
           description: entry.behavior.description,
           criterion: entry.behavior.sourceCriterion,
@@ -1063,7 +1061,7 @@ class PlanCommand extends Command<void> {
               .map((e) => e.key)
               .where((id) => !persistenceMarked.contains(id))
               .toList()
-            ..sort(PlanProvenanceBuilder.unitIdOrder);
+            ..sort(_unitIdOrder);
       if (unitFallbackIds.isNotEmpty) {
         final criterionById = {
           for (final entry in expressibleEntries)
@@ -1153,13 +1151,13 @@ class PlanCommand extends Command<void> {
     };
     final laneResult = lanes.isEmpty
         ? (splitReceiptExists
-              ? const PlanLaneBuilder().heuristicLaneResolution(
+              ? _heuristicLaneResolution(
                   expressible,
                   preservedFfi,
                   contractBehaviors,
                 )
               : null)
-        : const PlanLaneBuilder().resolveLanes(
+        : _resolveLanes(
             lanes,
             expressible,
             preservedFfi,
@@ -1186,7 +1184,7 @@ class PlanCommand extends Command<void> {
     final laneRefusals = <String>[
       ...?laneResult?.refusals,
       if (laneResult != null)
-        ...const PlanPurityChecker().enginePurityRefusals(
+        ..._enginePurityRefusals(
           entities: entities,
           layerContracts: layerContracts,
           contractBehaviors: contractBehaviors,
@@ -1281,7 +1279,7 @@ class PlanCommand extends Command<void> {
         final postMarkers = SpecParser.parseScenarioTypeMarkers(
           markerEmission.content,
         );
-        final postProvenance = const PlanProvenanceBuilder().provenanceLines(
+        final postProvenance = _provenanceLines(
           expressibleEntries,
           preservedFfi,
           SpecDeclarations(
@@ -1384,33 +1382,30 @@ class PlanCommand extends Command<void> {
       // honesty-first toolchain). They are engine-side by construction
       // (`_resolveLanes` refuses every non-CORE declaration), so only
       // the engine row list carries them.
-      final contractRows = const PlanLaneBuilder().contractLaneRows(
-        contractBehaviors,
-        laneResult,
-      );
+      final contractRows = _contractLaneRows(contractBehaviors, laneResult);
       final engineRows = <LaneRow>[
         for (final b in expressible)
-          ...const PlanLaneBuilder().derivedLaneRows(
+          ..._derivedLaneRows(
             b,
             laneResult,
             declarations.persistence,
             goldenIds,
             contractTraces,
           ),
-        ...const PlanLaneBuilder().ffiLaneRows(preservedFfi, laneResult),
+        ..._ffiLaneRows(preservedFfi, laneResult),
         ...contractRows,
         ...laneResult.handRows,
       ].where((r) => r.lane.destinedForEngine).toList();
       final skinRows = <LaneRow>[
         for (final b in expressible)
-          ...const PlanLaneBuilder().derivedLaneRows(
+          ..._derivedLaneRows(
             b,
             laneResult,
             declarations.persistence,
             goldenIds,
             contractTraces,
           ),
-        ...const PlanLaneBuilder().ffiLaneRows(preservedFfi, laneResult),
+        ..._ffiLaneRows(preservedFfi, laneResult),
         ...laneResult.handRows,
       ].where((r) => r.lane.destinedForSkin).toList();
       final adaptiveSlots = lanes
@@ -1855,8 +1850,8 @@ class PlanCommand extends Command<void> {
       ..writeln('| -- | -------- | ------ | ----- |');
     for (final b in acceptance) {
       buf.writeln(
-        '| ${b.id} | ${PlanLaneBuilder.escapeCell(const PlanLaneBuilder().marked(b, persistenceDeclarations))} | '
-        '${PlanLaneBuilder.escapeCell(const PlanLaneBuilder().tracesCell(b, contractTraces))} | PENDING |',
+        '| ${b.id} | ${_escapeCell(_marked(b, persistenceDeclarations))} | '
+        '${_escapeCell(_tracesCell(b, contractTraces))} | PENDING |',
       );
     }
     buf
@@ -1887,8 +1882,8 @@ class PlanCommand extends Command<void> {
       // taxonomy the writer and the verify-red gate speak.
       final kindCell = FinderTaxonomy.kindCellFor(b.description);
       buf.writeln(
-        '| ${b.id} | ${PlanLaneBuilder.escapeCell(b.description)} | $kindCell | '
-        '${PlanLaneBuilder.escapeCell(const PlanLaneBuilder().tracesCell(b, contractTraces))} | PENDING |',
+        '| ${b.id} | ${_escapeCell(b.description)} | $kindCell | '
+        '${_escapeCell(_tracesCell(b, contractTraces))} | PENDING |',
       );
     }
     buf
@@ -1901,8 +1896,8 @@ class PlanCommand extends Command<void> {
       ..writeln('| -- | -------- | ------ | ----- |');
     for (final b in unit) {
       buf.writeln(
-        '| ${b.id} | ${PlanLaneBuilder.escapeCell(const PlanLaneBuilder().marked(b, persistenceDeclarations))} | '
-        '${PlanLaneBuilder.escapeCell(const PlanLaneBuilder().tracesCell(b, contractTraces))} | PENDING |',
+        '| ${b.id} | ${_escapeCell(_marked(b, persistenceDeclarations))} | '
+        '${_escapeCell(_tracesCell(b, contractTraces))} | PENDING |',
       );
     }
     // SPEC 1489 (SC-4): the unit lane's hand-step forecast — the seam
@@ -1967,7 +1962,7 @@ class PlanCommand extends Command<void> {
           buf.writeln(
             '| ${e.name} | '
             '${e.fields.map((f) => '${f.name}: ${f.type}').join(', ')}'
-            ' | ${PlanLaneBuilder.escapeCell(e.purpose)} |',
+            ' | ${_escapeCell(e.purpose)} |',
           );
         }
       } else {
@@ -1991,7 +1986,7 @@ class PlanCommand extends Command<void> {
         ..writeln('| ---------- | ---- | -------- | ------------- |');
       for (final d in dependencies) {
         buf.writeln(
-          '| ${d.dependency} | ${d.type} | ${PlanLaneBuilder.escapeCell(d.contract)} '
+          '| ${d.dependency} | ${d.type} | ${_escapeCell(d.contract)} '
           '| ${d.mockPriority} |',
         );
       }
@@ -2039,8 +2034,8 @@ class PlanCommand extends Command<void> {
         ..writeln('| -- | -------- | ------ | ----- |');
       for (final row in preservedFfi) {
         buf.writeln(
-          '| ${row.id} | ${PlanLaneBuilder.escapeCell(row.description)} | '
-          '${PlanLaneBuilder.escapeCell(row.traces)} | ${row.state.name.toUpperCase()} |',
+          '| ${row.id} | ${_escapeCell(row.description)} | '
+          '${_escapeCell(row.traces)} | ${row.state.name.toUpperCase()} |',
         );
       }
     }
@@ -2373,19 +2368,6 @@ class PlanCommand extends Command<void> {
     return contract;
   }
 
-  /// Feature 071 (issue #951): the per-behavior routing provenance —
-  /// the resolver consults the parsed declarations; undeclared
-  /// behaviors render their LABELED legacy fallback (migration window;
-  /// strict mode turns these into refusals).
-  ///
-  /// Issue #1480: numeric-aware unit-id ordering (`U2` before `U10`) for
-  /// the refusal's behavior list — a plain string sort reads wrong.
-  static int _unitIdOrder(String a, String b) {
-    final na = int.tryParse(a.replaceFirst(RegExp(r'^[^0-9]+'), ''));
-    final nb = int.tryParse(b.replaceFirst(RegExp(r'^[^0-9]+'), ''));
-    if (na != null && nb != null && na != nb) return na.compareTo(nb);
-    return a.compareTo(b);
-  }
 
   /// Issue #1186: the fallback-routed behaviors' classified kinds also
   /// come back (`fallbackKinds`, id → kind) so the plan can MIGRATE the
@@ -2539,42 +2521,6 @@ class PlanCommand extends Command<void> {
     }
     return (lines: lines, fallbackKinds: fallbackKinds, deadEnds: deadEnds);
   }
-
-
-      ? PersistenceMarker.mark(b.description)
-      : b.description;
-
-
-
-
-
-  /// The lane resolution result (issue #1000): every behavior's lane,
-  /// the hand-declared lane rows (ids the declarations carry but the
-  /// spec prose does not derive), and the refusals (unknown lane names,
-  /// undeclared derived behaviors, noFlutter violations).
-  ///
-  /// The refusals are surfaced by the caller BEFORE any artifact is
-  /// written — an incomplete split never leaves a half-written lane
-  /// plan.
-  static const _flutterReference =
-      'package:fl'
-      'utter';
-
-  /// The Flutter TYPE names a CORE-lane declaration may not name (bug
-  /// #1745). The guard was the bare [_flutterReference] substring test
-  /// alone, so a CORE plan could declare `Widget`/`IconData` Key Entities
-  /// and Layer Contract signatures and plan cleanly — the types rendered
-  /// straight into `04-ENGINE.md`, the artifact whose own header says the
-  /// engine lane is pure Dart by construction.
-  static const _flutterTypeNames = [
-    'Widget',
-    'IconData',
-    'BuildContext',
-    'Color',
-    'TextStyle',
-  ];
-
-
 
 
   /// Issue #1309: the split receipt JSON at [receiptFile], or null when

@@ -50,7 +50,6 @@ import 'package:path/path.dart' as p;
 import '../models/behavior.dart';
 import '../models/cycle_entry.dart';
 import '../models/run_state.dart';
-import '../models/artifact_record.dart';
 import '../services/artifact_registry.dart';
 import '../services/arg_placeholder.dart';
 import '../services/born_green.dart';
@@ -84,13 +83,14 @@ import '../services/tdd_timeout.dart';
 import '../services/step_timeout_receipt.dart';
 import '../services/vacuous_guard.dart';
 import '../services/widget_scaffold.dart'
-    show contentIsScaffolded, scaffoldedMarker;
+    show scaffoldedMarker;
 import '../services/tdd_transaction.dart';
 import '../../../core/dependencies/builder_dependency_preflight.dart';
 import '../../../cli/zfa_executable.dart';
 import 'run_driver_guards.dart';
 import 'run_driver_paths.dart';
 import 'run_driver_evidence.dart';
+import 'run_driver_diagnostics.dart';
 
 /// One lane invocation's machine outcome — everything the commands need to
 /// print their summary line, set the exit code, and (for the meta driver)
@@ -1647,7 +1647,7 @@ class RunDriverCore {
                 !handSteps.containsKey(
                   stoppedAt.substring(0, stoppedAt.lastIndexOf(':')),
                 )
-            ? _handStepViolationFor(
+            ? handStepViolationFor(
                 stoppedAt,
                 receipts.featureDir,
                 projectRoot: projectRoot,
@@ -2825,7 +2825,7 @@ class RunDriverCore {
           // arm keeps serving shapes this probe cannot classify.
           if (row.kind == BehaviorKind.unit) {
             final placeholderRecord = await registry.findRecordTolerant(row.id);
-            final dummyDetected = await _placeholderGreenDetected(
+            final dummyDetected = await placeholderGreenDetected(
               projectRoot: projectRoot,
               record: placeholderRecord,
             );
@@ -3233,7 +3233,7 @@ class RunDriverCore {
       // write its evidence is a misfire (FR-003, FR-011). Issue #1542:
       // the row's kind rides along — the contract lane's red evidence is
       // defined out of existence by the #1007 BLOCKED verdict.
-      final misfire = await _evidenceMisfire(
+      final misfire = await evidenceMisfire(
         evidence,
         step,
         row.id,
@@ -3486,45 +3486,6 @@ class RunDriverCore {
     return receipt.blockedAt;
   }
 
-  /// Issue #1651: whether the registry [record]'s artifact state is the
-  /// placeholder-green class — the subject body is a scalar dummy AND
-  /// the paired test's assertion set is type-only. Both reads fail OPEN
-  /// (the same contract as the marker probe above): a missing or
-  /// unreadable artifact keeps the fallback arm serving the stop.
-  ///
-  /// The classification rides the ONE decision predicate make's 9b gate
-  /// uses ([scalarDummyGreenMustRefuse]) so the two surfaces never
-  /// disagree: the verdict is master's #1667 policy — the type-only
-  /// class is refused whether or not the test carries the marker, and
-  /// the pair's declared routing / the spec's scenarios do NOT exempt
-  /// it (the #1310-floor exemption was removed by the #1679 merge
-  /// review, keeping make's step 3c and this probe in lockstep).
-  Future<bool> _placeholderGreenDetected({
-    required String projectRoot,
-    required ArtifactRecord? record,
-  }) async {
-    if (record == null) return false;
-    try {
-      final subjectPath = p.isAbsolute(record.subjectPath)
-          ? record.subjectPath
-          : p.join(projectRoot, record.subjectPath);
-      final testPath = p.isAbsolute(record.testPath)
-          ? record.testPath
-          : p.join(projectRoot, record.testPath);
-      final subjectFile = File(subjectPath);
-      final testFile = File(testPath);
-      if (!subjectFile.existsSync() || !testFile.existsSync()) return false;
-      final subjectContent = await subjectFile.readAsString();
-      final testContent = await testFile.readAsString();
-      return scalarDummyGreenMustRefuse(
-        subjectSource: subjectContent,
-        testSource: testContent,
-      );
-    } on FileSystemException {
-      return false;
-    }
-  }
-
   /// Issue #1323: the generated test's FIRST (lowest-index) `_argN()`
   /// placeholder helper — the index and declared type the hand-step
   /// remedy names. The content-only probe (the make child already
@@ -3540,89 +3501,6 @@ class RunDriverCore {
     } on FileSystemException {
       return null;
     }
-  }
-
-  /// Issue #1308: the journal hand-step violation for a stop reported at
-  /// the named hand step (`<id>:hand`): what to write (an assertion on
-  /// the observable outcome) and where (the generated test file,
-  /// project-relative). Shared by the lane journal entries so the ONE
-  /// explicit, named hand step is machine-parseable everywhere.
-  ///
-  /// Issue #1323: the dispatch keys on the test's OWN marker — the
-  /// `_argN()` placeholder helper means the hand-delta seam stop (the
-  /// #1323 vocabulary: the exact representative edit); the vacuous-guard
-  /// marker (or no marker, the degenerate fallback) keeps the #1308
-  /// vocabulary. Content-keyed because the aggregate outcome carries
-  /// only `stoppedAt` — and each arm's stop condition is itself keyed on
-  /// the same content, so the dispatch is exact for both.
-  /// [projectRoot] is the caller's real project root (issue #1471: the
-  /// `specs`-segment walk-up assumed `<root>/specs/<feature>` and
-  /// mis-resolved a bug directory, `.specify/bugs/<slug>`).
-  String _handStepViolationFor(
-    String stoppedAt,
-    String featureDir, {
-    required String projectRoot,
-  }) {
-    final behaviorId = stoppedAt.substring(0, stoppedAt.lastIndexOf(':'));
-    final feature = p.basename(featureDir);
-    final testPath = existingGeneratedTestPath(
-      projectRoot: projectRoot,
-      feature: feature,
-      behaviorId: behaviorId,
-    );
-    final relativeTestPath = testPath != null
-        ? p.relative(testPath, from: projectRoot)
-        : p.join(
-            'test',
-            'tdd',
-            feature,
-            '${snakeCaseId(behaviorId)}_test.dart',
-          );
-    if (testPath != null) {
-      try {
-        final hit = argPlaceholderHitInContent(
-          File(testPath).readAsStringSync(),
-        );
-        if (hit != null) {
-          return argPlaceholderHandStepViolation(
-            index: hit.index,
-            behaviorId: behaviorId,
-            testPath: relativeTestPath,
-            declaredType: hit.declaredType,
-          );
-        }
-        // Issue #1373: the scaffolded placeholder's own vocabulary — the
-        // remedy is the author finders flow, not the #1308 outcome
-        // assertion.
-        if (contentIsScaffolded(File(testPath).readAsStringSync())) {
-          return 'hand-step=$behaviorId:hand — this is a SCAFFOLDED widget '
-              'test (the $scaffoldedMarker marker, issue #912 defect 3): '
-              'author concrete scenario finders, then run '
-              '`zfa tdd make $behaviorId --author --finders-file '
-              '<finders.txt>` (issue #1258)';
-        }
-        // Issue #1411: the born-green hand-first vocabulary — the test
-        // carries the <id>:hand attestation (the designed hand step was
-        // completed before the first red certification); the remedy is
-        // make's born-green transition, which re-verifies the whole
-        // gate honestly.
-        if (contentCarriesHandStepHeader(
-          File(testPath).readAsStringSync(),
-          behaviorId,
-        )) {
-          return 'hand-step=$behaviorId:hand — the hand step was completed '
-              'before the first red certification (issue #1411): certify '
-              'the born-green hand transition with `zfa tdd make '
-              '$behaviorId --born-green`';
-        }
-      } on FileSystemException {
-        // Fall through to the #1308 vocabulary — a record, never a gate.
-      }
-    }
-    return vacuousGuardHandStepViolation(
-      behaviorId: behaviorId,
-      testPath: relativeTestPath,
-    );
   }
 
   /// Issue #1308: forward the gen child's guard-only warning lines into
@@ -3669,62 +3547,6 @@ class RunDriverCore {
   /// the disk probe stays the registry-less fallback.
   BehaviorState _maxState(BehaviorState a, BehaviorState b) =>
       a.index >= b.index ? a : b;
-
-  Future<String?> _evidenceMisfire(
-    CycleEvidence evidence,
-    String step,
-    String behaviorId, {
-    // Review #1566: REQUIRED, not optional — a nullable `kind` defaulting
-    // to null would let a future call site that omits it silently revert
-    // every contract row to the pre-#1542 dead-end with no analyzer
-    // signal (`hasGreen && kind == BehaviorKind.contract` is false for
-    // null).
-    required BehaviorKind kind,
-  }) async {
-    switch (step) {
-      case 'verify-red':
-        if (!await hasEvidence(evidence.redEvidence, behaviorId)) {
-          return 'verify-red certified but no red evidence entry exists for '
-              '"$behaviorId" in tdd/cycle-log.md';
-        }
-      case 'make':
-        if (!await hasEvidence(evidence.greenEvidence, behaviorId)) {
-          return 'make reported green but no green evidence entry exists for '
-              '"$behaviorId" in tdd/cycle-log.md';
-        }
-      case 'refactor':
-        final hasRed = await hasEvidence(evidence.redEvidence, behaviorId);
-        final hasGreen = await hasEvidence(evidence.greenEvidence, behaviorId);
-        // Issue #1542: red is defined out of existence for two classes —
-        // (a) the CONTRACT lane, whose verify-red verdict is BLOCKED,
-        // never a certified red (issue #1007); (b) the born-green hand
-        // transition, which certifies green WITHOUT a prior red (issue
-        // #1411) — the journal probe reads the LAST green entry's
-        // `- evidence:` marker, so the certification survives state
-        // resets. For both classes the GREEN half stays mandatory (a
-        // refactor with no green evidence at all still misfires), and
-        // every other class keeps the exact red→green→refactor triple
-        // (the bug #682 honesty contract).
-        //
-        // Review #1608: this arm is the certification ACCEPTANCE (the
-        // #1542 contract — hashless legacy entries included); the #1592
-        // re-entry gate is deliberately stricter (the guard also
-        // requires the certification's `- subject-hash:` to bind the
-        // current subject), so the refactor window can never be entered
-        // on a certification this check would reject.
-        final redDefinedOutOfExistence =
-            (hasGreen && kind == BehaviorKind.contract) ||
-            (hasGreen &&
-                !hasRed &&
-                await evidence.bornGreenCertified(behaviorId));
-        if ((!hasRed || !hasGreen) && !redDefinedOutOfExistence) {
-          return 'refactor certified but evidence for "$behaviorId" is '
-              'incomplete in tdd/cycle-log.md '
-              '(red: $hasRed, green: $hasGreen)';
-        }
-    }
-    return null;
-  }
 
   // -------------------------------------------------------------------
   // Phase 0 (bug #829) — verbatim, with the failure messages naming the
@@ -3967,39 +3789,6 @@ class RunDriverCore {
   // never a gate.
   // -------------------------------------------------------------------
 
-  /// Append the failed step's diagnostic evidence to the feature's
-  /// cycle log (one `error` entry in the same evidence shape the
-  /// red/green cycles record) and stage [failure] for the lane journal
-  /// entry `_finish` writes. A failed append is reported on stderr,
-  /// never fatal to the driving that already happened.
-  Future<void> _recordStepFailure(
-    _StepFailure failure, {
-    required String featureDir,
-    required String criterion,
-  }) async {
-    try {
-      await CycleLog(featureDir).append(
-        CycleLogEntry(
-          behaviorId: failure.behaviorId,
-          kind: CycleEntryKind.error,
-          outcome: failure.outcome,
-          runnerCommand: failure.command,
-          exitCode: failure.exitCode,
-          capturedOutput: failure.outputTail,
-          sourceCriterion: criterion,
-          testPath: 'test/',
-          timestamp: DateTime.now().toUtc().toIso8601String(),
-        ),
-      );
-    } on FileSystemException catch (e) {
-      stderr.writeln(
-        'zfa tdd: failed to record the failed-step diagnostics in '
-        'tdd/cycle-log.md ($e)',
-      );
-    }
-    _lastStepFailure = failure;
-  }
-
   /// The diagnostic output tail (issue #1329): the LAST [maxLines] lines
   /// of the step's combined stderr/stdout — failures end in the error
   /// (stack traces, the failing summary line), the head is the least
@@ -4057,6 +3846,39 @@ class RunDriverCore {
       if (a[i] != b[i]) return false;
     }
     return true;
+  }
+
+  /// Append the failed step's diagnostic evidence to the feature's
+  /// cycle log (one `error` entry in the same evidence shape the
+  /// red/green cycles record) and stage [failure] for the lane journal
+  /// entry `_finish` writes. A failed append is reported on stderr,
+  /// never fatal to the driving that already happened.
+  Future<void> _recordStepFailure(
+    _StepFailure failure, {
+    required String featureDir,
+    required String criterion,
+  }) async {
+    try {
+      await CycleLog(featureDir).append(
+        CycleLogEntry(
+          behaviorId: failure.behaviorId,
+          kind: CycleEntryKind.error,
+          outcome: failure.outcome,
+          runnerCommand: failure.command,
+          exitCode: failure.exitCode,
+          capturedOutput: failure.outputTail,
+          sourceCriterion: criterion,
+          testPath: 'test/',
+          timestamp: DateTime.now().toUtc().toIso8601String(),
+        ),
+      );
+    } on FileSystemException catch (e) {
+      stderr.writeln(
+        'zfa tdd: failed to record the failed-step diagnostics in '
+        'tdd/cycle-log.md ($e)',
+      );
+    }
+    _lastStepFailure = failure;
   }
 }
 
