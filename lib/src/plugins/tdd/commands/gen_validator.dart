@@ -9,8 +9,8 @@ library;
 import 'package:path/path.dart' as p;
 
 import '../models/artifact_record.dart';
+import '../services/artifact_registry.dart';
 import '../services/feature_path_resolver.dart';
-import '../services/vacuous_guard.dart';
 
 class GenValidator {
   const GenValidator._();
