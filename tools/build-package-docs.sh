@@ -26,8 +26,12 @@ PACKAGES=(
 )
 
 for entry in "${PACKAGES[@]}"; do
-  repo="$entry"
+  # Normalize a trailing slash away first: "owner/pkg/" would otherwise leave
+  # `name` empty (it becomes "${repo##*/}" -> ""), collapsing `dest` to
+  # "$static/" so the `rm -rf` below deletes the whole committed site.
+  repo="${entry%/}"
   name="${repo##*/}"
+  [[ -n "$name" ]] || { echo "error: malformed PACKAGES entry: [$entry]" >&2; exit 1; }
   dest="$static/$name"
   echo "=== building docs for $repo -> /$name/ ==="
 
@@ -45,6 +49,10 @@ for entry in "${PACKAGES[@]}"; do
   ( cd "$src/website" \
       && npm ci --silent \
       && SITE_BASE_URL="/$name/" SITE_REF="$ref" npm run build --silent )
+
+  # Mirror the package's own docs gate: a build that produced no entry page is
+  # a failure, not something to publish as an empty subpath.
+  [[ -f "$src/website/dist/index.html" ]] || { echo "error: $name produced no dist/index.html" >&2; exit 1; }
 
   rm -rf "$dest"
   mkdir -p "$dest"
