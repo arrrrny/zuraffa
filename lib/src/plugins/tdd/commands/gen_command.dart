@@ -440,7 +440,6 @@ class GenCommand extends Command<void> {
     }
   }
 
-
   /// The deadline-bounded flow body, verbatim the pre-#744 contract:
   /// resolve → preflight → write → register → (staleness check) → print.
   /// Every awaited stage is bounded by [deadline] — the single flow's

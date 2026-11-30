@@ -82,8 +82,7 @@ import '../services/unit_contract_shape.dart';
 import '../services/tdd_timeout.dart';
 import '../services/step_timeout_receipt.dart';
 import '../services/vacuous_guard.dart';
-import '../services/widget_scaffold.dart'
-    show scaffoldedMarker;
+import '../services/widget_scaffold.dart' show scaffoldedMarker;
 import '../services/tdd_transaction.dart';
 import '../../../core/dependencies/builder_dependency_preflight.dart';
 import '../../../cli/zfa_executable.dart';
