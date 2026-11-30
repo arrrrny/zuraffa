@@ -289,7 +289,9 @@ generate options:
       final exporter = BoneExporter();
       await exporter.export(Directory(boneDir), outputPath);
       print(outputPath);
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('Error: $e');
       exitCode = 1;
     }

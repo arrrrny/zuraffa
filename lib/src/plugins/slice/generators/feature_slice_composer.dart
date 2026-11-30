@@ -162,6 +162,7 @@ class FeatureSliceComposer {
     // The contract's boundary interface ALWAYS travels with the engine
     // (it is the feature's declared seam) — entity-attributed when its
     // name mentions an entity, feature-owned otherwise.
+    String? boundaryEngineRel;
     final boundary = contract.boundary;
     if (boundary != null) {
       final source = File(p.join(projectRoot, boundary.interfaceFile));
@@ -169,6 +170,7 @@ class FeatureSliceComposer {
         final rel = p
             .join('engine', 'repositories', p.basename(source.path))
             .replaceAll('\\', '/');
+        boundaryEngineRel = rel;
         final already = engineFiles.any((f) => f.relativePath == rel);
         if (!already) {
           final bytes = _copySliceFile(
@@ -218,6 +220,53 @@ class FeatureSliceComposer {
       );
       generatedFiles.add(diRel);
       written.add(diRel);
+
+      // v8 typed composition root (issue #2226, Requirement 3): the
+      // canonical mock-first entrypoint. Built from the PUBLIC runtime
+      // (ZfaTypeRegistry / ZfaStore / ZfaContext) — no string tokens, no
+      // `Object` locator, no `dynamic noSuchMethod`, no global singleton.
+      // It references app-code types (the boundary port + the contract's
+      // entities), so it imports each type's copied engine file — not just
+      // the package barrel — and registers only entities it resolved
+      // (issue #2226 review: the emitted root must compile).
+      final rootRel = 'engine/di/slice_composition_root.dart';
+      final registeredEntities = <String>[];
+      final importRels = <String>[];
+      // Resolve imports from the files ACTUALLY copied into the slice (the
+      // recorded destinations), never from a path reconstructed from the
+      // source tree (issue #2226 / CodeRabbit): the boundary is copied to
+      // engine/repositories/<basename>, and an entity declaration is only
+      // importable when `_copyEntityEngine` copied the file that declares it.
+      final boundaryImport = _rootImportFor(boundaryEngineRel);
+      if (boundaryImport != null) importRels.add(boundaryImport);
+      for (final entity in contract.entities ?? const <String>[]) {
+        final entityImport = _rootImportFor(
+          _resolveCopiedEngineRelForType(
+            sliceRoot: sliceRoot,
+            copiedRels: engineEntities[entity] ?? const <String>[],
+            typeName: entity,
+          ),
+        );
+        if (entityImport != null) {
+          importRels.add(entityImport);
+          registeredEntities.add(entity);
+        }
+      }
+      _writeGenerated(
+        p.join(sliceRoot, rootRel),
+        XrayLayerDecorators.stampSplit(
+          source: _typedCompositionRootSource(
+            contract: contract,
+            boundaryTypeName: boundary.typeName,
+            relativeImports: importRels,
+            registeredEntities: registeredEntities,
+          ),
+          split: XraySplit.engine,
+          featureId: contract.id,
+        ),
+      );
+      generatedFiles.add(rootRel);
+      written.add(rootRel);
     }
 
     // — skin: the contract's routes (most specific route first, so a
@@ -680,6 +729,94 @@ Object throwUnsupported() => throw UnsupportedError(
 ''';
   }
 
+  /// The v8 TYPED composition root (issue #2226, Requirement 3).
+  ///
+  /// Replaces the string-keyed [SliceLocator] + `dynamic noSuchMethod`
+  /// boundary fake as the slice's canonical entrypoint. Built ONLY from
+  /// the public v8 runtime — [ZfaTypeRegistry], [ZfaStore], [ZfaContext]
+  /// — so a fresh [create] owns a fresh registry, store and context
+  /// (Requirement 4: two roots never share state). The declared boundary
+  /// port is bound by its TYPE, never by a string token.
+  static String _typedCompositionRootSource({
+    required FeatureContract contract,
+    required String boundaryTypeName,
+    required List<String> relativeImports,
+    required List<String> registeredEntities,
+  }) {
+    // `register<$e>($e.descriptor)` is emitted ONLY for entities whose source
+    // the composer resolved to a copied engine file (issue #2226: `register<T>`
+    // requires `T extends ZorphyEntityBase<Object?>` with a static
+    // `descriptor`). An entity with no resolved declaration is left out rather
+    // than emitting a call that cannot compile.
+    final registrations = registeredEntities
+        .map((e) => '\n    ..register<$e>($e.descriptor)')
+        .join('');
+    final entityList = registeredEntities.map((e) => "'$e'").join(', ');
+    final imports = relativeImports.map((rel) => "import '$rel';").join('\n');
+    return '''
+// GENERATED — v8 typed slice composition root (issue #2226).
+//
+// The canonical mock-first entrypoint for the "$boundaryTypeName" feature
+// slice. A fresh create() constructs a fresh typed registry + store +
+// context, so two roots in one process never observe each other's state
+// (Requirement 4). No string service tokens, no Object locator, no
+// dynamic noSuchMethod boundary, no global mutable singleton.
+library;
+
+import 'package:zuraffa/zuraffa.dart';
+$imports
+
+/// The v8 typed composition root for this slice.
+///
+/// Owns EXCLUSIVE instances of the registry, store and context: callers
+/// compose through [create] and dispose the returned root, never a shared
+/// global. The declared port `$boundaryTypeName` is bound by its TYPE
+/// (a typed adapter the realization flow swaps), never by a string token.
+class SliceCompositionRoot {
+  /// The entity type registry (typed descriptors, no reflection).
+  final ZfaTypeRegistry registry;
+
+  /// The Zorphy-typed store over [registry].
+  final ZfaStore store;
+
+  /// The root request context this slice dispatches under.
+  final ZfaContext context;
+
+  /// The feature's declared boundary port, bound by type.
+  final $boundaryTypeName port;
+
+  const SliceCompositionRoot._({
+    required this.registry,
+    required this.store,
+    required this.context,
+    required this.port,
+  });
+
+  /// Builds a fresh, isolated composition root bound to [port].
+  ///
+  /// Every call returns a root with its OWN registry / store / context —
+  /// the isolation contract of Requirement 4. The port is the slice's only
+  /// seam; the mock-first flow passes a certified mock here, the
+  /// realization flow passes the production adapter, with no change to the
+  /// domain, intents or UI documents.
+  static SliceCompositionRoot create($boundaryTypeName port) {
+    final registry = ZfaTypeRegistry()$registrations;
+    final store = ZfaStore(registry: registry);
+    final context = ZfaContext.root();
+    return SliceCompositionRoot._(
+      registry: registry,
+      store: store,
+      context: context,
+      port: port,
+    );
+  }
+}
+
+/// The declared entity types this slice composes.
+const List<String> sliceEntityTypes = <String>[$entityList];
+''';
+  }
+
   /// The contract JSON written to `contract/contract.json`.
   static String contractJsonOf(FeatureContract contract, String origin) {
     final encoder = JsonEncoder.withIndent('  ');
@@ -741,6 +878,48 @@ Object throwUnsupported() => throw UnsupportedError(
       if (lower.contains(entity.toLowerCase())) return entity;
     }
     return null;
+  }
+
+  /// Resolves the SLICE-relative `.dart` path of the first COPIED engine file
+  /// (one of [copiedRels] — the recorded destinations `_copyEntityEngine`
+  /// actually wrote) that declares [typeName] (issue #2226 / CodeRabbit: the
+  /// typed root must import the files copied into the slice, never a path
+  /// reconstructed from the source tree — a declaration in a file the copy
+  /// walk skipped is not importable).
+  ///
+  /// Returns null when no copied engine file declares the type — the caller
+  /// then omits that import (and its `register<>` call) rather than emitting a
+  /// dangling reference the generated root cannot compile against.
+  static String? _resolveCopiedEngineRelForType({
+    required String sliceRoot,
+    required List<String> copiedRels,
+    required String typeName,
+  }) {
+    final snake = _snake(typeName);
+    final declares = RegExp(r'\bclass\s+' + RegExp.escape(typeName) + r'\b');
+    for (final rel in copiedRels) {
+      if (p.extension(rel) != '.dart') continue;
+      if (p.basenameWithoutExtension(rel).toLowerCase() == snake) return rel;
+      try {
+        if (declares.hasMatch(
+          File(p.join(sliceRoot, rel)).readAsStringSync(),
+        )) {
+          return rel;
+        }
+      } catch (_) {
+        // An unreadable copied file is skipped — never emit a dangling import.
+      }
+    }
+    return null;
+  }
+
+  /// The relative import specifier from the generated root
+  /// (`engine/di/slice_composition_root.dart`) to [engineRel] (a
+  /// slice-relative `.dart` path), or null when [engineRel] is null.
+  static String? _rootImportFor(String? engineRel) {
+    if (engineRel == null) return null;
+    final rel = p.relative(engineRel, from: 'engine/di').replaceAll('\\', '/');
+    return rel.startsWith('.') ? rel : './$rel';
   }
 
   static String _snake(String raw) {

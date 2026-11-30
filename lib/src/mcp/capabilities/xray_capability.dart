@@ -60,7 +60,9 @@ class XrayCapability {
         'tree': null,
         'error': 'X-Ray bridge request timed out at $_baseUrl',
       };
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return {'success': false, 'tree': null, 'error': e.toString()};
     } finally {
       client.close();
@@ -109,7 +111,9 @@ class XrayCapability {
         'success': false,
         'message': 'X-Ray bridge request timed out at $_baseUrl',
       };
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return {'success': false, 'message': e.toString()};
     } finally {
       client.close();
@@ -164,7 +168,9 @@ class XrayCapability {
         'success': false,
         'message': 'X-Ray bridge request timed out at $_baseUrl',
       };
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return {'success': false, 'message': e.toString()};
     } finally {
       client.close();

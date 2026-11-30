@@ -68,6 +68,12 @@ materialize() { # <git ref> <dest>
   rm -rf "$2"
   mkdir -p "$2"
   git archive "$1" lib pubspec.yaml | tar -x -C "$2"
+  # v8 cores carry a path dependency (`zuraffa_core`), so the archive must
+  # ship that directory too; older cores (v7.x) have none, and naming a
+  # missing pathspec makes `git archive` fail outright.
+  if git cat-file -e "$1:zuraffa_core" 2>/dev/null; then
+    git archive "$1" zuraffa_core | tar -x -C "$2"
+  fi
   if [ ! -f "$2/lib/zuraffa.dart" ]; then
     echo "FATAL: $1 materialization failed (no lib/zuraffa.dart)"; exit 2
   fi
@@ -124,6 +130,16 @@ dependency_overrides:
   # defines, so the consumer's build script fails to compile (#1937).
   source_helper: ">=1.3.10 <1.4.0"
 YAML
+  # zorphy >= 3.0.0-dev.10 claims colocated `.g.dart` outputs itself; leaving
+  # source_gen's transitively-applied combining builder enabled makes the two
+  # claim the same file and build_runner aborts with "outputs collide".
+  cat > "$dest/build.yaml" <<'BUILDYAML'
+targets:
+  $default:
+    builders:
+      source_gen:combining_builder:
+        enabled: false
+BUILDYAML
 }
 
 # AOT-compile the generator once from source (fast, deterministic).

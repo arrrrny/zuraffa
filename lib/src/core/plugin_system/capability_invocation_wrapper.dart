@@ -119,7 +119,9 @@ class CapabilityInvocationWrapper {
         receiptVersion: receiptVersion,
       );
       return await _store.saveCapability(receipt);
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // Best-effort: the artifacts exist; the run must not fail here.
       print('⚠️  Capability receipt not written: $e');
       return null;

@@ -620,7 +620,9 @@ class AppShellCommand extends Command<void> {
             ),
           );
         }
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         // Best-effort (#996): the artifacts exist; never fail here.
         stderr.writeln('⚠️  app shell receipt not written: $e');
       }

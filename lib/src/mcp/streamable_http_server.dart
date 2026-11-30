@@ -274,7 +274,9 @@ class McpStreamableHttpServer {
       } else {
         parseError = 'expected a single JSON-RPC object';
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       parseError = e;
     }
 
