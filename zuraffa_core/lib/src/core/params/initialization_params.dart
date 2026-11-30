@@ -35,6 +35,7 @@ abstract class $InitializationParams implements Params {
   Map<String, dynamic>? get params;
 }
 
+/// Converts a [Duration] to and from a JSON `int` number of seconds.
 class DurationConverter {
   static Duration durationFromJson(int seconds) => Duration(seconds: seconds);
   static int durationToJson(Duration duration) => duration.inSeconds;

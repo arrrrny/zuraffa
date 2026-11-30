@@ -81,7 +81,7 @@ final class SocketZfaLink implements ZfaLink {
                   if (decoded is Map<String, Object?>) {
                     return ZfaLinkEnvelope.fromWire(decoded);
                   }
-                } catch (_) {
+                } on Object catch (_) {
                   // A malformed frame is dropped, never crashes the receive loop.
                 }
                 return null;

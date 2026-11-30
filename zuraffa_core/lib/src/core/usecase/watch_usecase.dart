@@ -118,7 +118,7 @@ abstract class WatchUseCase<I extends ZorphyIntentBase, O> {
       return Result.failure(AppFailure.cancelled(message: error.message));
     } on AppFailure catch (failure) {
       return Result.failure(failure);
-    } catch (e, stackTrace) {
+    } on Object catch (e, stackTrace) {
       return Result.failure(AppFailure.from(e, stackTrace));
     }
   }
@@ -149,7 +149,7 @@ abstract class WatchUseCase<I extends ZorphyIntentBase, O> {
       return Result.failure(AppFailure.cancelled(message: error.message));
     } on AppFailure catch (failure) {
       return Result.failure(failure);
-    } catch (e, stackTrace) {
+    } on Object catch (e, stackTrace) {
       return Result.failure(AppFailure.from(e, stackTrace));
     }
   }

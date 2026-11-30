@@ -12,7 +12,7 @@
 ///   try {
 ///     final user = await repository.get(id);
 ///     return Result.success(user);
-///   } catch (e, stackTrace) {
+///   } on Object catch (e, stackTrace) {
 ///     return Result.failure(AppFailure.from(e, stackTrace));
 ///   }
 /// }

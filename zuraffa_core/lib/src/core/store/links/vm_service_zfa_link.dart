@@ -33,7 +33,7 @@ final class VmServiceZfaLink implements ZfaLink {
   ) {
     try {
       return Stream<ZfaLinkEnvelope>.value(ZfaLinkEnvelope.fromWire(message));
-    } catch (_) {
+    } on Object catch (_) {
       // A malformed message is dropped, never crashes the receive loop.
     }
     return const Stream<ZfaLinkEnvelope>.empty();
@@ -108,7 +108,7 @@ final class VmServiceRpcZfaLink implements ZfaLink {
       .asyncExpand((event) {
         try {
           return Stream<ZfaLinkEnvelope>.value(ZfaLinkEnvelope.fromWire(event));
-        } catch (_) {
+        } on Object catch (_) {
           // A malformed event is dropped, never crashes the receive loop.
         }
         return const Stream<ZfaLinkEnvelope>.empty();
