@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Build each public package's Astro + Starlight docs site into a path subpath of
+# the shared zuraffa.com host, so one custom domain serves every package's docs
+# at zuraffa.com/<package>/.
+#
+# For each entry in PACKAGES below: clone the repo (public, no token needed),
+# `npm ci && npm run build` its website/ with SITE_BASE_URL=/<package>/, then
+# copy website/dist/ into website/static/<package>/.
+#
+# The package's own .github/workflows/docs-build.yml is a build GATE; this is the
+# publish. Generated output under website/static/<package>/ is gitignored — it is
+# rebuilt on every Pages deploy, never committed.
+#
+# Used by .github/workflows/static.yml and for local preview:
+#   bash tools/build-package-docs.sh
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+static="$root/website/static"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# owner/repo  — add one line per public package that ships a Starlight site.
+PACKAGES=(
+  "arrrrny/zikzak_inappwebview"
+)
+
+for entry in "${PACKAGES[@]}"; do
+  repo="$entry"
+  name="${repo##*/}"
+  dest="$static/$name"
+  echo "=== building docs for $repo -> /$name/ ==="
+
+  src="$work/$name"
+  git clone --depth 1 "https://github.com/$repo.git" "$src" >/dev/null 2>&1
+
+  if [ ! -d "$src/website" ]; then
+    echo "  skip $name: no website/ directory (no Starlight site yet)" >&2
+    continue
+  fi
+
+  # Build to the package's subpath. SITE_REF pins repo-source citations to the
+  # cloned commit so GitHub blob links resolve to the exact tree.
+  ref="$(cd "$src" && git rev-parse HEAD)"
+  ( cd "$src/website" \
+      && npm ci --silent \
+      && SITE_BASE_URL="/$name/" SITE_REF="$ref" npm run build --silent )
+
+  rm -rf "$dest"
+  mkdir -p "$dest"
+  cp -R "$src/website/dist/." "$dest/"
+  echo "  built $name ($(find "$dest" -name index.html | wc -l | tr -d ' ') pages)"
+done
+
+echo "package docs build complete"

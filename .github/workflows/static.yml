@@ -8,6 +8,7 @@ on:
       - 'website/**'
       - '.zread/**'
       - 'tools/sync-website-docs.sh'
+      - 'tools/build-package-docs.sh'
       - '.github/workflows/static.yml'
   workflow_dispatch:
 
@@ -25,9 +26,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      
+
       - name: Sync docs from zread wiki
         run: bash tools/sync-website-docs.sh
+
+      - name: Build package docs subpaths (Astro + Starlight)
+        # Each public package carries a Starlight site built to its own subpath
+        # (zuraffa.com/<package>/). The build script checks each package repo out,
+        # runs its docs build, and copies dist/ into website/static/<package>/.
+        run: bash tools/build-package-docs.sh
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

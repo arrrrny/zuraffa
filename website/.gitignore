@@ -8,6 +8,10 @@
 .docusaurus
 .cache-loader
 
+# Package docs subpaths built from other repos by tools/build-package-docs.sh
+# (e.g. zikzak_inappwebview). Rebuilt on every Pages deploy — never committed.
+/static/zikzak_inappwebview/
+
 # Misc
 .DS_Store
 .env.local
