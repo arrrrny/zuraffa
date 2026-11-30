@@ -32,7 +32,7 @@ import 'package:analyzer/diagnostic/diagnostic.dart';
 import 'package:args/command_runner.dart';
 import 'package:test/test.dart';
 import 'package:zuraffa/src/commands/route_command.dart';
-import 'package:zuraffa/src/core/context/file_system.dart';
+import 'package:zuraffa_core/src/core/context/file_system.dart';
 import 'package:zuraffa/src/plugins/route/route_plugin.dart';
 
 void main() {

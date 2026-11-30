@@ -1,4 +1,4 @@
-import '../core/context/progress_reporter.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 
 ProgressReporter createCliProgressReporter({
   required bool verbose,

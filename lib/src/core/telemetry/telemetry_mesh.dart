@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import '../context/zuraffa_context.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 
 /// Global telemetry coordinator for zuraffa.
 ///

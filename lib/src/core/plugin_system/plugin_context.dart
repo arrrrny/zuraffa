@@ -1,7 +1,7 @@
 import '../../domain/entities/feature_contract/feature_contract.dart';
 import '../../domain/entities/feature_contract/feature_id.dart';
 import '../../models/generator_config.dart';
-import '../context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import 'discovery_engine.dart';
 
 /// Core configuration shared by all plugins.

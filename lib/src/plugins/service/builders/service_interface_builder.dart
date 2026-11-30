@@ -1,6 +1,6 @@
 import 'package:code_builder/code_builder.dart';
 
-import '../../../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../../../core/builder/patterns/common_patterns.dart';
 import '../../../core/constants/known_types.dart';
 import '../../../core/builder/shared/spec_library.dart';

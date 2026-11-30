@@ -1,9 +1,6 @@
 import 'package:zorphy_annotation/zorphy_annotation.dart';
 
-import '../failure.dart';
-import '../signals/zfa_signal.dart';
-import '../store/zfa_query.dart';
-import '../store/zfa_store.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import 'async_slice.dart';
 
 /// Typed active query, principal key identity, edit draft, preview/undo lifecycle

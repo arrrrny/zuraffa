@@ -1,6 +1,6 @@
 import 'package:test/test.dart';
 import 'package:zuraffa/src/core/module/interceptor.dart';
-import 'package:zuraffa/src/core/signals/signal_result.dart';
+import 'package:zuraffa_core/src/core/signals/signal_result.dart';
 
 void main() {
   group('InterceptorRegistry', () {

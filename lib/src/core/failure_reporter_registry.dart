@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:logging/logging.dart';
 
-import 'failure.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import 'failure_report_queue.dart';
 import 'failure_report_store.dart';
 import 'failure_reporter.dart';
