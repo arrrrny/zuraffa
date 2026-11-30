@@ -18,8 +18,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:zuraffa/src/plugins/tdd/services/runner.dart';
-import 'package:zuraffa/src/plugins/tdd/services/test_reporter_args.dart';
+import 'package:zuraffa/src/evidence/services/runner.dart';
+import 'package:zuraffa/src/evidence/services/test_reporter_args.dart';
 
 import 'project_root.dart';
 

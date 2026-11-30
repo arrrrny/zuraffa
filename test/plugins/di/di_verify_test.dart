@@ -9,7 +9,7 @@ import 'package:zuraffa/src/commands/di_verify_command.dart';
 import 'package:zuraffa/src/core/generator_options.dart';
 import 'package:zuraffa/src/plugins/di/di_plugin.dart';
 import 'package:zuraffa/src/plugins/di/capabilities/verify_capability.dart';
-import 'package:zuraffa/src/plugins/tdd/models/verdict_envelope.dart';
+import 'package:zuraffa/src/evidence/models/verdict_envelope.dart';
 
 import '../../helpers/exit_code_scope.dart';
 

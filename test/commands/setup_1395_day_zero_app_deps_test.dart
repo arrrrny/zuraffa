@@ -23,7 +23,7 @@
 // previews the app-module deps patch in the day-zero baseline output,
 // in the same pass as the `lib/app.dart` line. The writer-level
 // dry-run/additivity/idempotency contract is pinned in
-// `test/cli/writers/tdd/pubspec_app_dependencies_patcher_1395_dryrun_test.dart`,
+// `test/cli/writers/pubspec_app_dependencies_patcher_1395_dryrun_test.dart`,
 // and the end-to-end fresh-consumer gate in
 // `test/integration/day_zero_smoke_gate_test.dart`.
 library;

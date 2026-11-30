@@ -36,18 +36,18 @@ const String kServiceFile = 'lib/src/cli/zfa_executable.dart';
 /// A new site MUST be added here — the sweep asserts each resolves its child
 /// through the service (`ensureCompiled`).
 const Map<String, String> kSpawnSites = {
-  'lib/src/plugins/tdd/services/step_runner.dart':
+  'lib/src/evidence/services/step_runner.dart':
       'TDD step children (gen / verify-red / make / refactor, spec 049)',
-  'lib/src/plugins/tdd/services/corpus_step_runner.dart':
+  'lib/src/evidence/services/corpus_step_runner.dart':
       'corpus harness children (tdd run / tdd verify, spec 051)',
-  'lib/src/plugins/tdd/services/pipeline_runner.dart':
+  'lib/src/evidence/services/pipeline_runner.dart':
       'make pipeline children (generation plan steps, spec 047)',
-  'lib/src/plugins/tdd/services/refactor_passes.dart':
+  'lib/src/evidence/services/refactor_passes.dart':
       'the refactor build pass (bug #689 / issue #1472)',
-  'lib/src/plugins/tdd/services/dream_runner.dart': 'dream-runner zfa children',
-  'lib/src/plugins/tdd/services/differential_ref_runner.dart':
+  'lib/src/evidence/services/dream_runner.dart': 'dream-runner zfa children',
+  'lib/src/evidence/services/differential_ref_runner.dart':
       'differential ref worktree children (bug #805)',
-  'lib/src/plugins/tdd/services/replay_runner.dart':
+  'lib/src/evidence/services/replay_runner.dart':
       'replayed recorded zfa commands (spec 0806)',
   'lib/src/plugins/tdd/commands/run_driver_core.dart':
       'phase-0 entity orchestration (bug #829)',
@@ -60,11 +60,11 @@ const Map<String, String> kSpawnSites = {
 /// `replay_runner` re-anchors recorded command STRINGS onto the compiled
 /// path. A site may only leave this set together with that direct spawn.
 const Set<String> kArgvShapingSites = {
-  'lib/src/plugins/tdd/services/step_runner.dart',
-  'lib/src/plugins/tdd/services/corpus_step_runner.dart',
-  'lib/src/plugins/tdd/services/refactor_passes.dart',
-  'lib/src/plugins/tdd/services/dream_runner.dart',
-  'lib/src/plugins/tdd/services/differential_ref_runner.dart',
+  'lib/src/evidence/services/step_runner.dart',
+  'lib/src/evidence/services/corpus_step_runner.dart',
+  'lib/src/evidence/services/refactor_passes.dart',
+  'lib/src/evidence/services/dream_runner.dart',
+  'lib/src/evidence/services/differential_ref_runner.dart',
   'lib/src/plugins/tdd/commands/run_driver_core.dart',
 };
 

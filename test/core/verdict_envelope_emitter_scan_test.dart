@@ -141,7 +141,7 @@ void main() {
 
     test('the 7 divergent emitters named by the issue are migrated', () {
       const emitters = <String, String>{
-        'tdd (models)': 'lib/src/plugins/tdd/models/verdict_envelope.dart',
+        'tdd (models)': 'lib/src/evidence/models/verdict_envelope.dart',
         'mock (command)': 'lib/src/commands/mock_command.dart',
         'route create': 'lib/src/commands/route_create_command.dart',
         'route verify': 'lib/src/commands/route_verify_command.dart',
@@ -166,7 +166,7 @@ void main() {
         'and the emitters (issue #1105 acceptance grep)', () {
       const coreFile = 'lib/src/core/verdict_envelope.dart';
       const emitterFiles = <String>{
-        'lib/src/plugins/tdd/models/verdict_envelope.dart',
+        'lib/src/evidence/models/verdict_envelope.dart',
         'lib/src/plugins/cache/cache_verify.dart',
         'lib/src/commands/mock_command.dart',
         'lib/src/commands/route_create_command.dart',

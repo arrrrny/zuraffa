@@ -12,7 +12,7 @@ import 'package:zuraffa/src/core/generator_options.dart';
 import 'package:zuraffa/src/models/generator_config.dart';
 import 'package:zuraffa/src/plugins/di/builders/registration_builder.dart';
 import 'package:zuraffa/src/plugins/di/di_plugin.dart';
-import 'package:zuraffa/src/cli/writers/tdd/app_module_writer.dart';
+import 'package:zuraffa/src/cli/writers/app_module_writer.dart';
 
 void main() {
   group('issue #1102 — RegistrationBuilder unregister-first guards', () {
