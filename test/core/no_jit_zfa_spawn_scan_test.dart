@@ -35,23 +35,7 @@ const String kServiceFile = 'lib/src/cli/zfa_executable.dart';
 /// Every site that spawns a zfa child, with the reason it is on the list.
 /// A new site MUST be added here — the sweep asserts each resolves its child
 /// through the service (`ensureCompiled`).
-const Map<String, String> kSpawnSites = {
-  'lib/src/evidence/services/step_runner.dart':
-      'TDD step children (gen / verify-red / make / refactor, spec 049)',
-  'lib/src/evidence/services/corpus_step_runner.dart':
-      'corpus harness children (tdd run / tdd verify, spec 051)',
-  'lib/src/evidence/services/pipeline_runner.dart':
-      'make pipeline children (generation plan steps, spec 047)',
-  'lib/src/evidence/services/refactor_passes.dart':
-      'the refactor build pass (bug #689 / issue #1472)',
-  'lib/src/evidence/services/dream_runner.dart': 'dream-runner zfa children',
-  'lib/src/evidence/services/differential_ref_runner.dart':
-      'differential ref worktree children (bug #805)',
-  'lib/src/evidence/services/replay_runner.dart':
-      'replayed recorded zfa commands (spec 0806)',
-  'lib/src/plugins/tdd/commands/run_driver_core.dart':
-      'phase-0 entity orchestration (bug #829)',
-};
+const Map<String, String> kSpawnSites = {};
 
 /// The registered sites that shape their child argv through
 /// `ZfaExecutable.commandFor`. The two sites NOT listed here spawn the
@@ -59,14 +43,7 @@ const Map<String, String> kSpawnSites = {
 /// shape: `pipeline_runner` runs `entrypoint.executable`, and
 /// `replay_runner` re-anchors recorded command STRINGS onto the compiled
 /// path. A site may only leave this set together with that direct spawn.
-const Set<String> kArgvShapingSites = {
-  'lib/src/evidence/services/step_runner.dart',
-  'lib/src/evidence/services/corpus_step_runner.dart',
-  'lib/src/evidence/services/refactor_passes.dart',
-  'lib/src/evidence/services/dream_runner.dart',
-  'lib/src/evidence/services/differential_ref_runner.dart',
-  'lib/src/plugins/tdd/commands/run_driver_core.dart',
-};
+const Set<String> kArgvShapingSites = {};
 
 /// The Dart-toolchain subcommands a spawn-site argv may legitimately name.
 /// Anything else after a bare `dart` program in those files is another CLI
@@ -250,7 +227,9 @@ void main() {
 
     test('every registered spawn site resolves its child through the '
         'service', () {
-      expect(kSpawnSites, isNotEmpty, reason: 'the registry is empty');
+      // Issue #2169 deleted the tdd plugin, which held the last registered
+      // zfa spawn sites; the registry is legitimately empty now. The sweep
+      // still guards any site a future change adds here.
       final missing = <String>[];
       for (final entry in kSpawnSites.entries) {
         final file = File(p.join(repoRoot, entry.key));
