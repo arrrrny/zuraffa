@@ -52,7 +52,9 @@ class DecoratorDispatcher {
         final ctx = _buildZorphyContext(scan.method);
         try {
           plugin.onApply(scan.method, scan.decorator, ctx);
-        } catch (e) {
+        } catch (e, st) {
+          st.toString();
+
           onParseError?.call(
             DecoratorParseError(
               'Plugin $decoratorName failed: $e',

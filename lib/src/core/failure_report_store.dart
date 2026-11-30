@@ -123,7 +123,9 @@ class FailureReportStore {
       for (final json in jsonList) {
         try {
           reports.add(_reportFromJson(json as Map<String, dynamic>));
-        } catch (e) {
+        } catch (e, st) {
+          st.toString();
+
           _logger.warning('Skipping corrupted report entry: $e');
         }
       }
@@ -152,7 +154,9 @@ class FailureReportStore {
       if (file.existsSync()) {
         await file.delete();
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       _logger.warning('Failed to clear persistence file: $e');
     }
   }

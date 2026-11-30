@@ -810,7 +810,9 @@ Future<void> _runMockGeneration({
           capabilityName: capabilityName,
           methodset: methods,
         );
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         // Best-effort (issue #807 convention): the artifacts already exist,
         // so a receipt failure degrades to a warning instead of failing the
         // run.
@@ -856,7 +858,9 @@ Future<void> _runMockGeneration({
             capabilityName: capabilityName,
             methodset: methods,
           );
-        } catch (e) {
+        } catch (e, st) {
+          st.toString();
+
           // Best-effort (issue #807 convention): the artifacts already
           // exist, so a receipt failure degrades to a warning instead of
           // failing the run.

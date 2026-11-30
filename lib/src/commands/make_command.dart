@@ -1304,7 +1304,9 @@ class MakeCommand extends Command<void> {
         // findings) and skip the success branding below.
         return;
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('❌ Generation failed: $e');
       if (context.core.verbose) {
         rethrow;
@@ -1492,7 +1494,9 @@ class MakeCommand extends Command<void> {
         stubCount: report.stubCount,
         input: {'name': entity, 'via': 'zfa make $entityName'},
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('⚠️  Provider receipt not written: $e');
     }
 
@@ -1622,7 +1626,9 @@ class MakeCommand extends Command<void> {
           '${certification.registryId}',
         );
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('⚠️  Mock-certification receipt not written: $e');
     }
   }
@@ -1645,7 +1651,9 @@ class MakeCommand extends Command<void> {
         throw StateError('JSON file not found: $fromJson');
       }
       return jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('❌ Error parsing JSON input: $e');
       exitCode = 1;
       return null;
