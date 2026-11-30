@@ -44,13 +44,17 @@ class GenBatch {
   /// The verdict printer the batch's final line goes through.
   final GenVerdictPrinter verdictPrinter;
 
-  /// The process exit code the command reports. The batch writes through
-  /// this rather than `dart:io`'s global so the extraction keeps the
-  /// command's own exit contract.
-  int currentExitCode = 0;
+  /// The process exit code the batch reports. A failing per-row path in
+  /// the callback (`_generate`) signals through `dart:io`'s global
+  /// `exitCode` and returns a token (the spec 048 house pattern) — so the
+  /// batch reads and writes that SAME global, giving the callback, the
+  /// per-row comparison below, and the final status one shared exit-status
+  /// source. A private field the callback never updated counted a returned
+  /// failure such as `flat-orphan` as a success and drove later rows.
+  int get currentExitCode => exitCode;
 
-  /// Set [currentExitCode] — the batch's stand-in for `exitCode = …`.
-  void setExitCode(int value) => currentExitCode = value;
+  /// Set the process exit code — the batch's stand-in for `exitCode = …`.
+  void setExitCode(int value) => exitCode = value;
 
   /// Spec 069 T002: the batched generation flow — enumerate every row of
   /// the target feature (or all features, alphabetical, when --feature
