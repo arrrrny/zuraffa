@@ -117,9 +117,20 @@ void main() {
       // serveStdio() blocks forever in production, so onInit must start
       // the loop without awaiting it — otherwise engine.bootstrap() would
       // never return and plugins initialized afterwards never run.
+      //
+      // The injected stream ENDS: the auto-started loop would otherwise
+      // hold this process's real stdin open for the rest of the run, and
+      // a later suite's spawned child then finds a dead stdin and never
+      // answers `initialize` (the base-red this pins).
       final di = freshDi();
       final engine = ZuraffaEngine(di: di)
-        ..register(McpServerPlugin(autoStartStdio: true, tools: [_EchoTool()]));
+        ..register(
+          McpServerPlugin(
+            autoStartStdio: true,
+            tools: [_EchoTool()],
+            stdioInputStream: const Stream<List<int>>.empty(),
+          ),
+        );
       await engine.bootstrap().timeout(const Duration(seconds: 5));
       final mcp = engine['mcp'] as McpServerPlugin;
       expect(mcp.listTools().length, 1);
