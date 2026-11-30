@@ -1,0 +1,16 @@
+include: package:lints/recommended.yaml
+
+# Layer 1 kernel (issue #2259). `dart analyze` is clean (zero errors,
+# warnings and infos). The kernel's public *types* are documented — pinned by
+# test/release/public_type_docs_test.dart — and `sealed`/`final` by default.
+analyzer:
+  language:
+    strict-casts: true
+    strict-raw-types: true
+  errors:
+    todo: ignore
+
+linter:
+  rules:
+    avoid_print: true
+    prefer_final_fields: true
