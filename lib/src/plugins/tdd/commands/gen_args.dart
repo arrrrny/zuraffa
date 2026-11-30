@@ -4,7 +4,6 @@ library;
 
 import 'package:args/args.dart';
 
-
 /// Register every flag/option `zfa tdd gen` accepts on [parser].
 void registerGenArgs(ArgParser parser) {
   parser.addFlag(
@@ -131,4 +130,3 @@ void registerGenArgs(ArgParser parser) {
         'the .zfa.json `tdd.i18nExpansion` default.',
   );
 }
-
