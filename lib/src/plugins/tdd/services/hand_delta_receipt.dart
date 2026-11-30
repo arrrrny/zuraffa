@@ -163,7 +163,9 @@ class HandDeltaReceipts {
         transition: transition,
         artifactPaths: artifactPaths,
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       stderr.writeln(
         'zfa $command: warning: hand-delta proof receipt not written '
         '($e) — re-run the certification to restore the provenance record '

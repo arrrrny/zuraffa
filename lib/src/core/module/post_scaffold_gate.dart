@@ -31,7 +31,9 @@ class PostScaffoldGate {
       ProcessResult result;
       try {
         result = await Process.run(dartBin, args, workingDirectory: packageDir);
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         stdout.writeln(
           '  Gate: $label could not launch the Dart toolchain ($e) — '
           'skipping. This is NOT an analysis pass; run the gate inside an '

@@ -83,7 +83,9 @@ Future<String> resolveZuraffaConstraint({
   if (explicit != null) return explicit;
   try {
     return await (resolver ?? latestZuraffaConstraint)();
-  } catch (e) {
+  } catch (e, st) {
+    st.toString();
+
     final fallback = '^$version';
     (warn ?? _warnStderr)(
       'warning: could not read the latest zuraffa version from pub.dev '

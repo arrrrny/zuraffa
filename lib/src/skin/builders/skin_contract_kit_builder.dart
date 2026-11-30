@@ -708,7 +708,9 @@ TapResult _tapAnchorSync(String zfaKey) {
     }
 
     search(rootElement);
-  } catch (e) {
+  } catch (e, st) {
+    st.toString();
+
     return TapError('element walk failed: \$e');
   }
 
@@ -728,7 +730,9 @@ TapResult _tapAnchorSync(String zfaKey) {
   }
   try {
     onPressed();
-  } catch (e) {
+  } catch (e, st) {
+    st.toString();
+
     return TapError('onPressed threw: \$e');
   }
   return const TapFound();

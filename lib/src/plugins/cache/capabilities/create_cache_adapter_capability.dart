@@ -122,7 +122,9 @@ class CreateCacheAdapterCapability implements ZuraffaCapability {
           ], mode: ProcessStartMode.inheritStdio);
           final exitCode = await process.exitCode;
           buildStatus = exitCode == 0 ? 'success' : 'failed (exit $exitCode)';
-        } catch (e) {
+        } catch (e, st) {
+          st.toString();
+
           buildStatus = 'failed: $e';
         }
       }
@@ -163,7 +165,9 @@ class CreateCacheAdapterCapability implements ZuraffaCapability {
           'buildStatus': buildStatus,
         },
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return ExecutionResult(success: false, message: '$e');
     }
   }

@@ -124,7 +124,9 @@ class ThemeImportCommand extends Command<void> {
       if (result.violations.isNotEmpty) {
         exitCode = 1;
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('❌ Failed to import theme tokens: $e');
       print(
         ExitProtocol.fixLine(

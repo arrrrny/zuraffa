@@ -75,7 +75,9 @@ class EntityAnalyzer {
       if (fields.isNotEmpty && !_hasOnlyDefaultFields(fields)) {
         return fields;
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // Continue to fallback
     }
 

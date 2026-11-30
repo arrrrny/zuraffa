@@ -46,7 +46,9 @@ class StateMigrator {
 
       try {
         await _migrateFile(entity, sameDir: sameDir);
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         _errors.add('${entity.path}: $e');
       }
     }

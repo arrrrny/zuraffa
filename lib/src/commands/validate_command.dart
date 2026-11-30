@@ -62,7 +62,9 @@ class ValidateCommand extends Command<void> {
           'variants': config.variants,
         }),
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print(jsonEncode({'valid': false, 'error': e.toString()}));
       print(
         ExitProtocol.fixLine(

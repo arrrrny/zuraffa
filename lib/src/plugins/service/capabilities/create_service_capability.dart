@@ -147,7 +147,9 @@ class CreateServiceCapability implements ZuraffaCapability {
       // any generation failure surfaces as success: false with the cause —
       // never as an unhandled crash through the MCP/capability boundary.
       files = await _generateFiles(args, dryRun: dryRun);
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return ExecutionResult(
         success: false,
         message: 'service create failed for $target: $e',
@@ -218,7 +220,9 @@ class CreateServiceCapability implements ZuraffaCapability {
         },
       );
       return _normalize(written2.path);
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // Provenance is best-effort at this layer (the artifact already
       // exists); loud warning, never a failed generation.
       print('⚠️  Service receipt not written: $e');

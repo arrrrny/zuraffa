@@ -108,7 +108,9 @@ class ScaffoldMcpServerCapability implements ZuraffaCapability {
         files: files.map((f) => f.path).toList(),
         data: {'generatedFiles': files},
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return ExecutionResult(success: false, message: e.toString());
     }
   }

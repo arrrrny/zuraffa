@@ -148,12 +148,12 @@ class BoneGenerator {
     //    atomically (042, FR-014).
     try {
       await scaffoldBuilder.build(bone, boneDir);
-    } catch (e) {
+    } catch (e, st) {
       final dir = Directory(boneDir);
       if (await dir.exists()) {
         await dir.delete(recursive: true);
       }
-      rethrow;
+      Error.throwWithStackTrace(e, st);
     }
 
     return boneDir;

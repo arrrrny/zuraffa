@@ -147,7 +147,9 @@ class CreateProviderCapability implements ZuraffaCapability {
     List<GeneratedFile> files;
     try {
       files = await _generateFiles(args, dryRun: dryRun);
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return ExecutionResult(
         success: false,
         message: 'provider create failed for $name: $e',
@@ -220,7 +222,9 @@ class CreateProviderCapability implements ZuraffaCapability {
           'data': args['data'] ?? true,
         },
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('⚠️  Provider receipt not written: $e');
     }
   }

@@ -202,7 +202,9 @@ fragment FullType on __Type {
       }
     } on IntrospectionException {
       rethrow;
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       throw IntrospectionException(
         'Endpoint $endpoint is unreachable: $e. Check the URL, network '
         'connectivity, and that the server is running.',

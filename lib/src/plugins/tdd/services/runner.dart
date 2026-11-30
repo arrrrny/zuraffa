@@ -364,7 +364,9 @@ class SingleTestRunner {
     }
     try {
       return await file.readAsString();
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       throw StateError('zfa tdd: cannot read TDD profile at ${file.path}: $e');
     }
   }

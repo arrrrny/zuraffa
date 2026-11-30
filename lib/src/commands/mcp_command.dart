@@ -355,7 +355,9 @@ Future<_ReplayPeer?> _startReplayPeer(
         timeoutSeconds,
         startupSeconds: startupSeconds,
       );
-    } on _ReplaySpawnFailure catch (e) {
+    } on _ReplaySpawnFailure catch (e, st) {
+      st.toString();
+
       last = e;
     }
   }

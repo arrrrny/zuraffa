@@ -96,7 +96,7 @@ class Signal<T> implements ReadonlySignal<T> {
     // Eager delivery of current value (cold-start behaviour).
     try {
       callback(_value);
-    } catch (e) {
+    } catch (e, st) {
       // The delivery runs the caller's code, and it can throw (a derived
       // combinator's transform that disposes its scope and then touches a
       // signal the scope owned, for one). The registration was added before
@@ -106,7 +106,7 @@ class Signal<T> implements ReadonlySignal<T> {
       // `Computed.listen` performs for its own eager delivery.
       _listeners.remove(listener);
       _listenerEpoch++; // mutation guard for O(n²) avoidance
-      rethrow;
+      Error.throwWithStackTrace(e, st);
     }
     return SignalSubscription(() {
       _listeners.remove(listener);
@@ -172,13 +172,13 @@ class Signal<T> implements ReadonlySignal<T> {
     SignalSubscription sub2;
     try {
       sub2 = s2.listen((_) => sync());
-    } catch (e) {
+    } catch (e, st) {
       // s2.listen cleans its own registration (atomic subscribe); the
       // subscription taken on s1 above is still live and unreachable —
       // cancel it before propagating. Same cleanup the [Computed]
       // constructor performs when a later dependency fails to subscribe.
       sub1.cancel();
-      rethrow;
+      Error.throwWithStackTrace(e, st);
     }
     // A combiner that disposed its own scope during either eager delivery
     // above leaves `derived` dead and both sources listening: cancel both.

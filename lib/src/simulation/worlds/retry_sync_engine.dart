@@ -200,7 +200,9 @@ final class RetrySyncEngine {
           _waitBackoff(attempt);
           continue;
         }
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         // Other retryable transport errors.
         lastError = e;
         failures.add(SyncFailure('http', 'transport', atAttempt: attempt));

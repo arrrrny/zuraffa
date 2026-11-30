@@ -459,7 +459,9 @@ class SpecFuzzAuditor {
         'the regenerated test for $behaviorId timed out (bug #742) — '
         'infrastructure, never a verdict',
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       verdict = _notAssessedOutcome(
         candidate,
         'the regenerated test for $behaviorId could not be driven: $e — '

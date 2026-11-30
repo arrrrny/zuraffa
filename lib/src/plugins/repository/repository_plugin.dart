@@ -415,7 +415,9 @@ class RepositoryPlugin extends FileGeneratorPlugin implements CliAwarePlugin {
           '.zfa/receipts/repository-${config.nameSnake}.json',
         );
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('⚠️  Repository contract manifest not written: $e');
     }
   }

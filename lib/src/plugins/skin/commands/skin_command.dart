@@ -255,7 +255,9 @@ class _SkinGenerateSubcommand extends Command<void> {
         print('  ✨ Created: ${file.path}');
       }
       print('✅ Done.');
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // Bug #1139 (exit-code sweep, #856 pattern): a generation failure is
       // a failure — the process must never exit 0 after printing an error.
       print('❌ Failed to generate widget: $e');

@@ -203,7 +203,9 @@ final class VmTapDriver {
         'Is the target the debug build of an app that emitted the skin kit '
         '(zfa skin kit / zfa make --skin)?',
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return TapError('cannot connect to $wsUri: $e');
     } finally {
       try {

@@ -218,7 +218,9 @@ class ZuraffaMcpServer {
           await stdout.flush();
         }
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       stderr.writeln('Stream error: $e');
     }
 
@@ -1383,14 +1385,14 @@ May take 30-60 seconds depending on project size.''',
       }
 
       return result;
-    } catch (e) {
+    } catch (e, st) {
       // Clean up on error
       try {
         await tempFile.delete();
       } catch (_) {
         // Ignore cleanup errors
       }
-      rethrow;
+      Error.throwWithStackTrace(e, st);
     }
   }
 
@@ -1441,7 +1443,9 @@ Use quick for fast diagnostics, full for troubleshooting.''',
       if (dartVersion.isNotEmpty) {
         output.add('Dart: ✅ $dartVersion');
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       output.add('Dart: ❌ Not found');
     }
 
@@ -1452,7 +1456,9 @@ Use quick for fast diagnostics, full for troubleshooting.''',
       if (flutterVersion.isNotEmpty) {
         output.add('Flutter: ✅ $flutterVersion');
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       output.add('Flutter: ❌ Not found');
     }
 
@@ -1503,7 +1509,9 @@ Use quick for fast diagnostics, full for troubleshooting.''',
       } else {
         output.add('  build_runner: ⚠️  Not found (optional for code gen)');
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       output.add('  Error reading pubspec: $e');
     }
 
@@ -1518,7 +1526,9 @@ Use quick for fast diagnostics, full for troubleshooting.''',
         output.add('zfa CLI: ℹ️  Not installed globally (optional)');
         output.add('     Install: dart pub global activate zuraffa');
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       output.add('');
       output.add('zfa CLI: ℹ️  Not installed globally (optional)');
     }
@@ -1829,7 +1839,9 @@ Use quick for fast diagnostics, full for troubleshooting.''',
         'result': {'resources': _resourcesCache},
         'id': id,
       };
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       stderr.writeln('Error listing resources: $e');
       return _error(id, -32603, 'Failed to list resources: ${e.toString()}');
     }
@@ -1863,7 +1875,9 @@ Use quick for fast diagnostics, full for troubleshooting.''',
         },
         'id': id,
       };
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return _error(id, -32603, 'Error reading resource: ${e.toString()}');
     }
   }
