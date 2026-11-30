@@ -250,6 +250,36 @@ void main() {
       uiState.dispose();
     });
 
+    test('undo restores explicit null and leaves unchanged fields intact', () {
+      // 'entities' starts null; the commit sets it to a list while leaving
+      // every other field unchanged. Undo must restore the explicit null
+      // (not the empty-list default) and keep displayName at its committed
+      // value — the unchanged field the patch never touched.
+      expect(initialEntity.entities, isNull);
+
+      final uiState = ZfaUiState<FeatureContract>(
+        store: store,
+        activeQuery: ZfaQuery<FeatureContract>(),
+        activeKey: 'feat-1',
+      );
+
+      final next = initialEntity.copyWith(entities: <String>['alpha']);
+      uiState.preview(FeatureContract.descriptor.diff(initialEntity, next));
+      uiState.commit();
+
+      final committed = store.get<FeatureContract>('feat-1')!.value;
+      expect(committed.entities, <String>['alpha']);
+      expect(committed.displayName, 'Alpha'); // unchanged field preserved
+
+      uiState.undo();
+
+      final restored = store.get<FeatureContract>('feat-1')!.value;
+      expect(restored.entities, isNull); // explicit null restored, not []
+      expect(restored.displayName, 'Alpha'); // unchanged field still intact
+
+      uiState.dispose();
+    });
+
     test('maxUndoDepth caps the undo history, dropping the oldest entries', () {
       final uiState = ZfaUiState<FeatureContract>(
         store: store,
