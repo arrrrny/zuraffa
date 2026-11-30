@@ -40,6 +40,21 @@ the current prerelease; older `[Unreleased]` headers are consolidated here.
   Consumers that only use the core (and every `zuraffa_session` consumer,
   including `zikzak_inappwebview`) stop inheriting nocterm, `equatable ^2`
   (which broke any app on equatable ^3), and ~25 transitive packages.
+- **BREAKING: the `plugins/tdd` plugin and the `zfa tdd` command surface are
+  deleted** (issue #2169, ZFA-019). The ~91.6K-LOC `lib/src/plugins/tdd/**`
+  tree, the `zfa tdd` / `zfa corpus` / `zfa spec` / `zfa replay` / `zfa dream`
+  commands, and the `specs/*/tdd/cycle-log.md` scaffolding are gone. The
+  shared cycle-log / evidence / verdict / spec-parse services that proof,
+  simulation and the general commands depend on moved to
+  `lib/src/evidence/`. **Replace the verify step with** the lean, deterministic
+  `zfa verify` (issue #2169): it discovers the v8 contract seams (`@ZorphyIntent`
+  archetypes, `.fromWire` decode constructors, `zuraffa_ui` `contractId`s, and
+  `ZfaSignal` leak seams) and writes one `.zfa/receipts/verify.v1.json` receipt
+  as a pure function of the tree (no wall-clock, no host load). The
+  `speckit-tdd` plan/run skills are restored to the LLM-guided loop; the
+  `speckit-tdd-verify` skill delegates to `zfa verify`. A `bin/migrate_v8.dart`
+  codemod reports the remaining v7 surfaces (legacy hooks, standalone mock maps,
+  `ZfaDocument.id`) with their v8 replacements.
 
 ### Shipped foundation
 
