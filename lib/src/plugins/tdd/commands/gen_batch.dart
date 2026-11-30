@@ -9,6 +9,7 @@ library;
 
 import 'dart:io';
 
+import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/behavior.dart';
@@ -42,6 +43,14 @@ class GenBatch {
 
   /// The verdict printer the batch's final line goes through.
   final GenVerdictPrinter verdictPrinter;
+
+  /// The process exit code the command reports. The batch writes through
+  /// this rather than `dart:io`'s global so the extraction keeps the
+  /// command's own exit contract.
+  int currentExitCode = 0;
+
+  /// Set [currentExitCode] — the batch's stand-in for `exitCode = …`.
+  void setExitCode(int value) => currentExitCode = value;
 
   /// Spec 069 T002: the batched generation flow — enumerate every row of
   /// the target feature (or all features, alphabetical, when --feature
@@ -116,14 +125,14 @@ class GenBatch {
       }
     }
     if (!readable) {
-      _verdictPrinter.printBatchVerdict(
+      verdictPrinter.printBatchVerdict(
         feature: scopedFeatureName,
         behaviors: targets.length,
         verdict: 'stopped',
         stoppedAt: null,
         counts: const {},
       );
-      setExitCode();
+      setExitCode(1);
       return;
     }
 
@@ -133,7 +142,7 @@ class GenBatch {
         '${featureFlag != null && featureFlag.isNotEmpty ? " for feature $scopedFeatureName" : " in any test list"}'
         ' — nothing to generate.',
       );
-      _verdictPrinter.printBatchVerdict(
+      verdictPrinter.printBatchVerdict(
         feature: scopedFeatureName,
         behaviors: 0,
         verdict: 'empty',
@@ -295,7 +304,7 @@ class GenBatch {
         : (counts['planned'] ?? 0) > 0
         ? 'planned'
         : 'empty';
-    _verdictPrinter.printBatchVerdict(
+    verdictPrinter.printBatchVerdict(
       feature: scopedFeatureName,
       behaviors: driven,
       verdict: batchVerdict,
@@ -305,7 +314,7 @@ class GenBatch {
       skippedRows: skippedRows,
     );
     if (stoppedAt != null || currentExitCode != 0) {
-      setExitCode();
+      setExitCode(1);
     }
   }
 
