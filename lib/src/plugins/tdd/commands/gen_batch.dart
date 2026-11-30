@@ -269,8 +269,13 @@ class GenBatch {
         stoppedAt = id;
         break;
       }
-      if (currentExitCode != before) {
-        // A failing path that returned (not threw): stop at this row.
+      if (verdictToken == 'flat-orphan' || currentExitCode != before) {
+        // A failing path that returned (not threw): stop at this row. A
+        // `flat-orphan` verdict is itself a failure, but after an earlier
+        // refusal already set the global exitCode to 1 the `!= before`
+        // check cannot detect it (the value is unchanged) — name the token
+        // explicitly so the batch stops here instead of counting the row as
+        // driven and generating later rows (issue #2274).
         stoppedAt = id;
         break;
       }
