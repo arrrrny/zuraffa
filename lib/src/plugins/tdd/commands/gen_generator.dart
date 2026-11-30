@@ -1,0 +1,1357 @@
+/// The deadline-bounded per-behavior generation flow for `zfa tdd gen`
+/// (issue #2250 decomposition): resolve → preflight → write → register →
+/// (staleness check) → print. Extracted verbatim from `gen_command.dart`
+/// — no behavior change.
+///
+/// The stateful collaborators (the verdict printer and the wrapper's
+/// [VerdictContext]) arrive via the constructor; the stateless helpers
+/// ([GenBehaviorResolver], [GenValidator], [GenAuditor], [GenSupport]) are
+/// called as statics.
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:args/command_runner.dart';
+import 'package:path/path.dart' as p;
+
+import '../../../cli/exit_protocol.dart';
+
+import '../models/artifact_record.dart';
+import '../models/behavior.dart';
+import '../models/ownership.dart';
+import '../models/routing.dart';
+import '../models/verdict_envelope.dart';
+import '../services/artifact_registry.dart';
+import '../services/cross_feature_ownership.dart';
+import '../services/declared_routing.dart';
+import '../services/feature_path_resolver.dart';
+import '../services/finder_taxonomy.dart';
+import '../services/generated_shape.dart';
+import '../services/gen_reuse_fingerprint.dart';
+import '../services/golden_harness_writer.dart';
+import '../services/i18n_key_contract.dart';
+import '../services/nuance_receipts.dart';
+import '../services/platform_harness_context.dart';
+import '../services/profile_preflight.dart';
+import '../services/scenario_example.dart';
+import '../services/tdd_generation_receipt.dart';
+import '../services/test_list_reader.dart';
+import '../services/unit_contract_shape.dart';
+import '../services/verdict_emitter.dart';
+import '../services/widget_scaffold.dart';
+import 'gen_auditor.dart';
+import 'gen_behavior_resolver.dart';
+import 'gen_support.dart';
+import 'gen_validator.dart';
+import 'gen_verdict_printer.dart';
+
+class GenGenerator {
+  GenGenerator({
+    required GenVerdictPrinter printer,
+    required VerdictContext verdict,
+  }) : _printer = printer,
+       _verdict = verdict;
+
+  final GenVerdictPrinter _printer;
+  final VerdictContext _verdict;
+
+  /// The usage line a [UsageException] carries — the same text
+  /// [GenCommand.invocation] prints, so a `--golden` misfire surfaces the
+  /// command's usage exactly as the inherited `usageException` did.
+  static const String _genUsage =
+      'zfa tdd gen <behavior-id> [--dry-run] [--kind widget] [--golden] '
+      '[--adopt] [--repair]';
+
+  /// The deadline-bounded flow body, verbatim the pre-#744 contract:
+  /// resolve → preflight → write → register → (staleness check) → print.
+  /// Every awaited stage is bounded by [deadline] — the single flow's
+  /// deadline from `run`, or the current row's own deadline in the
+  /// `--all` batch.
+  Future<String?> generate(
+    String behaviorId, {
+    required bool dryRun,
+    required bool adopt,
+    required bool repair,
+    required BehaviorKind? kindOverride,
+    required bool golden,
+    required String? featureFlag,
+    bool unscopedBatch = false,
+    required String cwd,
+    required WidgetAppShell widgetShell,
+    required List<String> i18nExpansion,
+    required FlowDeadline deadline,
+  }) async {
+    // Every awaited stage runs under the shared deadline (bug #744). A
+    // fired deadline throws GenFlowTimeout from INSIDE the flow so the
+    // transactional cleanup below runs before the classification
+    // surfaces; an already-expired deadline aborts a stage BEFORE it
+    // starts, which is what stops an abandoned continuation (the
+    // underlying stage's I/O cannot be cancelled) from completing later
+    // stages — notably the registry append — after the timeout was
+    // reported.
+    Future<T> bounded<T>(Future<T> stage, String stageName) async {
+      if (deadline.expired) throw GenFlowTimeout(stageName);
+      try {
+        return await stage.timeout(deadline.remaining());
+      } on TimeoutException {
+        throw GenFlowTimeout(stageName);
+      }
+    }
+
+    // Resolve the behavior. If --feature is set, only scan that one
+    // feature's test-list. Otherwise, scan all features and prefer
+    // `044-test-tdd-generation` (the feature this command lives under).
+    // A malformed test list stops honestly naming the line (FR-011) —
+    // never silently skipped (the anti-pattern behind bug #617).
+    final (Behavior?, String, String) resolved;
+    try {
+      resolved = await bounded(
+        GenBehaviorResolver.resolveBehavior(cwd, behaviorId, featureFlag),
+        'resolve test list',
+      );
+    } on TestListReadException catch (e) {
+      stderr.writeln('zfa tdd gen: ${e.message}');
+      throw StateError('zfa tdd gen: malformed test list — ${e.message}');
+    }
+    final (behavior, featureDir, featureName) = resolved;
+    if (behavior == null) {
+      // Issue #890 diagnosability: a wrong project root (no specs/ at all)
+      // used to surface as a bare `unknown behavior id`, which reads like a
+      // missing row and hides the real problem. Name the scanned root so a
+      // mis-resolution is visible on the spot.
+      if (!await Directory('$cwd/specs').exists()) {
+        stderr.writeln(
+          'zfa tdd gen: no specs/ directory under the resolved project '
+          'root: $cwd',
+        );
+        stderr.writeln(
+          '   the project root may have been mis-resolved — pass '
+          '--project <root> to pin it explicitly.',
+        );
+      }
+      stderr.writeln(
+        'zfa tdd gen: unknown behavior id "$behaviorId". '
+        'No matching row found in any specs/<feature>/tdd/test-list.md'
+        '${featureFlag != null ? " for feature $featureFlag" : ""}.',
+      );
+      throw StateError('zfa tdd gen: unknown behavior id "$behaviorId"');
+    }
+
+    // ---------------------------------------------------------------
+    // Issue #1528 entry preflight: a missing TDD profile is a SETUP
+    // condition, deterministically detectable before the flow. The row
+    // is resolved FIRST (above), so a caller-level usage error — a
+    // typo'd behavior id, a malformed test list — can never scaffold a
+    // baseline or patch `pubspec.yaml` as a side effect of reporting it
+    // (`tdd run` orders its preflight the same way, after feature
+    // resolution). Ensure the baseline HERE (the shared idempotent init
+    // sequence, created artifacts logged); a misfiring writer fails
+    // CLOSED with the machine-readable setup-error verdict before any
+    // test/subject is touched. A present profile makes this a silent
+    // no-op, and `--dry-run` (plan without writing, FR-009) probes only:
+    // a missing profile there fails closed instead of auto-initializing.
+    // ---------------------------------------------------------------
+    try {
+      await const TddProfilePreflight().ensure(
+        projectRoot: cwd,
+        commandLabel: 'zfa tdd gen',
+        onLine: print,
+        autoInit: !dryRun,
+      );
+    } on TddProfilePreflightError catch (e) {
+      print(
+        'zfa tdd gen: $kSetupErrorLabel — the TDD baseline could not be '
+        'ensured before the flow: ${e.message}',
+      );
+      print(ExitProtocol.fixLine('run `zfa tdd init`, then re-run'));
+      _verdict
+        ..exitClass = kSetupErrorLabel
+        ..outcome = VerdictOutcome.fail
+        ..fix = 'run `zfa tdd init` (idempotent), then re-run'
+        ..details['preflight'] =
+            'baseline preflight refused the gen '
+            '(issue #1528)'
+        ..details['setup'] = 'missing/broken ${TddProfilePreflight.profilePath}'
+        ..details['classification'] = kSetupErrorLabel;
+      // Issue #1979 review: the house pattern (spec 048) — the
+      // machine-readable verdict is the FINAL stdout line on EVERY path,
+      // the setup-error refusal included. Without it the recovery
+      // tooling could not read this refusal (bug #840's contract).
+      _printer.printVerdict(
+        behaviorId: behavior.id,
+        verdict: 'setup-error',
+        reason:
+            'the TDD baseline could not be ensured before the flow: '
+            '${e.message}',
+        kind: behavior.kind.name,
+      );
+      exitCode = 1;
+      return null;
+    }
+
+    // Issue #1471: the feature directory may be a bug directory
+    // (`.specify/bugs/<slug>`). Artifact namespacing stays on [featureName]
+    // (a plain basename — never a path), while every DISPLAY/receipt
+    // reference to the feature's plan artifacts must name the directory
+    // that really exists. `specs/<name>` for a plain name keeps the path
+    // this command always printed.
+    final featureDisplay = TddFeaturePaths.displayDir(
+      cwd: cwd,
+      dir: featureDir,
+    );
+    // The canonical reference a spawned child (`zfa tdd fake ... --feature`)
+    // must resolve back to this same directory; a plain name is its own
+    // reference, a bug directory keeps `.specify/bugs/<slug>`.
+    final featureRef = featureFlag != null && featureFlag.isNotEmpty
+        ? TddFeaturePaths.resolveWithPin(
+            projectRoot: cwd,
+            featureRef: featureFlag,
+          ).ref
+        : featureName;
+
+    // Bug #830: effective subject kind — the --kind override wins over
+    // the test-list row's kind. --golden is widget-only: a golden hook
+    // in a plain-function/scenario-runner test is meaningless, so it is
+    // a usage error (fail fast before ANY file is written, FR-002).
+    final effectiveKind = kindOverride ?? behavior.kind;
+    if (golden && effectiveKind != BehaviorKind.widget) {
+      throw UsageException(
+        'zfa tdd gen: --golden requires a widget-kind behavior '
+        '(use --kind widget or mark the test-list row widget).',
+        _genUsage,
+      );
+    }
+    // Bug #1261: a SPEC-DECLARED golden (the ` [golden]` row tag) on a
+    // non-widget row warns and stays inert — a warning, never a refusal
+    // (the declaration rides the plan, and a plan regression must not
+    // brick gen). The --golden FLAG misfire above keeps its fail-fast.
+    if (!golden && behavior.golden && effectiveKind != BehaviorKind.widget) {
+      print(
+        'note: the [golden] declaration on "${behavior.id}" is widget-only '
+        '— ignored for kind ${effectiveKind.name} (bug #1261). Re-declare '
+        'the row widget to gate a golden baseline.',
+      );
+    }
+    final goldenGate =
+        (golden || behavior.golden) && effectiveKind == BehaviorKind.widget;
+    final effectiveBehavior =
+        identical(kindOverride, null) || kindOverride == behavior.kind
+        ? behavior
+        : Behavior(
+            id: behavior.id,
+            feature: behavior.feature,
+            kind: effectiveKind,
+            description: behavior.description,
+            sourceCriterion: behavior.sourceCriterion,
+            target: behavior.target,
+            state: behavior.state,
+            golden: behavior.golden,
+            finderKinds: behavior.finderKinds,
+          );
+
+    // Validate required fields up front (FR-002).
+    final missingFields = GenBehaviorResolver.missingRequiredFields(behavior);
+    if (missingFields.isNotEmpty) {
+      stderr.writeln(
+        'zfa tdd gen: behavior "$behaviorId" is missing required '
+        'field(s): ${missingFields.join(', ')}. Refusing to write any '
+        'file.',
+      );
+      throw StateError(
+        'zfa tdd gen: missing required field(s): ${missingFields.join(', ')}',
+      );
+    }
+
+    // Issue #1140 kind reconciliation: a WIDGET row planned with a
+    // finder-kind column declares the assertion classes its scenario
+    // verbs demand. gen re-derives the prediction from the SAME
+    // description the writer will assert from and refuses on drift —
+    // a description hand-edited after plan would otherwise generate
+    // stale assertions under a column that no longer describes them
+    // (the same certified-lie shape issue #964 closed, one artifact
+    // earlier in the loop). Re-running `zfa tdd plan <feature>` re-derives
+    // the column and heals the row. Legacy rows without the column
+    // (finderKinds == null) keep the derive-only behavior.
+    if (effectiveBehavior.kind == BehaviorKind.widget &&
+        effectiveBehavior.finderKinds != null) {
+      final declared = effectiveBehavior.finderKinds!.toSet();
+      final predicted = FinderTaxonomy.predictedKinds(
+        effectiveBehavior.description,
+      );
+      final drifted =
+          declared.length != predicted.length ||
+          !declared.containsAll(predicted);
+      if (drifted) {
+        String cell(Set<ScenarioAssertionClass> kinds) => kinds.isEmpty
+            ? 'none'
+            : ScenarioAssertionClass.values
+                  .where(kinds.contains)
+                  .map((c) => c.label)
+                  .join(', ');
+        stderr.writeln(
+          'zfa tdd gen: behavior "$behaviorId" declares finder kind '
+          '[${cell(declared)}] but its description derives '
+          '[${cell(predicted)}] — the kind column drifted from the '
+          'scenario prose (issue #1140; hand-edited after plan?).',
+        );
+        stderr.writeln(
+          '   --> fix: re-run `zfa tdd plan <feature>` to re-derive the '
+          'kind column, then gen again.',
+        );
+        throw StateError(
+          'zfa tdd gen: finder kind drift for "$behaviorId" — declared '
+          '[${cell(declared)}], description derives '
+          '[${cell(predicted)}] — Refusing to write any file.',
+        );
+      }
+    }
+
+    // Issue #1259: a DECLARED Layer Contract derives the unit subject's
+    // signature (params from the request entity, return from the result
+    // entity) and the paired test's assertion surface. The resolution
+    // rides the SAME declared-intent machinery `func` uses (feature 071
+    // test-list traces -> spec contract rows); a MALFORMED declaration
+    // refuses gen (errors-are-an-API) instead of silently inventing a
+    // disconnected shape. Undeclared behaviors keep the legacy pair.
+    UnitContractShape? contractShape;
+    Signature? declaredSignature;
+    if (effectiveBehavior.kind == BehaviorKind.unit) {
+      try {
+        // Issue #1420: the FULL declared decision — the surface and the
+        // entity name ride alongside the signature, so the row-only
+        // entity class (a Key Entities trace: no methods to qualify, the
+        // declared surface rides the entity pipeline by design) stops
+        // reading as "undeclared" at this seam.
+        final decision = await bounded(
+          DeclaredRouting.declaredRoutingFor(
+            cwd: cwd,
+            featureName: featureName,
+            featureDir: featureDir,
+            behaviorId: behavior.id,
+          ),
+          'resolve declared contract',
+        );
+        // Issue #1420: the row-only ENTITY synthesis — a trace whose
+        // decision carries surface: entityPipeline and an entity name but
+        // no signature declares the ENTITY as the behavior's surface (the
+        // #920 principle: the declaration is served, never prose). The
+        // synthesized `<Entity>() -> <Entity>` feeds the EXISTING
+        // contract-shape machinery (SPEC 1489), which serves both arms:
+        // the entity on disk → the typed entity-surface assertion
+        // (`isA<Entity>()`) whose green the declared entity pipeline can
+        // honestly earn; the entity absent → the SPEC 1489 degradation
+        // and the traced `zfa:tdd: vacuous-guard` marker (the #1308/#1320
+        // hand-delta seam). A decision WITH a signature (the contract
+        // lane) keeps the exact legacy shape below — the synthesis never
+        // fires there.
+        final declared = GenSupport.declaredSignatureForGen(decision);
+        // SPEC 1489: the shape is resolved against the entity registry —
+        // an entity phase-0 created before gen spawned (or a pre-existing
+        // one) renders with its declared type, import included; entities
+        // that do not exist keep the unconditional Object? degradation.
+        if (declared != null) {
+          declaredSignature = declared;
+          contractShape = await UnitContractShape.ofResolved(
+            declared,
+            cwd: cwd,
+          );
+        }
+      } on StateError catch (e) {
+        stderr.writeln('zfa tdd gen: declaration refused — ${e.message}');
+        throw StateError(
+          'zfa tdd gen: declaration refused for "${behavior.id}" — '
+          '${e.message}',
+        );
+      }
+    }
+
+    // Issue #1651: the spec's acceptance scenarios carry the declared
+    // contract's concrete example (`Given 2 and 3 ... Then the sum 5`).
+    // Resolve the scenario naming the declared method and thread it into
+    // the test writer so the generated UNIT test asserts the concrete
+    // outcome instead of the type-only check a `return 0;` dummy
+    // satisfies. Fail-open: an unreadable spec keeps the legacy declared
+    // shape (the writer's fallback surface).
+    ScenarioExample? scenarioExample;
+    if (contractShape != null && declaredSignature != null) {
+      scenarioExample = GenSupport.scenarioExampleFor(
+        cwd: cwd,
+        featureName: featureName,
+        featureDir: featureDir,
+        signature: declaredSignature,
+      );
+    }
+
+    // Issue #938 preflight (VISION §4 errors-are-an-API): the zuraffaapp
+    // widget shell emits `import 'package:zuraffa_ui/zuraffa_ui.dart';`.
+    // When the target project's pubspec does not declare zuraffa_ui, that
+    // import cannot resolve: the generated pair dies at `verify-red` with
+    // compile-error and the loop never reaches an honest RED. Stop HERE —
+    // before any artifact write, registry append, or re-render — with the
+    // machine-parseable fix line, instead of emitting a test that can
+    // only die at compile. Deterministic: the check only READS the
+    // pubspec (no silent pubspec mutation). The materialapp opt-out emits
+    // no skin import, so it is exempt; a project with no pubspec.yaml
+    // keeps gen's pre-#938 behavior (nothing to resolve).
+    if (effectiveBehavior.kind == BehaviorKind.widget &&
+        WidgetSkinPreflight.skinImportRequired(widgetShell) &&
+        !WidgetSkinPreflight.projectDeclaresZuraffaUi(cwd)) {
+      // print() (not stdout.writeln) so the fix line lands on the same
+      // captured channel as the verdict JSON — greppable by tooling and
+      // by `zfa tdd run`'s step logs (the JSON verdict stays the final
+      // stdout line).
+      print(WidgetSkinPreflight.fixLine);
+      _printer.printVerdict(
+        behaviorId: behavior.id,
+        verdict: 'refused',
+        kind: 'widget',
+        reason:
+            'pubspec.yaml does not declare zuraffa_ui — widget-lane '
+            'behaviors boot a ZuraffaApp shell whose import would die at '
+            'compile (issue #938). Run: flutter pub add zuraffa_ui',
+      );
+      // House pattern (spec 048 / bug #840): signal through exitCode and
+      // return, so the JSON verdict stays the final stdout line.
+      exitCode = 1;
+      return 'refused';
+    }
+
+    // Issue #1277 follow-up (CodeRabbit review): the theme-kind harness
+    // (`ThemeHarnessTestWriter`) emits
+    // `import 'package:zuraffa_ui/zuraffa_ui.dart';` regardless of the
+    // --widget-shell value (the harness always uses ZfaTheme /
+    // ZuraffaApp). When the target project's pubspec does not declare
+    // zuraffa_ui, that import cannot resolve: the generated pair dies at
+    // `verify-red` with compile-error. Mirror the widget preflight's
+    // refuse-with-fix-line pattern for the theme lane.
+    if (effectiveBehavior.kind == BehaviorKind.theme &&
+        !WidgetSkinPreflight.projectDeclaresZuraffaUi(cwd)) {
+      print(WidgetSkinPreflight.fixLine);
+      _printer.printVerdict(
+        behaviorId: behavior.id,
+        verdict: 'refused',
+        kind: 'theme',
+        reason:
+            'pubspec.yaml does not declare ${WidgetSkinPreflight.skinPackage} '
+            '— theme-lane behaviors boot a theme harness whose import '
+            'would die at compile (issue #1277 review). Run: flutter '
+            'pub add ${WidgetSkinPreflight.skinPackage}',
+      );
+      exitCode = 1;
+      return 'refused';
+    }
+
+    // Compute paths. Bug #827: the artifacts are namespaced by feature-slug
+    // so two features planning the same behavior id never collide on one
+    // flat file (the registry is per-feature; the flat layout made feature
+    // N+1's gen an FR-008 refusal against feature N's artifacts).
+    final snakeId = GenBehaviorResolver.toSnakeCase(behavior.id);
+    GenValidator.validateFeatureSegment(featureName);
+    var testPath = '$cwd/test/tdd/$featureName/${snakeId}_test.dart';
+    var subjectPath = '$cwd/lib/tdd/$featureName/${snakeId}_subject.dart';
+    // Issue #1574: the RECORD carries the portable project-relative POSIX
+    // form — the same form run_driver_core.dart records (commit af40f686b).
+    // Composing the record straight from the machine-absolute `cwd` leaked
+    // `/…` paths into committed registries (10 of 18 at the issue's census)
+    // and, in the `.specify/bugs/<slug>` lane, the registry's write-time
+    // canonicalization cannot relativize them — the #1397 corruption was
+    // still being written. The absolute locals above stay the I/O form
+    // (every writer, preflight stat and import anchor resolves against
+    // them); only the recorded form changes.
+    //
+    // Issue #1979: the recorded form is composed AFTER the legacy-flat
+    // adoption below, because that path may re-point the pair at the
+    // flat layout — the record must carry the paths the pair really
+    // occupies.
+    late final String recordTestPath;
+    late final String recordSubjectPath;
+    late final String runnableTestName;
+
+    // Issue #1805: refuse when the recorded artifacts.json entry for this
+    // behavior id carries a different source_criterion than the plan's —
+    // a positional U-id remap would otherwise regenerate the old behavior
+    // under the id silently.
+    //
+    // Issue #1979: the prior record is hoisted out of the guard — the
+    // legacy-flat adoption below reads it (no prior record = the pair is
+    // unowned = adoptable).
+    ArtifactRecord? prior;
+    try {
+      prior = await ArtifactRegistry(
+        featureDir: featureDir,
+      ).findRecord(behavior.id);
+      // Issue #1388: only refuse on a true positional U-id remap — i.e. when
+      // the base FR token changes. A traces drift that keeps the same base
+      // token (e.g. `FR-007` -> `FR-007, adaptive_layouts`) is a legitimate
+      // regeneration trigger, not a remap.
+      final priorBaseToken = prior?.sourceCriterion.split(',').first.trim();
+      final planBaseToken = behavior.sourceCriterion.split(',').first.trim();
+      if (prior != null && priorBaseToken != planBaseToken) {
+        stderr.writeln(
+          'zfa tdd gen: behavior ${behavior.id} criterion mismatch — '
+          'recorded criterion "${prior.sourceCriterion}" '
+          '(artifacts.json) != plan criterion "${behavior.sourceCriterion}"',
+        );
+        stderr.writeln('  id: ${behavior.id}');
+        stderr.writeln('  recorded criterion: ${prior.sourceCriterion}');
+        stderr.writeln('  plan criterion: ${behavior.sourceCriterion}');
+        stderr.writeln(
+          '   --> fix: reconcile the positional U-id mapping — rotate '
+          'the affected artifacts.json records and their test/subject '
+          'pairs to the new ids, then re-run `zfa tdd plan $featureName`.',
+        );
+        // Issue #1979: the house pattern (spec 048) — a refusal signals
+        // through exitCode + return, so the machine-readable verdict
+        // stays the final stdout line (bug #840). The throw escaped the
+        // recovery contract: the command died with NO verdict line at
+        // all, so the recovery tooling could not read the refusal.
+        _printer.printVerdict(
+          behaviorId: behavior.id,
+          verdict: 'refused',
+          reason:
+              'criterion mismatch — recorded criterion '
+              '"${prior.sourceCriterion}" (artifacts.json) != plan '
+              'criterion "${behavior.sourceCriterion}"',
+          featureName: featureName,
+          featureDisplay: featureDisplay,
+          kind: effectiveBehavior.kind.name,
+        );
+        exitCode = 1;
+        return 'refused';
+      }
+    } on Exception {
+      // fail open on unreadable registry
+    }
+
+    // Issue #1979: the LEGACY FLAT layout (the pre-#827 shape —
+    // `test/tdd/<id>_test.dart` + `lib/tdd/<id>_subject.dart`) is still
+    // what `zfa tdd doctor` scans, and the doctor's prescription for a
+    // flat orphan is `--adopt`. Adopt mode therefore also looks at the
+    // flat candidates: when no registry record claims the behavior and a
+    // flat candidate exists, the pair is adopted IN PLACE — the flat
+    // candidate's own directory, so the adopted half's relative subject
+    // import keeps resolving and the missing half is generated beside it
+    // (never in a second directory). Without this the doctor's
+    // prescription was a dead end: gen wrote a FRESH namespaced pair and
+    // left the orphan behind.
+    //
+    // Review follow-up (PR #1988):
+    //  - The FLAT pair is adopted IN PLACE whenever the behavior is
+    //    unrecorded and a flat candidate exists — even when a namespaced
+    //    pair sits next to it. The doctor's prescription names the FLAT
+    //    files, so adopting the NAMESPACED pair instead left the reported
+    //    drift exactly where it was: every later doctor run reported the
+    //    identical drift, forever.
+    //  - A RECORDED behavior keeps the layout its record names: a
+    //    flat-recorded pair is re-pointed at the flat paths, so the
+    //    ownership preflight compares like with like (without this a
+    //    re-gen of an adopted flat pair refused with a path mismatch —
+    //    the recorded flat paths vs. the computed namespaced ones).
+    final flatTestPath = '$cwd/test/tdd/${snakeId}_test.dart';
+    final flatSubjectPath = '$cwd/lib/tdd/${snakeId}_subject.dart';
+    final flatTestPresent = File(flatTestPath).existsSync();
+    final flatSubjectPresent = File(flatSubjectPath).existsSync();
+    final namespacedPairPresent =
+        File(testPath).existsSync() && File(subjectPath).existsSync();
+    if (prior != null &&
+        GenValidator.recordsFlatLayout(
+          prior,
+          flatTestPath,
+          flatSubjectPath,
+          cwd,
+        )) {
+      // The RECORD names the flat layout — honor it on EVERY later run,
+      // adopted or not. The computed namespaced paths would otherwise
+      // mismatch the recorded flat ones, and the ownership preflight
+      // would refuse the pair as a path disagreement (CodeRabbit's
+      // finding on this head): the recorded flat pair exists on disk, so
+      // that refusal had nothing to resolve.
+      testPath = flatTestPath;
+      subjectPath = flatSubjectPath;
+    } else if (adopt &&
+        !dryRun &&
+        prior == null &&
+        (flatTestPresent || flatSubjectPresent)) {
+      if (namespacedPairPresent && !(flatTestPresent && flatSubjectPresent)) {
+        // A HALF of the flat pair next to a COMPLETE namespaced pair:
+        // adopting the flat half would fork the behavior into two pairs
+        // (the missing flat half would have to be generated beside it).
+        // The orphan is surfaced instead of silently resolved — the
+        // doctor keeps naming it until it is removed.
+        _printer.printVerdict(
+          behaviorId: behavior.id,
+          verdict: 'flat-orphan',
+          reason:
+              'the unowned flat candidate '
+              '${flatTestPresent ? flatTestPath : flatSubjectPath} '
+              'sits next to the complete namespaced pair '
+              '(${p.relative(testPath, from: cwd)}, '
+              '${p.relative(subjectPath, from: cwd)}) — adopting the '
+              'flat half alone would split the pair; remove the flat '
+              'residue (or migrate it) so one pair owns the behavior',
+          featureName: featureName,
+          featureDisplay: featureDisplay,
+          kind: behavior.kind.name,
+        );
+        exitCode = 1;
+        return 'flat-orphan';
+      }
+      // The flat pair is adopted IN PLACE — the doctor's prescription
+      // names these files, so they are the ones that become owned.
+      testPath = flatTestPath;
+      subjectPath = flatSubjectPath;
+    }
+
+    // Issue #1574: the RECORD carries the portable project-relative POSIX
+    // form — the same form run_driver_core.dart records (commit af40f686b).
+    // Composing the record straight from the machine-absolute `cwd` leaked
+    // `/…` paths into committed registries (10 of 18 at the issue's census)
+    // and, in the `.specify/bugs/<slug>` lane, the registry's write-time
+    // canonicalization cannot relativize them — the #1397 corruption was
+    // still being written. The absolute locals above stay the I/O form
+    // (every writer, preflight stat and import anchor resolves against
+    // them); only the recorded form changes.
+    recordTestPath = p.relative(testPath, from: cwd).replaceAll(r'\', '/');
+    recordSubjectPath = p
+        .relative(subjectPath, from: cwd)
+        .replaceAll(r'\', '/');
+    // Bug #871: the composite third segment is the PURE description —
+    // the id is embedded exactly once (segment 2). The old
+    // `'$testPath::$id::$id — $description'` double-embed leaked an
+    // `<id> — ` prefix into every consumer that extracts the description
+    // segment, and the tdd planner's capitalized-trace fallback then
+    // captured the id as the entity name (`make A1` instead of
+    // `make Todo`). The generated test's name (BehaviorTestWriter) is
+    // the same pure description, so `--plain-name` matching agrees.
+    // Issue #1574: the first segment is the RELATIVE recorded form.
+    runnableTestName =
+        '$recordTestPath::${behavior.id}::${behavior.description}';
+
+    // Issue #831: platform behaviors drive a platform channel through
+    // the certified fake + committed scenario written by
+    // `zfa tdd fake <channel> --behavior <id>`. Both must exist BEFORE
+    // any gen artifact is written — a refusal happens at this boundary,
+    // with the exact remedy, never a half-written pair.
+    PlatformHarnessContext? platformContext;
+    if (effectiveBehavior.kind == BehaviorKind.platform) {
+      platformContext = GenSupport.resolvePlatformContext(
+        cwd: cwd,
+        featureDir: featureDir,
+        featureName: featureName,
+        featureRef: featureRef,
+        snakeId: snakeId,
+        behaviorId: behavior.id,
+      );
+    }
+
+    final registry = ArtifactRegistry(featureDir: featureDir);
+
+    // The feature's declared i18n key contract (issue #965): the key is
+    // the contract, the literal is the anchor. A malformed `key:` token
+    // refuses BEFORE any artifact is written (errors-are-an-API — the
+    // same gate the #938 preflight sets). Keyed surfaces make the paired
+    // widget test boot the slang test shell and assert resolved keys.
+    final I18nKeyTable i18nKeys;
+    try {
+      i18nKeys = await I18nKeyTable.loadForFeature(featureDir);
+    } on I18nKeyContractParseException catch (error) {
+      print('zfa tdd gen: ${error.message}');
+      _printer.printVerdict(
+        behaviorId: behavior.id,
+        verdict: 'refused',
+        reason: 'malformed i18n key contract (issue #965)',
+        featureName: featureName,
+        featureDisplay: featureDisplay,
+        kind: effectiveBehavior.kind.name,
+      );
+      exitCode = 1;
+      return 'refused';
+    }
+    final i18nImport = i18nKeys.isEmpty
+        ? null
+        : I18nScaffold.accessorImport(
+            projectRoot: cwd,
+            fromDir: p.dirname(testPath),
+          );
+
+    // Issue #1388: the gen reuse fingerprint — sha256 over the resolved
+    // lane-plan traces cell + the spec's declared-routing surface (its
+    // Layer Contracts section, never the whole `spec.md`: prose that
+    // declares no routing is not a routing change). Every record gen
+    // writes arms it, so the NEXT gen can tell whether the declared
+    // routing changed since the owned pair was generated. Without it the
+    // reuse decision is blind to routing changes that do not alter the
+    // rendered bytes (a traces cell gaining a no-signature contract row
+    // — the 004-login-ui `adaptive_layouts` shape), and the recovery
+    // loop the guard-only stop prescribes (add traces → re-plan →
+    // re-gen) dead-ends at the re-gen step with verdict=reused.
+    final genFingerprint = GenReuseFingerprint.forFeature(
+      featureDir: featureDir,
+      tracesCell: behavior.sourceCriterion,
+    );
+
+    // Build the proposed record, then preflight ownership without changing
+    // the registry. The record is appended only after both writes succeed.
+    // Issue #1574: the recorded paths are the portable project-relative
+    // form (recordTestPath/recordSubjectPath), never the machine-absolute
+    // I/O form.
+    var record = ArtifactRecord(
+      behaviorId: behavior.id,
+      feature: featureName,
+      sourceCriterion: behavior.sourceCriterion,
+      testPath: recordTestPath,
+      subjectPath: recordSubjectPath,
+      runnableTestName: runnableTestName,
+      testOwnership: dryRun ? Ownership.planned : Ownership.created,
+      subjectOwnership: dryRun ? Ownership.planned : Ownership.created,
+      createdAt: DateTime.now().toUtc().toIso8601String(),
+      genFingerprint: genFingerprint,
+    );
+
+    // Bug #840: adopt mode tracks which unowned files were verified and
+    // kept, and which halves this invocation created — the transactional
+    // cleanup must NEVER delete an adopted file (gen did not create it).
+    final adoptedPaths = <String>[];
+    final createdPaths = <String>[];
+
+    // Bug #835: the golden-fixture lane paths for an ffi behavior (null
+    // for every other kind), surfaced in the structured output + verdict.
+    GoldenHarnessPaths? goldenPaths;
+
+    var adoptConflict = false;
+    // Issue #1495: set when the repair path dropped a stale record — the
+    // surviving halves are then reconciled exactly like adopted files
+    // (kept, never rewritten, protected from the transactional cleanup)
+    // and the flow reports verdict `repaired` with an action=repair
+    // audit line.
+    var repairConflict = false;
+    try {
+      record = await bounded(
+        registry.preflight(record, dryRun: dryRun),
+        'ownership preflight',
+      );
+    } on OwnershipConflict catch (e) {
+      final repairable =
+          repair &&
+          !dryRun &&
+          e.direction == OwnershipConflictDirection.ownedButMissing;
+      if (repairable) {
+        final stale = await bounded(
+          registry.findRecord(behavior.id),
+          'repair: registry lookup',
+        );
+        if (stale == null) {
+          // Honest fallback: the conflict claimed ownership that the
+          // registry no longer shows. Nothing to drop — refuse with the
+          // actionable text below (never silently proceed).
+        } else {
+          // Drop the stale record BEFORE the shape checks so every
+          // refusal below leaves a RESOLVABLE state: once the record is
+          // gone, a surviving half degrades to the documented
+          // exists-unowned direction (--adopt) instead of a dead end.
+          await bounded(
+            registry.dropRecords({behavior.id}),
+            'repair: drop stale record',
+          );
+          // Issue #1495, same discipline as --adopt (bug #840): a
+          // surviving half is kept ONLY when it matches the generated
+          // shape (provenance header + behavior id) — never blindly.
+          for (final (role, path, shaped) in [
+            ('test', testPath, matchesGeneratedTestShape),
+            ('subject', subjectPath, matchesGeneratedSubjectShape),
+          ]) {
+            final file = File(path);
+            if (!await bounded(file.exists(), 'repair: stat $role')) continue;
+            final content = await bounded(
+              file.readAsString(),
+              'repair: read $role',
+            );
+            if (!shaped(content, behavior.id)) {
+              _printer.printVerdict(
+                behaviorId: behavior.id,
+                verdict: 'refused',
+                reason:
+                    '$role file "$path" survived the gone pair but does not '
+                    'match the generated $role shape (provenance header + '
+                    'behavior_id) — the stale registry record was dropped, '
+                    'so the file is now unowned: delete it (or restore the '
+                    'generated artifact) and re-run '
+                    '`zfa tdd gen ${behavior.id} --repair --feature '
+                    '$featureRef`',
+              );
+              // Issue #1495 review: the stale record was already dropped
+              // above — trace the mutation even though this run refuses
+              // (the post-flow audit call is gated on repairConflict,
+              // which this early return never sets). `kept` = survivors
+              // verified so far; nothing was regenerated.
+              await bounded(
+                GenAuditor.auditRepair(
+                  featureDir,
+                  featureName,
+                  behavior.id,
+                  adoptedPaths,
+                  const [],
+                ),
+                'repair: audit log (refused after drop)',
+              );
+              // House pattern (spec 048): signal through exitCode and
+              // return, so the JSON verdict stays the final stdout line.
+              exitCode = 1;
+              return 'refused';
+            }
+            adoptedPaths.add(path);
+          }
+          print(
+            'note: dropped the stale registry record for "${behavior.id}" '
+            '— the registry owned the missing file(s), nothing on disk to '
+            'clobber; regenerating (issue #1495)',
+          );
+          repairConflict = true;
+        }
+      }
+      if (!repairConflict) {
+        if (!adopt || dryRun) {
+          // Bug #874: consult ALL feature registries before calling the
+          // conflicting file unowned. Another feature's artifact is
+          // foreign-owned — the verdict names the owner and the migrate
+          // fix; adopting it into a second registry would corrupt
+          // ownership.
+          final foreignOwner = await bounded(
+            foreignOwnerOf(cwd, [e.path], excludeFeature: featureName),
+            'ownership preflight: cross-registry lookup',
+          );
+          if (foreignOwner != null) {
+            // Issue #1573: prescribe the flag form migrate-paths parses.
+            final migrateFix = 'zfa tdd migrate-paths --feature $foreignOwner';
+            _printer.printVerdict(
+              behaviorId: behavior.id,
+              verdict: 'foreign-owned',
+              reason:
+                  'the conflicting file is owned by feature "$foreignOwner" '
+                  '— never adopt another feature\'s artifacts; run '
+                  '`$migrateFix` to move the owning feature\'s artifacts '
+                  'to the namespaced layout',
+            );
+            exitCode = 1;
+            stderr.writeln(
+              'zfa tdd gen: foreign-owned — the conflicting file is owned '
+              'by feature $foreignOwner',
+            );
+            // House pattern (spec 048): signal through exitCode + return,
+            // so the machine-readable verdict stays the final stdout line
+            // (bug #840). The throw used to escape the command and the
+            // runner appended its own error line AFTER the verdict.
+            return 'foreign-owned';
+          }
+          // Issue #1495: the refusal names the command that RESOLVES this
+          // drift direction — never the command that refused. --adopt is
+          // the resolution for files-without-records (#840); --repair is
+          // the resolution for records-without-files.
+          final remedyFix = switch (e.direction) {
+            OwnershipConflictDirection.ownedButMissing =>
+              'zfa tdd gen ${behavior.id} --repair --feature $featureRef',
+            OwnershipConflictDirection.existsUnowned =>
+              'zfa tdd gen ${behavior.id} --adopt --feature $featureRef',
+            OwnershipConflictDirection.pathMismatch =>
+              'zfa tdd doctor $featureRef',
+          };
+          _printer.printVerdict(
+            behaviorId: behavior.id,
+            verdict: 'refused',
+            reason: 'ownership conflict: $e — resolving command: $remedyFix',
+          );
+          exitCode = 1;
+          stderr.writeln(
+            'zfa tdd gen: ownership conflict — $e '
+            '--> fix: $remedyFix',
+          );
+          // House pattern (spec 048): signal through exitCode + return, so
+          // the machine-readable verdict stays the final stdout line.
+          return 'refused';
+        }
+        adoptConflict = true;
+      }
+    }
+
+    if (adoptConflict) {
+      // Bug #840 adoption: verify every existing unowned file against the
+      // generated shape before registering anything. A prior registry
+      // record means the conflict is a registry/paths disagreement, not
+      // unowned files — there is nothing to adopt.
+      final prior = await bounded(
+        registry.findRecord(behavior.id),
+        'adopt: registry lookup',
+      );
+      if (prior != null) {
+        _printer.printVerdict(
+          behaviorId: behavior.id,
+          verdict: 'refused',
+          reason:
+              'a registry record for "${behavior.id}" already exists — '
+              'nothing unowned to adopt',
+        );
+        exitCode = 1;
+        // House pattern (spec 048): signal through exitCode + return, so
+        // the machine-readable verdict stays the final stdout line.
+        return 'refused';
+      }
+      // Bug #874: the existing file(s) may be another feature's recorded
+      // artifact. Consult ALL feature registries before calling anything
+      // unowned — a foreign-owned file is refused with the migrate hint,
+      // never registered into a second registry. (House pattern: the
+      // refusal returns so the JSON verdict stays the final stdout line.)
+      final existingConflicts = [
+        if (File(testPath).existsSync()) testPath,
+        if (File(subjectPath).existsSync()) subjectPath,
+      ];
+      final adoptForeignOwner = await bounded(
+        foreignOwnerOf(cwd, existingConflicts, excludeFeature: featureName),
+        'adopt: cross-registry lookup',
+      );
+      if (adoptForeignOwner != null) {
+        // Issue #1573: prescribe the flag form migrate-paths parses.
+        final migrateFix = 'zfa tdd migrate-paths --feature $adoptForeignOwner';
+        _printer.printVerdict(
+          behaviorId: behavior.id,
+          verdict: 'foreign-owned',
+          reason:
+              'the conflicting file is owned by feature '
+              '"$adoptForeignOwner" — never adopt another feature\'s '
+              'artifacts; run `$migrateFix` to move the owning '
+              'feature\'s artifacts to the namespaced layout',
+        );
+        exitCode = 1;
+        return 'foreign-owned';
+      }
+      for (final (role, path, shaped) in [
+        ('test', testPath, matchesGeneratedTestShape),
+        ('subject', subjectPath, matchesGeneratedSubjectShape),
+      ]) {
+        final file = File(path);
+        if (!await bounded(file.exists(), 'adopt: stat $role')) continue;
+        final content = await bounded(file.readAsString(), 'adopt: read $role');
+        if (!shaped(content, behavior.id)) {
+          _printer.printVerdict(
+            behaviorId: behavior.id,
+            verdict: 'refused',
+            reason:
+                '$role file "$path" exists unowned but does not match the '
+                'generated $role shape (provenance header + behavior_id)',
+          );
+          // House pattern (spec 048): signal through exitCode and return,
+          // so the JSON verdict stays the final stdout line (bug #840).
+          exitCode = 1;
+          return 'refused';
+        }
+        adoptedPaths.add(path);
+      }
+      print(
+        'note: adopting ${adoptedPaths.length} unowned file(s) for '
+        '"${behavior.id}" (bug #840)',
+      );
+    }
+
+    // Write a new pair transactionally from the command's perspective. Any
+    // writer or registry failure removes artifacts created by this attempt
+    // (never the adopted files — bug #840).
+    //
+    // Writer dispatch (issue #841): theme-kind behaviors get the
+    // theme-harness pair (four-proof widget test + subject contract);
+    // every other kind gets the plain-function pair (spec 044).
+    // Issue #1351: Flutter hosts get the flutter_test import surface in
+    // the unit/acceptance templates (plain `package:test` does not
+    // resolve under flutter_test).
+    final flutterTest = await GenSupport.isFlutterProject(cwd);
+    if (record.testOwnership != Ownership.reused && !dryRun) {
+      final adoptTest = adoptedPaths.contains(testPath);
+      final adoptSubject = adoptedPaths.contains(subjectPath);
+      final writers = GenSupport.writersFor(
+        behavior,
+        platformContext: platformContext,
+        widgetShell: widgetShell,
+        i18nKeys: i18nKeys,
+        i18nImport: i18nImport,
+        i18nExpansion: i18nExpansion,
+        contractShape: contractShape,
+        scenarioExample: scenarioExample,
+        flutterTest: flutterTest,
+        // Issue #1518: the guard-only warning's branched remedy needs the
+        // seam context (real write path).
+        projectRoot: cwd,
+        featureDir: featureDir,
+        // Issue #1920: the SKIN lane's adaptive slots drive the widget
+        // harness (resolved from THIS feature's spec).
+        adaptiveSlots: await GenSupport.adaptiveSlotsFor(
+          featureDir: featureDir,
+          behaviorId: behavior.id,
+        ),
+      );
+      try {
+        if (!adoptTest) {
+          await bounded(
+            writers.writeTest(
+              behavior: effectiveBehavior,
+              testPath: testPath,
+              subjectPath: subjectPath,
+              golden: goldenGate,
+            ),
+            'write test file',
+          );
+          createdPaths.add(testPath);
+        }
+        if (!adoptSubject) {
+          await bounded(
+            writers.writeSubject(
+              behavior: effectiveBehavior,
+              subjectPath: subjectPath,
+            ),
+            'write subject file',
+          );
+          createdPaths.add(subjectPath);
+        }
+        // #807 receipt: record newly created files for the provenance
+        // ledger so `zfa proof check` recognises gen outputs.
+        try {
+          final receipts = NuanceReceipts(
+            featureDir: featureDir,
+            projectRoot: cwd,
+          );
+          for (final path in createdPaths) {
+            await receipts.record(
+              file: p.relative(path, from: cwd),
+              reason: 'generated by zfa tdd gen',
+              adapter: 'gen',
+            );
+          }
+        } catch (_) {
+          // receipt recording is best-effort; don't break the main flow
+        }
+        // Bug #835: an ffi behavior also gets the GOLDEN FIXTURE lane —
+        // the marked integration-tier test + the golden fixtures. Same
+        // transactional attempt: a failure later in this block removes
+        // what THIS invocation created. Only newly created pairs get the
+        // lane (a reused pair keeps its recorded golden data — the
+        // writer itself never overwrites an existing file either).
+        if (behavior.kind == BehaviorKind.ffi) {
+          final golden = await bounded(
+            const GoldenHarnessWriter().write(
+              behavior: behavior,
+              projectRoot: cwd,
+              featureName: featureName,
+              snakeId: snakeId,
+            ),
+            'write golden fixture lane',
+          );
+          createdPaths.addAll(golden.createdFiles);
+          goldenPaths = golden;
+        }
+        // Issue #969 T003: the pair (and any golden-lane files) becomes
+        // self-certifying — digest-bound proof.v1 receipts so
+        // `zfa proof check` and the verify preflight gate recognise
+        // every generated artifact.
+        await TddGenerationReceipts.writeBestEffort(
+          projectRoot: cwd,
+          command: 'tdd gen',
+          target: behavior.id,
+          feature: featureName,
+          files: {for (final path in createdPaths) path: 'create'},
+        );
+        record = await bounded(registry.append(record), 'registry append');
+      } catch (error, stackTrace) {
+        // Transactional cleanup: remove what THIS attempt created. The
+        // timeout path is included by construction — the deadline fires
+        // inside the flow, so GenFlowTimeout is caught here like any
+        // other failure (the pre-hardening #748 wrapper-level .timeout()
+        // bypassed this catch entirely and could leave an orphan file
+        // that poisons the next run with an FR-008 ownership conflict).
+        for (final path in createdPaths) {
+          await GenAuditor.deleteIfCreated(path);
+        }
+        if (error is GenFlowTimeout) {
+          // The timed-out stage's underlying I/O cannot be cancelled and
+          // may complete shortly after the deadline fired, re-creating an
+          // orphan file AFTER the cleanup above. One grace pass
+          // re-deletes; the abandoned continuation cannot reach the
+          // registry append because every subsequent stage re-checks the
+          // expired deadline and aborts before starting. Residual
+          // window: an I/O completing after this pass — accepted, and
+          // strictly narrower than pre-hardening, which had no cleanup
+          // at all.
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          for (final path in createdPaths) {
+            await GenAuditor.deleteIfCreated(path);
+          }
+        }
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+      if (repairConflict) {
+        await bounded(
+          GenAuditor.auditRepair(
+            featureDir,
+            featureName,
+            behavior.id,
+            adoptedPaths,
+            createdPaths,
+          ),
+          'repair: audit log',
+        );
+      } else if (adoptedPaths.isNotEmpty) {
+        await bounded(
+          GenAuditor.auditAdopt(
+            featureDir,
+            featureName,
+            behavior.id,
+            adoptedPaths,
+          ),
+          'adopt: audit log',
+        );
+      }
+    }
+
+    // Binary-change detection (bug #683): a `reused/reused` preflight only
+    // proves the stub on disk was owned by SOME zfa binary — not by the
+    // CURRENT one. After a rebuild that changes what the writers render,
+    // the stale stub silently regressed the resumed pipeline (make ran the
+    // test against the old stub). Option B (lenient): when the subject on
+    // disk is still an UnimplementedError stub, compare its content against
+    // what the current binary would render; regenerate the pair when they
+    // differ, stay silent when they match. A subject that no longer
+    // contains UnimplementedError has PROGRESSED (func scaffolding or a
+    // real implementation) and must never be clobbered.
+    //
+    // Issue #1320: a regeneration whose CAUSE is the traces cell gaining
+    // a contract token since the owned artifact was generated (the cell
+    // now resolves a declared signature while the owned test is still the
+    // guard-only pair) reports `verdict=regenerated` instead of `reused`
+    // — the stale-guard re-gen is the command-surfaced remedy the issue
+    // names, and a bare `reused` verdict hid it.
+    //
+    // Issue #1388: the byte-compare above is blind to declared-routing
+    // changes that do NOT alter the rendered bytes (a traces cell gaining
+    // a no-signature contract row — a layout-surface/entity/dependency
+    // row), and a pair whose subject progressed past the stub stage
+    // exits the staleness path early by design (never clobber real
+    // work). The reuse fingerprint closes both holes: a stored
+    // fingerprint that differs from the current one (the lane-plan
+    // traces cell or spec.md changed since generation) FORCES the
+    // re-render past the byte-equality short-circuit — and when the
+    // machinery still declines (progressed subject, ffi harness), reuse
+    // is REFUSED with the actual escape hatch (`zfa tdd reset
+    // <feature>`) instead of silently reusing a pair that predates the
+    // routing change.
+    var staleness = (
+      regenerated: false,
+      contractDrift: false,
+      fingerprintDrift: false,
+    );
+    if (record.testOwnership == Ownership.reused &&
+        record.subjectOwnership == Ownership.reused &&
+        !dryRun) {
+      // Issue #1388: the fingerprint gate. Records written before the
+      // fingerprint existed carry none — the gate stays open for them
+      // (the field arms on the next created/regenerated record; never
+      // retro-invalidate a shipped registry).
+      final fingerprintDrift =
+          record.genFingerprint != null &&
+          record.genFingerprint != genFingerprint;
+      if (fingerprintDrift) {
+        final forced = await GenAuditor.regenerateStaleStub(
+          behavior: effectiveBehavior,
+          featureName: featureName,
+          testPath: testPath,
+          subjectPath: subjectPath,
+          golden: goldenGate,
+          platformContext: platformContext,
+          widgetShell: widgetShell,
+          i18nKeys: i18nKeys,
+          i18nImport: i18nImport,
+          i18nExpansion: i18nExpansion,
+          contractShape: contractShape,
+          scenarioExample: scenarioExample,
+          bounded: bounded,
+          flutterTest: flutterTest,
+          // Issue #1518: the staleness mirror renders through the same
+          // writers and PRINTS the same warning — it gets the same seam
+          // context so one gen output never carries two different
+          // remedies.
+          projectRoot: cwd,
+          featureDir: featureDir,
+          // Issue #1388: the routing changed since generation — the
+          // byte-equality short-circuit must not keep the stale pair.
+          forceRebuild: true,
+        );
+        staleness = (
+          regenerated: forced.regenerated,
+          contractDrift: forced.contractDrift,
+          fingerprintDrift: true,
+        );
+        if (staleness.regenerated) {
+          // The pair now reflects the current routing: refresh the
+          // stored digest so the drift fires once per change and
+          // stable reuse resumes (FR-006 idempotency for the
+          // unchanged class).
+          await bounded(
+            registry.refreshGenFingerprint(
+              behaviorId: behavior.id,
+              genFingerprint: genFingerprint,
+            ),
+            'registry fingerprint refresh',
+          );
+          record = record.copyWithGenFingerprint(genFingerprint);
+        } else {
+          // The regeneration machinery declined: the subject progressed
+          // past the stub stage (real implementation — never clobbered)
+          // or the pair is an ffi harness (never auto-regenerated).
+          // Refuse the reuse honestly and name the escape hatch the
+          // issue's workaround had to discover by hand.
+          final reason =
+              'the owned pair for "$behaviorId" predates a '
+              'declared-routing change (reuse fingerprint drifted: the '
+              "lane-plan traces cell or the spec's Layer Contracts "
+              'routing surface changed since generation) and gen cannot '
+              'auto-regenerate it — the subject has progressed past the '
+              'stub stage or the pair is an ffi harness, and regenerating '
+              'would clobber real work (issue #1388)';
+          print('zfa tdd gen: reuse refused — $reason.');
+          if (unscopedBatch) {
+            // Issue #1975: an unscoped `--all` batch scans EVERY feature,
+            // so this refused row may belong to a feature the caller is
+            // not repairing. Prescribing `zfa tdd reset <feature>` there
+            // points a destructive remedy at an unrelated feature — the
+            // batch names the SCOPING LEVER instead; a scoped run then
+            // names that feature's own remedy. The refusing feature is
+            // named as CONTEXT only: the caller repairs THEIR feature,
+            // and scoping to the refusing one would re-enter the scoped
+            // path (and its destructive remedy) one command later.
+            print(
+              '   --> fix: the refused row belongs to $featureName — this '
+              'batch scans EVERY feature, so re-run with `--feature <the '
+              'feature you are repairing>` to scope it; `--feature '
+              '$featureName` scopes to the refusing feature itself (its '
+              "own remedy applies then). Do not reset $featureName on its "
+              'behalf (issue #1975).',
+            );
+          } else {
+            print(
+              '   --> fix: zfa tdd reset $featureName — drop the '
+              "feature's registry-owned artifacts, re-run "
+              '`zfa tdd plan $featureName` + `zfa tdd gen $behaviorId`, '
+              'then re-apply the implementation.',
+            );
+          }
+          _printer.printVerdict(
+            behaviorId: behavior.id,
+            verdict: 'refused',
+            reason: reason,
+            featureName: featureName,
+            featureDisplay: featureDisplay,
+            kind: effectiveBehavior.kind.name,
+          );
+          exitCode = 1;
+          return 'refused';
+        }
+      } else {
+        final checked = await GenAuditor.regenerateStaleStub(
+          behavior: effectiveBehavior,
+          featureName: featureName,
+          testPath: testPath,
+          subjectPath: subjectPath,
+          golden: goldenGate,
+          platformContext: platformContext,
+          widgetShell: widgetShell,
+          i18nKeys: i18nKeys,
+          i18nImport: i18nImport,
+          i18nExpansion: i18nExpansion,
+          contractShape: contractShape,
+          scenarioExample: scenarioExample,
+          bounded: bounded,
+          flutterTest: flutterTest,
+          // Issue #1518: the staleness mirror renders through the same
+          // writers and PRINTS the same warning — it gets the same seam
+          // context so one gen output never carries two different
+          // remedies.
+          projectRoot: cwd,
+          featureDir: featureDir,
+        );
+        staleness = (
+          regenerated: checked.regenerated,
+          contractDrift: checked.contractDrift,
+          fingerprintDrift: false,
+        );
+      }
+    }
+
+    // Print the structured result. Use `print` (not `stdout.writeln`) so
+    // the CliRunner's runCapturing zone can capture it.
+    if (staleness.regenerated) {
+      print(
+        staleness.contractDrift
+            ? 'note: traces cell gained a contract token since generation '
+                  '— pair regenerated (issue #1320)'
+            : staleness.fingerprintDrift
+            ? 'note: declared routing changed since the owned pair was '
+                  "generated (traces cell or the spec's Layer Contracts) "
+                  '— pair regenerated (issue #1388)'
+            : 'note: binary updated, stub regenerated',
+      );
+    }
+    print(
+      'behavior_id: ${record.behaviorId}\n'
+      'source_criterion: ${record.sourceCriterion}\n'
+      'kind: ${effectiveBehavior.kind.name}\n'
+      'test_path: ${record.testPath}\n'
+      'subject_path: ${record.subjectPath}\n'
+      'runnable_test_name: ${record.runnableTestName}\n'
+      'ownership: ${record.testOwnership.name}/${record.subjectOwnership.name}',
+    );
+    if (goldenPaths != null) {
+      print(
+        'golden_test_path: ${goldenPaths.laneTestPath}\n'
+        'golden_fixtures_dir: ${goldenPaths.fixturesDir}',
+      );
+    }
+    // Bug #840: the machine-readable JSON verdict — the final stdout line
+    // on every gen path. Issue #1495: a repair run reports `repaired`
+    // (the stale record was dropped + the pair regenerated) ahead of the
+    // adopted/created tokens.
+    final verdictToken = repairConflict
+        ? 'repaired'
+        : adoptedPaths.isNotEmpty
+        ? 'adopted'
+        : dryRun
+        ? 'planned'
+        : staleness.regenerated &&
+              (staleness.contractDrift || staleness.fingerprintDrift)
+        ? 'regenerated'
+        : record.testOwnership == Ownership.reused
+        ? 'reused'
+        : 'created';
+    _printer.printVerdict(
+      behaviorId: record.behaviorId,
+      kind: effectiveBehavior.kind.name,
+      golden: goldenGate,
+      verdict: verdictToken,
+      // Issue #1574's discipline: the verdict carries the PORTABLE
+      // project-relative form — the same form the registry record
+      // written moments later carries (recordTestPath /
+      // recordSubjectPath). The machine-absolute form leaked
+      // `/var/folders/…` paths into every terminal, log and pasted
+      // report; with this PR the verdict is the DEFAULT output, so the
+      // leak reached everything the command prints.
+      adopted: adoptedPaths
+          .map((path) => p.relative(path, from: cwd).replaceAll(r'\', '/'))
+          .toList(),
+      created: createdPaths
+          .map((path) => p.relative(path, from: cwd).replaceAll(r'\', '/'))
+          .toList(),
+      featureName: featureName,
+      featureDisplay: featureDisplay,
+      repaired: repairConflict,
+      goldenTestPath: goldenPaths?.laneTestPath,
+      goldenFixturesDir: goldenPaths?.fixturesDir,
+    );
+    // Spec 069 T002: the token feeds the batch's created/reused counts.
+    return verdictToken;
+  }
+}
