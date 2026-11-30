@@ -125,6 +125,7 @@ import '../../../core/project/project_root.dart';
 import 'gen_behavior_resolver.dart';
 import 'gen_support.dart';
 import 'gen_validator.dart';
+import 'gen_verdict_printer.dart';
 
 class GenCommand extends Command<void> {
   GenCommand(this.plugin) {
@@ -260,6 +261,12 @@ class GenCommand extends Command<void> {
   /// Issue #969: the envelope carrier the wrapper reads on exit (the
   /// batch verdict folds into it — ONE final envelope, never two).
   final VerdictContext _verdict = VerdictContext();
+
+  GenVerdictPrinter get _verdictPrinter => GenVerdictPrinter(
+    jsonMode: _jsonMode,
+    batchMode: argResults?['all'] as bool? ?? false,
+    context: _verdict,
+  );
 
   @override
   String get name => 'gen';
@@ -501,7 +508,7 @@ class GenCommand extends Command<void> {
       }
     }
     if (!readable) {
-      _printBatchVerdict(
+      _verdictPrinter.printBatchVerdict(
         feature: scopedFeatureName,
         behaviors: targets.length,
         verdict: 'stopped',
@@ -518,7 +525,7 @@ class GenCommand extends Command<void> {
         '${featureFlag != null && featureFlag.isNotEmpty ? " for feature $scopedFeatureName" : " in any test list"}'
         ' — nothing to generate.',
       );
-      _printBatchVerdict(
+      _verdictPrinter.printBatchVerdict(
         feature: scopedFeatureName,
         behaviors: 0,
         verdict: 'empty',
@@ -680,7 +687,7 @@ class GenCommand extends Command<void> {
         : (counts['planned'] ?? 0) > 0
         ? 'planned'
         : 'empty';
-    _printBatchVerdict(
+    _verdictPrinter.printBatchVerdict(
       feature: scopedFeatureName,
       behaviors: driven,
       verdict: batchVerdict,
@@ -724,83 +731,6 @@ class GenCommand extends Command<void> {
   /// Issue #1979: without [--json] the batch prints the human-readable
   /// `key=value` summary AND THEN the raw JSON verdict — the recovery
   /// commands' contract (bug #840), the shape `zfa tdd doctor` emits.
-  void _printBatchVerdict({
-    required String? feature,
-    required int behaviors,
-    required String verdict,
-    required String? stoppedAt,
-    required Map<String, int> counts,
-    List<String> refusedRows = const [],
-    List<String> skippedRows = const [],
-  }) {
-    if (!_jsonMode) {
-      print(
-        'gen: feature=${feature ?? '-'} behaviors=$behaviors '
-        'verdict=$verdict created=${counts['created'] ?? 0} '
-        'reused=${counts['reused'] ?? 0} adopted=${counts['adopted'] ?? 0} '
-        'repaired=${counts['repaired'] ?? 0} '
-        'regenerated=${counts['regenerated'] ?? 0} '
-        'planned=${counts['planned'] ?? 0} '
-        'refused=${counts['refused'] ?? 0} '
-        'skipped=${skippedRows.length}'
-        '${stoppedAt != null ? ' stopped_at=$stoppedAt' : ''}',
-      );
-      // Issue #1979: the raw JSON verdict — the LAST stdout line (bug
-      // #840's recovery-tooling contract).
-      print(
-        jsonEncode({
-          'command': 'gen',
-          'feature': ?feature,
-          'verdict': verdict,
-          'behaviors': behaviors,
-          'created': counts['created'] ?? 0,
-          'reused': counts['reused'] ?? 0,
-          'adopted': counts['adopted'] ?? 0,
-          'repaired': counts['repaired'] ?? 0,
-          'regenerated': counts['regenerated'] ?? 0,
-          'planned': counts['planned'] ?? 0,
-          'stopped_at': ?stoppedAt,
-        }),
-      );
-      return;
-    }
-    // Issue #969: the batch verdict folds into the wrapper's context —
-    // the final envelope is emitted once, after the body returns.
-    // Issue #1975: `refused` is a FAILURE of the run (the exit code is
-    // non-zero) — it must never read as a `pass`.
-    _verdict
-      ..feature = feature
-      ..outcome = switch (verdict) {
-        'stopped' => VerdictOutcome.stopped,
-        'refused' => VerdictOutcome.fail,
-        _ => VerdictOutcome.pass,
-      };
-    _verdict.details
-      ..['verdict'] = verdict
-      ..['batch'] = true
-      ..['behaviors'] = behaviors
-      ..['created'] = counts['created'] ?? 0
-      ..['reused'] = counts['reused'] ?? 0
-      ..['adopted'] = counts['adopted'] ?? 0
-      ..['repaired'] = counts['repaired'] ?? 0
-      ..['regenerated'] = counts['regenerated'] ?? 0
-      ..['planned'] = counts['planned'] ?? 0
-      // Issue #1975: the refused rows are named — a refusal stops its
-      // FEATURE's rows, not the whole batch, so the envelope must say
-      // WHICH rows refused.
-      ..['refused'] = counts['refused'] ?? 0
-      // Issue #1975: the rows the skip left undriven are counted and
-      // named too — the envelope accounts for EVERY target of the batch.
-      ..['skipped'] = skippedRows.length;
-    if (refusedRows.isNotEmpty) {
-      _verdict.details['refused_rows'] = refusedRows.join(',');
-    }
-    if (skippedRows.isNotEmpty) {
-      _verdict.details['skipped_rows'] = skippedRows.join(',');
-    }
-    if (stoppedAt != null) _verdict.details['stopped_at'] = stoppedAt;
-  }
-
   /// The deadline-bounded flow body, verbatim the pre-#744 contract:
   /// resolve → preflight → write → register → (staleness check) → print.
   /// Every awaited stage is bounded by [deadline] — the single flow's
@@ -916,7 +846,7 @@ class GenCommand extends Command<void> {
       // machine-readable verdict is the FINAL stdout line on EVERY path,
       // the setup-error refusal included. Without it the recovery
       // tooling could not read this refusal (bug #840's contract).
-      _printVerdict(
+      _verdictPrinter.printVerdict(
         behaviorId: behavior.id,
         verdict: 'setup-error',
         reason:
@@ -1139,7 +1069,7 @@ class GenCommand extends Command<void> {
       // by `zfa tdd run`'s step logs (the JSON verdict stays the final
       // stdout line).
       print(WidgetSkinPreflight.fixLine);
-      _printVerdict(
+      _verdictPrinter.printVerdict(
         behaviorId: behavior.id,
         verdict: 'refused',
         kind: 'widget',
@@ -1165,7 +1095,7 @@ class GenCommand extends Command<void> {
     if (effectiveBehavior.kind == BehaviorKind.theme &&
         !WidgetSkinPreflight.projectDeclaresZuraffaUi(cwd)) {
       print(WidgetSkinPreflight.fixLine);
-      _printVerdict(
+      _verdictPrinter.printVerdict(
         behaviorId: behavior.id,
         verdict: 'refused',
         kind: 'theme',
@@ -1243,7 +1173,7 @@ class GenCommand extends Command<void> {
         // stays the final stdout line (bug #840). The throw escaped the
         // recovery contract: the command died with NO verdict line at
         // all, so the recovery tooling could not read the refusal.
-        _printVerdict(
+        _verdictPrinter.printVerdict(
           behaviorId: behavior.id,
           verdict: 'refused',
           reason:
@@ -1316,7 +1246,7 @@ class GenCommand extends Command<void> {
         // (the missing flat half would have to be generated beside it).
         // The orphan is surfaced instead of silently resolved — the
         // doctor keeps naming it until it is removed.
-        _printVerdict(
+        _verdictPrinter.printVerdict(
           behaviorId: behavior.id,
           verdict: 'flat-orphan',
           reason:
@@ -1394,7 +1324,7 @@ class GenCommand extends Command<void> {
       i18nKeys = await I18nKeyTable.loadForFeature(featureDir);
     } on I18nKeyContractParseException catch (error) {
       print('zfa tdd gen: ${error.message}');
-      _printVerdict(
+      _verdictPrinter.printVerdict(
         behaviorId: behavior.id,
         verdict: 'refused',
         reason: 'malformed i18n key contract (issue #965)',
@@ -1505,7 +1435,7 @@ class GenCommand extends Command<void> {
               'repair: read $role',
             );
             if (!shaped(content, behavior.id)) {
-              _printVerdict(
+              _verdictPrinter.printVerdict(
                 behaviorId: behavior.id,
                 verdict: 'refused',
                 reason:
@@ -1561,7 +1491,7 @@ class GenCommand extends Command<void> {
           if (foreignOwner != null) {
             // Issue #1573: prescribe the flag form migrate-paths parses.
             final migrateFix = 'zfa tdd migrate-paths --feature $foreignOwner';
-            _printVerdict(
+            _verdictPrinter.printVerdict(
               behaviorId: behavior.id,
               verdict: 'foreign-owned',
               reason:
@@ -1593,7 +1523,7 @@ class GenCommand extends Command<void> {
             OwnershipConflictDirection.pathMismatch =>
               'zfa tdd doctor $featureRef',
           };
-          _printVerdict(
+          _verdictPrinter.printVerdict(
             behaviorId: behavior.id,
             verdict: 'refused',
             reason: 'ownership conflict: $e — resolving command: $remedyFix',
@@ -1621,7 +1551,7 @@ class GenCommand extends Command<void> {
         'adopt: registry lookup',
       );
       if (prior != null) {
-        _printVerdict(
+        _verdictPrinter.printVerdict(
           behaviorId: behavior.id,
           verdict: 'refused',
           reason:
@@ -1649,7 +1579,7 @@ class GenCommand extends Command<void> {
       if (adoptForeignOwner != null) {
         // Issue #1573: prescribe the flag form migrate-paths parses.
         final migrateFix = 'zfa tdd migrate-paths --feature $adoptForeignOwner';
-        _printVerdict(
+        _verdictPrinter.printVerdict(
           behaviorId: behavior.id,
           verdict: 'foreign-owned',
           reason:
@@ -1669,7 +1599,7 @@ class GenCommand extends Command<void> {
         if (!await bounded(file.exists(), 'adopt: stat $role')) continue;
         final content = await bounded(file.readAsString(), 'adopt: read $role');
         if (!shaped(content, behavior.id)) {
-          _printVerdict(
+          _verdictPrinter.printVerdict(
             behaviorId: behavior.id,
             verdict: 'refused',
             reason:
@@ -1972,7 +1902,7 @@ class GenCommand extends Command<void> {
               'then re-apply the implementation.',
             );
           }
-          _printVerdict(
+          _verdictPrinter.printVerdict(
             behaviorId: behavior.id,
             verdict: 'refused',
             reason: reason,
@@ -2059,7 +1989,7 @@ class GenCommand extends Command<void> {
         : record.testOwnership == Ownership.reused
         ? 'reused'
         : 'created';
-    _printVerdict(
+    _verdictPrinter.printVerdict(
       behaviorId: record.behaviorId,
       kind: effectiveBehavior.kind.name,
       golden: goldenGate,
@@ -2085,123 +2015,6 @@ class GenCommand extends Command<void> {
     );
     // Spec 069 T002: the token feeds the batch's created/reused counts.
     return verdictToken;
-  }
-
-  /// Emit the machine-readable JSON verdict (bug #840): the LAST stdout
-  /// line, parseable by the recovery tooling, with the adopted/created
-  /// split and the audit-log location for adopt runs.
-  ///
-  /// Issue #1979: without [--json] the command prints the human-readable
-  /// `key=value` summary AND THEN the raw JSON verdict — the recovery
-  /// commands' contract (bug #840's verification record: "every command's
-  /// final stdout line is a parseable JSON object"). `zfa tdd doctor`
-  /// already kept that shape; gen and reset had drifted to the text-only
-  /// summary, so the recovery tooling could not parse their verdict.
-  ///
-  /// Issue #969: under --json in SINGLE mode the verdict folds into the
-  /// wrapper's envelope context (ONE final machine line); in --all batch
-  /// mode each behavior keeps its own envelope line as mid-stream
-  /// progress above the final batch envelope.
-  void _printVerdict({
-    required String behaviorId,
-    required String verdict,
-    String? reason,
-    List<String> adopted = const [],
-    List<String> created = const [],
-    String? featureName,
-    // Issue #1471: the feature's display reference (the real directory,
-    // `specs/<name>` or `.specify/bugs/<slug>`) for the audit-log path —
-    // [featureName] stays the namespacing label.
-    String? featureDisplay,
-    // Bug #830: the effective subject kind and whether a golden baseline
-    // hook was requested — additive fields, the recovery tooling parses
-    // only the keys it knows.
-    String? kind,
-    bool golden = false,
-    // Issue #1495: a repair run — the audit_log detail is emitted for the
-    // repair (not only for adoptions).
-    bool repaired = false,
-    String? goldenTestPath,
-    String? goldenFixturesDir,
-  }) {
-    if (!_jsonMode) {
-      print(
-        'gen: behavior=$behaviorId verdict=$verdict'
-        '${kind != null ? ' kind=$kind' : ''}'
-        '${reason != null ? ' reason="$reason"' : ''}'
-        '${adopted.isNotEmpty ? ' adopted=${adopted.length}' : ''}'
-        '${created.isNotEmpty ? ' created=${created.length}' : ''}',
-      );
-      // Issue #1979: the raw JSON verdict — the LAST stdout line (bug
-      // #840's recovery-tooling contract, the shape `zfa tdd doctor`
-      // still emits). The text summary above stays for the human reader.
-      print(
-        jsonEncode({
-          'command': 'gen',
-          'feature': ?featureName,
-          'behavior': behaviorId,
-          'verdict': verdict,
-          'reason': ?reason,
-          'kind': ?kind,
-          if (golden) 'golden': true,
-          if (adopted.isNotEmpty) 'adopted': adopted,
-          if (created.isNotEmpty) 'created': created,
-          if ((adopted.isNotEmpty || repaired) && featureDisplay != null)
-            'audit_log': p.join(featureDisplay, 'tdd', 'audit.log'),
-          'golden_test': ?goldenTestPath,
-          'golden_fixtures': ?goldenFixturesDir,
-        }),
-      );
-      return;
-    }
-    final batchMode = argResults?['all'] as bool? ?? false;
-    if (!batchMode) {
-      _verdict
-        ..feature = featureName ?? _verdict.feature
-        ..details['behavior'] = behaviorId
-        ..details['verdict'] = verdict;
-      if (reason != null) _verdict.details['reason'] = reason;
-      if (kind != null) _verdict.details['kind'] = kind;
-      if (golden) _verdict.details['golden'] = true;
-      if (adopted.isNotEmpty) _verdict.details['adopted'] = adopted;
-      if (created.isNotEmpty) _verdict.details['created'] = created;
-      if ((adopted.isNotEmpty || repaired) && featureDisplay != null) {
-        _verdict.details['audit_log'] = p.join(
-          featureDisplay,
-          'tdd',
-          'audit.log',
-        );
-      }
-      if (goldenTestPath != null) {
-        _verdict.details['golden_test'] = goldenTestPath;
-      }
-      if (goldenFixturesDir != null) {
-        _verdict.details['golden_fixtures'] = goldenFixturesDir;
-      }
-      if (verdict == 'refused' || verdict == 'foreign-owned') {
-        _verdict.outcome = VerdictOutcome.fail;
-      }
-      return;
-    }
-    VerdictEnvelope.emit(
-      command: 'gen',
-      outcome: (verdict == 'refused' || verdict == 'foreign-owned')
-          ? VerdictOutcome.fail
-          : VerdictOutcome.pass,
-      details: <String, Object?>{
-        'behavior': behaviorId,
-        'verdict': verdict,
-        'reason': ?reason,
-        'kind': ?kind,
-        if (golden) 'golden': true,
-        if (adopted.isNotEmpty) 'adopted': adopted,
-        if (created.isNotEmpty) 'created': created,
-        if ((adopted.isNotEmpty || repaired) && featureDisplay != null)
-          'audit_log': p.join(featureDisplay, 'tdd', 'audit.log'),
-        'golden_test': ?goldenTestPath,
-        'golden_fixtures': ?goldenFixturesDir,
-      },
-    );
   }
 
   /// Append the adoption audit record (bug #840): one JSONL line per
