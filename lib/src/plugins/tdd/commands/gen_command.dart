@@ -122,6 +122,7 @@ import '../../../core/project/project_root.dart';
 
 import 'gen_auditor.dart';
 import 'gen_behavior_resolver.dart';
+import 'gen_batch.dart';
 import 'gen_support.dart';
 import 'gen_validator.dart';
 import 'gen_verdict_printer.dart';
@@ -387,7 +388,11 @@ class GenCommand extends Command<void> {
     final deadline = FlowDeadline(budget);
     try {
       if (all) {
-        await _generateAll(
+        final batch = GenBatch(
+          generate: _generate,
+          verdictPrinter: _verdictPrinter,
+        );
+        await batch.generateAll(
           dryRun: dryRun,
           adopt: adopt,
           repair: repair,
@@ -399,6 +404,7 @@ class GenCommand extends Command<void> {
           i18nExpansion: i18nExpansion,
           budget: budget,
         );
+        if (batch.currentExitCode != 0) exitCode = batch.currentExitCode;
         return;
       }
       await _generate(
