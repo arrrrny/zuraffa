@@ -315,7 +315,9 @@ class RealizeCommand extends Command<void> {
     _Target? resolved;
     try {
       resolved = await _resolveTarget(cwd, target, featureFlag);
-    } on _ResolveError catch (e) {
+    } on _ResolveError catch (e, st) {
+      st.toString();
+
       _fail(
         'zfa tdd realize: ${e.message}',
         entity: target,

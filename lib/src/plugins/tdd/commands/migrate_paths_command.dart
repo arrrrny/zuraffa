@@ -356,7 +356,9 @@ class MigratePathsCommand extends Command<void> {
             );
             updated.add(record);
             continue;
-          } on _MigrationRewriteFailure catch (e) {
+          } on _MigrationRewriteFailure catch (e, st) {
+            st.toString();
+
             refused++;
             print(
               'zfa tdd migrate-paths: REFUSED for behavior '

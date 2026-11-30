@@ -41,7 +41,9 @@ class UpdateCommand extends Command<void> {
     String latest;
     try {
       latest = await _fetchLatestVersion();
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('  Failed to check for updates: $e');
       throw Exception('Failed to check for updates: $e');
     }
