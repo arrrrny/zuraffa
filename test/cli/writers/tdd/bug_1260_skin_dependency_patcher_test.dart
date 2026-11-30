@@ -48,6 +48,28 @@ void main() {
       if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
     });
 
+    // `zuraffa_flutter` is overridden to an EMPTY local package (the
+    // bug_1349 precedent). `tdd init` injects the core range derived from
+    // the generator's major (`consumerCoreConstraint`), and pub.dev cannot
+    // resolve an unpublished major — init's pre-resolver would fail the run
+    // for a reason that has nothing to do with the skin/app-dependency
+    // patching under test. `zuraffa_ui` (the certified skin vocabulary) IS
+    // published at ^0.1.0, so it resolves from pub.dev and the idempotence
+    // count below stays honest. The real consumer resolution is
+    // tools/flutter_consumer_smoke.sh's job.
+    String writeFlutterBarrelStub() {
+      final stub = Directory(
+        p.join(tmpDir.path, '.zfa_fixture', 'zuraffa_flutter'),
+      )..createSync(recursive: true);
+      File(
+        p.join(stub.path, 'pubspec.yaml'),
+      ).writeAsStringSync('name: zuraffa_flutter\npublish_to: none\n');
+      File(p.join(stub.path, 'lib', 'zuraffa_flutter.dart'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('');
+      return stub.path;
+    }
+
     Future<void> seedPubspec({required bool flutter}) async {
       final buffer = StringBuffer('''
 name: bug1260_init_fixture
@@ -55,10 +77,15 @@ environment:
   sdk: ^3.11.0
 ''');
       if (flutter) {
+        final stub = writeFlutterBarrelStub();
         buffer.writeln('''
 dependencies:
   flutter:
     sdk: flutter
+
+dependency_overrides:
+  zuraffa_flutter:
+    path: $stub
 ''');
       } else {
         buffer.writeln('dependencies:\n  path: ^1.9.0\n');
