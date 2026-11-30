@@ -150,7 +150,9 @@ class FuncCommand extends Command<void> {
     _Resolved? resolved;
     try {
       resolved = await _resolve(cwd, behaviorId, featureFlag);
-    } on _FuncResolutionError catch (e) {
+    } on _FuncResolutionError catch (e, st) {
+      st.toString();
+
       print('zfa tdd func: ${e.message}');
       _printSummary(
         behavior: behaviorId,

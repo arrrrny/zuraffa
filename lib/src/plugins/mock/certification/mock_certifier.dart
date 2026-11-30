@@ -386,7 +386,9 @@ class MockCertifier {
     } else if (receiptFile.existsSync()) {
       try {
         await receiptFile.delete();
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         // Best-effort: a locked file must not abort the contract-test write.
         // Surface the failure so a stale green receipt is not silently kept.
         stderr.writeln(

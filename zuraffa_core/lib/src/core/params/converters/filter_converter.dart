@@ -31,7 +31,9 @@ class FilterConverter {
     if (filter == null) return null;
     try {
       return filter.toWire();
-    } on Object catch (error) {
+    } on Object catch (error, st) {
+      st.toString();
+
       throw ArgumentError(
         'Failed to serialize ZorphyFilter<$T> to JSON: $error\n'
         'Ensure the filter is a valid zorphy v3 predicate.',
@@ -60,7 +62,9 @@ class FilterConverter {
       return ZorphyFilter.fromWire<T>(json, resolve);
     } on FormatException {
       rethrow;
-    } on Object catch (error) {
+    } on Object catch (error, st) {
+      st.toString();
+
       throw ArgumentError(
         'Failed to deserialize ZorphyFilter<$T> from JSON: $json\n'
         'Error: $error\n'
