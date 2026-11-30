@@ -17,7 +17,7 @@ import '../helpers/run_zfa_source.dart';
 /// behavioral boolean flags without `@ZorphyDomainBool()`, and manifest
 /// drift — alongside the existing receipt/behavior/test/route/usecase/
 /// xray links. Exit codes follow the ratified protocol: 0 intact,
-/// 1 receipt drift, 2 infra, 3 hygiene/manifest drift, 4 state conflict.
+/// 1 receipt drift, 2 infra, 3 hygiene/manifest drift.
 void main() {
   setUpAll(initZfaSourceBin);
 
