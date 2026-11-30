@@ -184,7 +184,7 @@ void main() {
 
         // Resolve the fixture so `package:zuraffa/...` and the relative
         // entity/boundary imports analyze for real (shared pub cache).
-        final get = await Process.run('dart', [
+        final get = await Process.run(Platform.resolvedExecutable, [
           'pub',
           'get',
         ], workingDirectory: tempDir.path);
@@ -195,7 +195,7 @@ void main() {
         );
 
         final root = FeatureSliceComposer.sliceRootOf(tempDir.path, featureId);
-        final result = await Process.run('dart', [
+        final result = await Process.run(Platform.resolvedExecutable, [
           'analyze',
           p.join(root, 'engine', 'di', 'slice_composition_root.dart'),
         ], workingDirectory: tempDir.path);
