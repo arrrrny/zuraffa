@@ -326,7 +326,9 @@ class InitializeCommand {
       print(
         '     zfa make $entityName --preset=adaptive-feature --methods=get,getList',
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('❌ Error: $e');
       exit(1);
     }

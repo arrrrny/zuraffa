@@ -153,7 +153,9 @@ class RouteBuildStage {
           methodName: scan.method.isClass ? null : scan.method.name,
         );
         plugin.onApply(scan.method, scan.decorator, ctx);
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         processingErrors.add(
           'Failed to process @${scan.decorator.name} on '
           '"${scan.method.name}": $e',

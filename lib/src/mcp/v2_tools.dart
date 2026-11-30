@@ -690,7 +690,9 @@ Future<Map<String, dynamic>?> _handleGraphqlPullSchema(
   Uri parsedUrl;
   try {
     parsedUrl = Uri.parse(url);
-  } catch (e) {
+  } catch (e, st) {
+    st.toString();
+
     return {
       'content': [
         {'type': 'text', 'text': 'Invalid URL: $e'},
@@ -791,7 +793,9 @@ query IntrospectionQuery {
       ],
       'isError': true,
     };
-  } catch (e) {
+  } catch (e, st) {
+    st.toString();
+
     return {
       'content': [
         {'type': 'text', 'text': 'Error connecting to GraphQL endpoint: $e'},
@@ -836,7 +840,9 @@ Future<Map<String, dynamic>?> _handleGraphqlGenerateFromSchema(
       ],
       'isError': result.exitCode != 0,
     };
-  } catch (e) {
+  } catch (e, st) {
+    st.toString();
+
     return {
       'content': [
         {'type': 'text', 'text': 'Error running graphql command: $e'},
@@ -1017,7 +1023,9 @@ Future<HttpServer> startWebSocketServer({
                 }),
               );
             }
-          } catch (e) {
+          } catch (e, st) {
+            st.toString();
+
             stderr.writeln('[mcp-ws] Error: $e');
             try {
               ws.add(

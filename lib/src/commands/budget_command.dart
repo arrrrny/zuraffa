@@ -185,7 +185,9 @@ class BudgetCheckCommand extends Command<void> {
         return {};
       }
       return Map<String, dynamic>.from(budgets);
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       _configError = e.toString();
       stderr.writeln('Warning: failed to parse zfa.yaml: $e');
       return {};
@@ -272,7 +274,9 @@ class BudgetCheckCommand extends Command<void> {
         'Warning: dart test timed out after ${timeout.inSeconds}s',
       );
       return stopwatch.elapsedMilliseconds;
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       stopwatch.stop();
       _testRunFailed = true;
       stderr.writeln('Warning: failed to run dart test: $e');
