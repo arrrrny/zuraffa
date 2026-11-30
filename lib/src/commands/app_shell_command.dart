@@ -7,7 +7,7 @@ import 'package:yaml/yaml.dart';
 
 import '../config/zfa_config.dart';
 
-import '../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../core/dependencies/dependency_wirer.dart';
 import '../core/dependencies/generated_import_scanner.dart';
 import '../core/dependencies/pubspec_auto_add.dart';

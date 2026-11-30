@@ -21,7 +21,7 @@ library;
 import 'package:dart_style/dart_style.dart';
 import 'package:path/path.dart' as p;
 
-import '../../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 
 /// Route names the emitted kit's contract table allows.
 ///

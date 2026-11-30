@@ -1,16 +1,17 @@
 import 'dart:async';
 
 import 'package:test/test.dart';
-import 'package:zuraffa/src/core/cancel_token.dart' show CancelledException;
-import 'package:zuraffa/src/core/context/zfa_context.dart';
-import 'package:zuraffa/src/core/failure.dart';
-import 'package:zuraffa/src/core/middleware/zfa_middleware.dart';
-import 'package:zuraffa/src/core/reactions/zfa_reaction_bus.dart';
-import 'package:zuraffa/src/core/result.dart';
-import 'package:zuraffa/src/core/signals/zfa_signal.dart';
-import 'package:zuraffa/src/core/usecase/usecase.dart';
-import 'package:zuraffa/src/core/usecase/sync_usecase.dart';
-import 'package:zuraffa/src/core/usecase/watch_usecase.dart';
+import 'package:zuraffa_core/src/core/cancel_token.dart'
+    show CancelledException;
+import 'package:zuraffa_core/src/core/context/zfa_context.dart';
+import 'package:zuraffa_core/src/core/failure.dart';
+import 'package:zuraffa_core/src/core/middleware/zfa_middleware.dart';
+import 'package:zuraffa_core/src/core/reactions/zfa_reaction_bus.dart';
+import 'package:zuraffa_core/src/core/result.dart';
+import 'package:zuraffa_core/src/core/signals/zfa_signal.dart';
+import 'package:zuraffa_core/src/core/usecase/usecase.dart';
+import 'package:zuraffa_core/src/core/usecase/sync_usecase.dart';
+import 'package:zuraffa_core/src/core/usecase/watch_usecase.dart';
 import 'package:zorphy_annotation/zorphy_annotation.dart' show ZorphyIntentBase;
 
 // --- Fixtures -------------------------------------------------------------

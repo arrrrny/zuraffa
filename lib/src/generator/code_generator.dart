@@ -29,7 +29,7 @@ import '../plugins/skin/skin_plugin.dart';
 import '../plugins/strategy/strategy_plugin.dart';
 import '../core/generator_options.dart';
 import '../core/generation/generation_context.dart';
-import '../core/context/progress_reporter.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../core/plugin_system/plugin_registry.dart';
 import '../core/plugin_system/plugin_interface.dart';
 import '../core/plugin_system/plugin_context.dart';
