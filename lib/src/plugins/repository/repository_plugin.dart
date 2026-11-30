@@ -2,7 +2,7 @@ import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 
 import '../../commands/repository_command.dart';
-import '../../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../../core/generator_options.dart';
 import '../../core/plugin_system/capability.dart';
 import '../../core/plugin_system/cli_aware_plugin.dart';
@@ -415,7 +415,9 @@ class RepositoryPlugin extends FileGeneratorPlugin implements CliAwarePlugin {
           '.zfa/receipts/repository-${config.nameSnake}.json',
         );
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('⚠️  Repository contract manifest not written: $e');
     }
   }

@@ -35,7 +35,7 @@ import 'package:args/command_runner.dart';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as p;
 
-import '../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../core/plugin_system/capability_invocation_wrapper.dart';
 import '../core/project/receipt_store.dart';
 import '../skin/builders/skin_contract_kit_builder.dart';
@@ -380,7 +380,9 @@ class SkinKitCommand extends Command<void> {
             ),
           );
         }
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         // Best-effort (#996): the artifacts exist; never fail here.
         stderr.writeln('⚠️  skin kit receipt not written: $e');
       }

@@ -4,7 +4,7 @@ library;
 import 'package:test/test.dart';
 import 'package:zuraffa/src/mcp/mcp_store_inspector.dart';
 import 'package:zuraffa/src/mcp/zuraffa_mcp_server.dart';
-import 'package:zuraffa/src/core/store/index.dart';
+import 'package:zuraffa_core/src/core/store/index.dart';
 
 void main() {
   group('ZuraffaMcpServer injection seam & tool advertisement', () {

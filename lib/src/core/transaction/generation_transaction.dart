@@ -2,7 +2,7 @@ import 'dart:async';
 
 import '../../domain/entities/feature_contract/feature_contract.dart';
 import '../../domain/entities/feature_contract/xray_layer_decorators.dart';
-import '../context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import 'file_operation.dart';
 import 'transaction_result.dart';
 
@@ -109,7 +109,9 @@ class GenerationTransaction {
         conflicts: const [],
         errors: const [],
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       for (final operation in applied.reversed) {
         try {
           await operation.rollback(fileSystem: fileSystem);

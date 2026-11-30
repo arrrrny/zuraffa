@@ -145,7 +145,9 @@ class DoctorCommand extends Command<void> {
       _print('Dart: $dartOutput');
     } on TimeoutException {
       _print('Dart: Timeout');
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       _print('Dart: Not found');
     }
 
@@ -169,7 +171,9 @@ class DoctorCommand extends Command<void> {
       }
     } on TimeoutException {
       _print('Flutter: Timeout (this is fine if you are only using Dart)');
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       _print('Flutter: Not found (this is fine if you are only using Dart)');
     }
 
@@ -204,7 +208,9 @@ class DoctorCommand extends Command<void> {
           );
           _print('                 Add: dart pub add zorphy_annotation');
         }
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         _print('Dependencies: Could not read pubspec.yaml');
       }
     } else {
@@ -233,7 +239,9 @@ class DoctorCommand extends Command<void> {
       }
     } on TimeoutException {
       _print('zorphy CLI: Timeout checking global packages');
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       _print('zorphy CLI: Could not check: $e');
     }
 
@@ -288,7 +296,9 @@ class DoctorCommand extends Command<void> {
       }
     } on TimeoutException {
       _print('Dead Code Analysis: Timeout (skipped)');
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       _print('Dead Code Analysis: Failed to run analysis: $e');
     }
   }

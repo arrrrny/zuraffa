@@ -2,11 +2,9 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 
-import '../core/cancel_token.dart';
-import '../core/failure.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../core/failure_reporter_registry.dart';
 import '../core/loggable.dart';
-import '../core/result.dart';
 
 /// Base UseCase class for Clean Architecture.
 ///

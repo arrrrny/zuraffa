@@ -1,10 +1,26 @@
+# `tools/**` is not in build_runner's default source set (which lists
+# `tool/**`, singular), yet `test/tier_integrity_test.dart` imports
+# `../tools/run_fast_suite.dart`. Without this the zorphy builder cannot read
+# that asset and `zfa build` dies with AssetNotFoundException (#2265).
+# `additional_public_assets` is APPENDED to the default include, so it makes
+# the asset readable without changing what any builder generates for.
+additional_public_assets:
+  - tools/**
+
 targets:
   $default:
     sources:
       exclude:
         - example/**
         - benchmark/**
-        - test/fixtures/**
+        # Only the nested slice_test_project (its own pubspec, with a
+        # hand-authored product.g.dart placeholder) must stay out of the
+        # build. A blanket `test/fixtures/**` exclude also hid
+        # agent_collision_consumer_fixture.dart, which
+        # test/agent/default_barrel_collision_test.dart imports — an excluded
+        # asset is unreadable, so the zorphy builder failed with
+        # AssetNotFoundException (same root cause as #2265).
+        - test/fixtures/slice_test_project/**
     builders:
       zorphy:zorphy:
         enabled: true

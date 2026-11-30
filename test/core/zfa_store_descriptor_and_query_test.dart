@@ -632,6 +632,54 @@ void main() {
       expect(store.remove<_Product>('sku-1'), isFalse);
     });
 
+    test('watch notifies on upsert, applyPatch and remove for the key', () {
+      store.upsert(const _Product(id: 'sku-1', name: 'Widget', price: 9.99));
+      var changes = 0;
+      final sub = store.watch<_Product>('sku-1', () => changes++);
+
+      store.upsert(const _Product(id: 'sku-1', name: 'Gadget', price: 1.0));
+      store.applyPatch<_Product>(
+        'sku-1',
+        const _ProductPatch(price: PatchSet<double>(2.0)),
+      );
+      expect(changes, 2);
+
+      store.remove<_Product>('sku-1');
+      expect(changes, 3);
+      // Removing a missing key is not a mutation.
+      store.remove<_Product>('sku-1');
+      expect(changes, 3);
+
+      sub.cancel();
+    });
+
+    test('watch only fires for its own key and entity type', () {
+      store.upsert(const _Product(id: 'sku-1', name: 'Widget', price: 9.99));
+      var productChanges = 0;
+      var otherChanges = 0;
+      final productSub = store.watch<_Product>('sku-1', () => productChanges++);
+      final otherSub = store.watch<_OtherProduct>('x', () => otherChanges++);
+
+      store.upsert(const _Product(id: 'sku-2', name: 'Other', price: 5.0));
+      expect(productChanges, 0);
+      expect(otherChanges, 0);
+
+      store.upsert(const _OtherProduct(id: 'x', name: 'B'));
+      expect(otherChanges, 1);
+      expect(productChanges, 0);
+
+      productSub.cancel();
+      otherSub.cancel();
+    });
+
+    test('a cancelled watch stops the notifications', () {
+      var changes = 0;
+      final sub = store.watch<_Product>('sku-1', () => changes++);
+      sub.cancel();
+      store.upsert(const _Product(id: 'sku-1', name: 'Widget', price: 9.99));
+      expect(changes, 0);
+    });
+
     test('keysOf returns principal keys that get and remove accept', () {
       store.upsert(const _Product(id: 'sku-1', name: 'Widget', price: 9.99));
       store.upsert(const _Product(id: 'sku-2', name: 'Gadget', price: 3.5));

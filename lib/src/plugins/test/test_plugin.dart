@@ -11,7 +11,7 @@ import '../../core/plugin_system/capability.dart';
 import '../../core/plugin_system/cli_aware_plugin.dart';
 import '../../core/plugin_system/plugin_interface.dart';
 import '../../core/plugin_system/plugin_context.dart';
-import '../../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../../core/project/test_receipt.dart';
 import '../../models/generated_file.dart';
 import '../../models/generator_config.dart';
@@ -458,7 +458,9 @@ class TestPlugin extends FileGeneratorPlugin implements CliAwarePlugin {
     );
     try {
       await TestReceiptStore(projectRoot: projectRoot).write(receipt);
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // A receipt write failure must never mask a green generation, but
       // it is never silent either.
       print('  ⚠️  Failed to write test receipt for ${config.name}: $e');

@@ -368,7 +368,9 @@ class AgentShell {
       Object? result;
       try {
         result = await _runner(doc, step.id, () => run.aborted || _killed);
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         if (run.aborted || _killed) return;
         snapshots.save(doc.withStatus(MissionDocumentStatus.failed));
         _emit(

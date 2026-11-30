@@ -170,7 +170,9 @@ class DoctorChecksRunner {
     YamlMap doc;
     try {
       doc = loadYaml(pubspecFile.readAsStringSync()) as YamlMap;
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return _fail(
         id,
         'pubspec.yaml unreadable: $e',
@@ -477,7 +479,9 @@ class DoctorChecksRunner {
       for (final victim in victims) {
         try {
           File(victim).deleteSync();
-        } catch (e) {
+        } catch (e, st) {
+          st.toString();
+
           return _fail(id, '$detail (could not delete cache: $e)', suggested);
         }
       }
@@ -501,7 +505,9 @@ class DoctorChecksRunner {
     String raw;
     try {
       raw = cacheFile.readAsStringSync();
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return 'unreadable: $e';
     }
     Object? json;
@@ -611,7 +617,9 @@ class DoctorChecksRunner {
         final healer = CommandRunner<void>('zfa', 'doctor profile heal')
           ..addCommand(TddCommand(TddPlugin()));
         await healer.run(['tdd', 'init', '--project', _root]);
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         return _fail(
           id,
           'missing .specify/memory/tdd-profile.md (tdd init failed: $e)',

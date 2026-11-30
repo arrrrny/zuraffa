@@ -110,7 +110,7 @@ class DependencyWirer {
   /// generated code is only as new as the annotation major both sides
   /// resolve, and a pinned tripwire test (`dependency_wirer_test.dart`)
   /// keeps the two from drifting apart.
-  static const zorphyAnnotationConstraint = '^3.0.0-dev.6';
+  static const zorphyAnnotationConstraint = '^3.0.0-dev.8';
 
   /// Flutter apps need both `analyzer` and `meta` overlays: the Flutter
   /// SDK pins `meta 1.18.0` while analyzer >=13.1.0 requires
@@ -194,7 +194,7 @@ class DependencyWirer {
         version: consumerCoreConstraint,
       ),
       // Hosted, not git: zuraffa itself depends on zorphy_annotation from
-      // hosted (^3.0.0-dev.6). A root-level git pin creates a source conflict
+      // hosted (^3.0.0-dev.8). A root-level git pin creates a source conflict
       // pub cannot solve, so the wired declaration matches the root pubspec.
       const DependencySpec(
         name: 'zorphy_annotation',
@@ -498,7 +498,9 @@ class DependencyWirer {
         await pubspecFile.writeAsString(newContent);
         // Record overrides as added only after the write succeeds.
         added.addAll(overrideSpecs.map((s) => s.name));
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         print(
           '   ⚠️  Failed to write dependency_overrides to pubspec.yaml: $e',
         );
@@ -527,7 +529,9 @@ class DependencyWirer {
           print('   ⚠️  Failed to add $spec: ${err.isNotEmpty ? err : out}');
           failed.add(spec.name);
         }
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         print('   ⚠️  Failed to add $spec: $e');
         failed.add(spec.name);
       }
@@ -550,7 +554,9 @@ class DependencyWirer {
             print('      ${err.split('\n').take(3).join('\n      ')}');
           }
         }
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         // Non-fatal: overrides are written; user can resolve later.
         print(
           '   ⚠️  Could not run $pubExecutable pub get after override edit: $e',

@@ -1,6 +1,6 @@
 import 'package:analyzer/dart/ast/ast.dart';
 
-import '../context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import 'ast_modifier.dart';
 import 'file_parser.dart';
 import 'node_finder.dart';

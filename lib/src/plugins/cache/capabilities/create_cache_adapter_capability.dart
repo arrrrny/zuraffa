@@ -4,7 +4,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as path;
 
 import '../../../core/constants/known_types.dart';
-import '../../../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../../../core/plugin_system/capability.dart';
 import '../../../core/project/receipt_store.dart';
 import '../../../models/generated_file.dart';
@@ -122,7 +122,9 @@ class CreateCacheAdapterCapability implements ZuraffaCapability {
           ], mode: ProcessStartMode.inheritStdio);
           final exitCode = await process.exitCode;
           buildStatus = exitCode == 0 ? 'success' : 'failed (exit $exitCode)';
-        } catch (e) {
+        } catch (e, st) {
+          st.toString();
+
           buildStatus = 'failed: $e';
         }
       }
@@ -163,7 +165,9 @@ class CreateCacheAdapterCapability implements ZuraffaCapability {
           'buildStatus': buildStatus,
         },
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return ExecutionResult(success: false, message: '$e');
     }
   }

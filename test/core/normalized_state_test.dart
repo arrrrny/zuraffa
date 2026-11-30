@@ -32,8 +32,8 @@ void main() {
       final slice = AsyncSlice<int>.failed(AppFailure.network(message: 'boom'));
       expect(slice, isA<AsyncSliceFailed<int>>());
       final failed = slice as AsyncSliceFailed<int>;
-      expect(failed.appFailure, isA<NetworkFailure>());
-      expect(failed.appFailure.message, 'boom');
+      expect(failed.failure, isA<NetworkFailure>());
+      expect(failed.failure.message, 'boom');
       expect(failed.staleData, isNull);
     });
 
@@ -43,8 +43,92 @@ void main() {
         staleData: 99,
       );
       final failed = slice as AsyncSliceFailed<int>;
-      expect(failed.appFailure, isA<TimeoutFailure>());
+      expect(failed.failure, isA<TimeoutFailure>());
       expect(failed.staleData, 99);
+    });
+
+    // #2222: the failed variant exposes STATICALLY typed fields — the field
+    // types below are the compile-time proof (`AppFailure` / `T?`). The old
+    // `Object?` workaround accepted invalid values like
+    // `AsyncSlice<int>.failed('wrong', staleData: 'also wrong')`; those calls
+    // are now compile-time type errors at the call site.
+    test('failed variant fields are statically typed', () {
+      final AsyncSlice<int> slice = AsyncSlice<int>.failed(
+        AppFailure.network(message: 'boom'),
+        staleData: 99,
+      );
+      final AsyncSliceFailed<int> failed = slice as AsyncSliceFailed<int>;
+      final AppFailure failure = failed.failure;
+      final int? stale = failed.staleData;
+      expect(failure, isA<NetworkFailure>());
+      expect(stale, 99);
+    });
+
+    test('failed accepts every AppFailure union variant the codebase uses', () {
+      final failures = <AppFailure>[
+        AppFailure.network(message: 'net'),
+        AppFailure.timeout(message: 'timeout'),
+        AppFailure.boundaryViolation(message: 'boundary'),
+        AppFailure.policyDenied(message: 'policy'),
+        AppFailure.notFound(message: 'not-found'),
+        AppFailure.conflict(message: 'conflict'),
+        AppFailure.cancelled(message: 'cancelled'),
+        AppFailure.interrupted(message: 'interrupted'),
+        AppFailure.storage(message: 'storage'),
+        AppFailure.unexpected(message: 'unexpected'),
+      ];
+      for (final failure in failures) {
+        final failed = AsyncSlice<int>.failed(failure) as AsyncSliceFailed<int>;
+        expect(failed.failure, same(failure));
+        expect(failed.staleData, isNull);
+      }
+    });
+
+    group('equality and copyWith', () {
+      test('failed slices with equal fields are equal', () {
+        final a = AsyncSlice<int>.failed(
+          AppFailure.network(message: 'boom'),
+          staleData: 1,
+        );
+        final b = AsyncSlice<int>.failed(
+          AppFailure.network(message: 'boom'),
+          staleData: 1,
+        );
+        expect(a, equals(b));
+        expect(a.hashCode, equals(b.hashCode));
+      });
+
+      test('failed slices differing in stale data are not equal', () {
+        final a = AsyncSlice<int>.failed(AppFailure.network(message: 'boom'));
+        final b = AsyncSlice<int>.failed(
+          AppFailure.network(message: 'boom'),
+          staleData: 2,
+        );
+        expect(a, isNot(equals(b)));
+      });
+
+      test('copyWith replaces stale data and keeps the failure', () {
+        final original =
+            AsyncSlice<int>.failed(
+                  AppFailure.network(message: 'boom'),
+                  staleData: 1,
+                )
+                as AsyncSliceFailed<int>;
+        final updated = original.copyWith(staleData: 2);
+        expect(updated.failure, same(original.failure));
+        expect(updated.staleData, 2);
+      });
+
+      test('copyWith keeps stale data when the sentinel is passed', () {
+        final original =
+            AsyncSlice<int>.failed(
+                  AppFailure.network(message: 'boom'),
+                  staleData: 1,
+                )
+                as AsyncSliceFailed<int>;
+        final updated = original.copyWith();
+        expect(updated.staleData, 1);
+      });
     });
 
     group('when matcher', () {
@@ -53,7 +137,7 @@ void main() {
           asyncSliceIdle: (_) => 'idle',
           asyncSliceLoading: (_) => 'loading',
           asyncSliceReady: (s) => 'ready:${s.data}',
-          asyncSliceFailed: (s) => 'failed:${s.appFailure.message}',
+          asyncSliceFailed: (s) => 'failed:${s.failure.message}',
         );
 
         expect(label(AsyncSlice<int>.idle()), 'idle');
@@ -72,6 +156,29 @@ void main() {
           orElse: () => 'other',
         );
         expect(value, 'ready:1');
+      });
+    });
+
+    // #2222: `AsyncSlice` has no generated wire codec — the boundary
+    // coverage for the failed variant's typed fields is the `AppFailure`
+    // codec it carries (test/core/failure_test.dart 'wire round-trip'):
+    // a corrupt failure payload decodes to a structured `BoundaryErr` of
+    // `FieldViolation`s, never a raw `TypeError`/`CastError`.
+    group('boundary', () {
+      test('corrupt AppFailure payload yields structured violations', () {
+        final result = AppFailure.fromWire(<String, Object?>{
+          'kind': 'network',
+          'message': 42,
+        });
+        expect(result, isA<BoundaryErr<AppFailure>>());
+        final err = result as BoundaryErr<AppFailure>;
+        expect(err.violations, isNotEmpty);
+        expect(err.violations.every((v) => v.path.isNotEmpty), isTrue);
+      });
+
+      test('unknown discriminator yields a structured violation', () {
+        final result = AppFailure.fromWire(<String, Object?>{'kind': 'nope'});
+        expect(result, isA<BoundaryErr<AppFailure>>());
       });
     });
   });

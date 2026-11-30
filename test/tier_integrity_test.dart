@@ -76,6 +76,9 @@ late String _repoRoot;
 File get _ciWorkflowFile =>
     File(p.join(_repoRoot, '.github', 'workflows', 'ci.yaml'));
 
+/// `build.yaml` under the repo root (never the CWD).
+File get _buildYamlFile => File(p.join(_repoRoot, 'build.yaml'));
+
 Future<void> main() async {
   // The dart_core lane runs SERIAL by design (#1682): Directory.current
   // and dart:io exitCode are process-global, so a parallel lane in which
@@ -300,13 +303,17 @@ Future<void> main() async {
     // must carry the explicit bound.
     expect(
       testRun,
-      contains('--concurrency=2'),
+      contains('--concurrency=1'),
       reason:
-          'the pure-Dart unit lane must carry the bounded concurrency '
-          'flag: Directory.current and exitCode are no longer written by '
-          'the fast lane (pins B15/B16/B17, #2221), but the fleet\'s '
-          'shared-host resource ceiling still caps the fan at 2 — an '
-          'unbounded lane reproduces the #1994 spawn ceilings',
+          'the pure-Dart unit lane must run SERIAL (--concurrency=1): '
+          '#2221 flipped it to bounded-parallel on the premise that the '
+          'process-global CWD/exitCode causes were gone, but 15+ fast-lane '
+          'suites still resolve the package root through the process-global '
+          'Directory.current, and CwdMutex serializes only the writer '
+          'windows — a reader that does not hold the lock observes a '
+          "writer's chdir window, so the parallel lane reds the base "
+          'nondeterministically. The serial lane is the invariant '
+          'test/helpers/cwd_mutex.dart and AGENTS.md already document.',
     );
     expect(
       testRun,
@@ -412,12 +419,17 @@ Future<void> main() async {
     final doc = loadYaml(configFile.readAsStringSync()) as YamlMap;
     expect(
       doc['concurrency'],
-      2,
+      1,
       reason:
-          'the fast tier runs BOUNDED PARALLEL by default (#2221): the '
-          'process-global CWD/exitCode causes are gone (pins B15/B16/B17) '
-          'and the overlap regression (B18) proves isolation at the named '
-          'levels — the fleet shared-host cap is 2',
+          'the fast tier runs SERIAL by default (post-#2221 base repair): '
+          '#2221 flipped it to bounded parallel on the premise that the '
+          'process-global CWD causes were gone, but 15+ fast-lane suites '
+          'still resolve the package root through the process-global '
+          'Directory.current and CwdMutex serializes only the writer '
+          'windows — a reader that does not hold the lock observes a '
+          "writer's chdir window, so parallel reds the base "
+          'nondeterministically. The serial invariant is what '
+          'test/helpers/cwd_mutex.dart and AGENTS.md document',
     );
 
     // The sanctioned entrypoint owns the cap. Its logic is a pure
@@ -430,24 +442,27 @@ Future<void> main() async {
       reason:
           'the fast tier needs an entrypoint that owns the concurrency cap '
           '(issue #1994): `dart test -j 4` overrides dart_test.yaml\'s '
-          '`concurrency: 2` silently, so the cap is only real where it is '
+          '`concurrency: 1` silently, so the cap is only real where it is '
           'enforced',
     );
 
-    // The DEFAULT is the bounded parallel lane; the serial lane survives
-    // as the debugging option (issue #2221). The decision function is the
-    // one `main` takes, so this asserts the shipped path, not a copy.
+    // The DEFAULT and `--serial` are both the serial lane (`-j 1`) until the
+    // reader-hermeticity migration is complete; a parallel request above the
+    // bound is refused. The decision function is the one `main` takes, so
+    // this asserts the shipped path, not a copy.
     final parallel = decideFastSuite(['-j', '2']);
     expect(
       parallel.refusal,
-      isNull,
-      reason: 'the bounded parallel lane (-j 2) must RUN (#2221)',
+      isNotNull,
+      reason:
+          'a parallel request above the serial bound must be REFUSED '
+          '(#2221 migration incomplete): $parallel',
     );
-    final serial = decideFastSuite(['--serial']);
+    final serial = decideFastSuite(['-j', '1']);
     expect(
       serial.refusal,
       isNull,
-      reason: 'the serial debugging lane must RUN (#2221)',
+      reason: 'the serial fast lane (-j 1) must RUN',
     );
     expect(
       fastSuiteCommand(['test'], serial: true),
@@ -562,7 +577,7 @@ Future<void> main() async {
     final command = fastSuiteCommand(['test']);
     expect(
       command,
-      containsAllInOrder(['--exclude-tags', '-j', '2']),
+      containsAllInOrder(['--exclude-tags', '-j', '1']),
       reason:
           'the fast-tier run must pin the concurrency flag AND the CI '
           'lane\'s tag selector: $command',
@@ -601,10 +616,10 @@ Future<void> main() async {
     }
     expect(
       spawnedConcurrency,
-      ['2'],
+      ['1'],
       reason:
           'the spawned argv must carry EXACTLY ONE concurrency flag and it '
-          'must be the bounded value (-j 2) — a second flag (e.g. '
+          'must be the serial value (-j 1) — a second flag (e.g. '
           '--concurrency 8) would run the fast tier above the cap, the '
           'exact #1994 failure: '
           '$argv',
@@ -1030,6 +1045,70 @@ Future<void> main() async {
           '(wrap mode: `-- sleep 30`), so the B12 test-source census cannot '
           'see it — it must carry the `spawn` tag (8x, 240s) or it sits on '
           'the bare root ceiling and flakes under host load (#2092)',
+    );
+  });
+
+  test('B19: build.yaml keeps every test-imported non-lib asset readable '
+      '(#2265)', () {
+    // Regression for #2265: `zfa build` (build_runner) failed on a clean
+    // master checkout with
+    //   E zorphy on test/tier_integrity_test.dart:
+    //     AssetNotFoundException: zuraffa|tools/run_fast_suite.dart
+    // because the zorphy builder must READ every asset a built library
+    // imports, and build_runner only makes an asset readable when it is in
+    // the target's source set. The default source set
+    // (`defaultInBuildPackageSources`) lists `tool/**` (singular) but NOT
+    // `tools/**` (plural), so `tools/run_fast_suite.dart` — imported by
+    // this very suite (line 69) — was never available. The SAME root cause
+    // hit `test/fixtures/agent_collision_consumer_fixture.dart`, which a
+    // blanket `test/fixtures/**` exclude removed from the readable set while
+    // `test/agent/default_barrel_collision_test.dart` still imports it. The
+    // fix makes both readable without widening what is generated:
+    // `tools/**` via the top-level `additional_public_assets` (appended to
+    // the default include), and the fixtures exclude narrowed to the nested
+    // slice_test_project (its own pubspec + a hand-authored product.g.dart
+    // placeholder, #1540) so the imported fixture returns to the inherited
+    // `test/**` include. This pin fails if either regresses.
+    final doc = loadYaml(_buildYamlFile.readAsStringSync()) as YamlMap;
+
+    final additional = doc['additional_public_assets'];
+    final additionalAssets = additional is YamlList
+        ? additional.map((e) => e.toString()).toList()
+        : const <String>[];
+    expect(
+      additionalAssets,
+      contains('tools/**'),
+      reason:
+          'build.yaml must list `tools/**` under additional_public_assets so '
+          'build_runner makes tools/run_fast_suite.dart readable to the '
+          'zorphy builder; without it `zfa build` dies with '
+          'AssetNotFoundException on a clean checkout (#2265)',
+    );
+
+    final targets = doc['targets'] as YamlMap;
+    final defaultTarget = targets['\$default'] as YamlMap;
+    final sources = defaultTarget['sources'] as YamlMap;
+    final exclude = sources['exclude'];
+    final excluded = exclude is YamlList
+        ? exclude.map((e) => e.toString()).toList()
+        : const <String>[];
+    expect(
+      excluded,
+      isNot(contains('test/fixtures/**')),
+      reason:
+          'build.yaml must NOT blanket-exclude test/fixtures/** — '
+          'test/agent/default_barrel_collision_test.dart imports '
+          'test/fixtures/agent_collision_consumer_fixture.dart, and an '
+          'excluded asset is unreadable, so the zorphy builder fails with '
+          'AssetNotFoundException (same root cause as #2265)',
+    );
+    expect(
+      excluded,
+      contains('test/fixtures/slice_test_project/**'),
+      reason:
+          'the nested slice_test_project has its own pubspec and a '
+          'hand-authored product.g.dart placeholder; it must stay excluded '
+          'so build_runner never deletes that tracked placeholder (#1540)',
     );
   });
 }
