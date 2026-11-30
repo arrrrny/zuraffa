@@ -71,7 +71,9 @@ void main() {
       );
     });
     test('should return Failure when repository throws', () async {
-      final result = await throwingUseCase.call(ListQueryParams<Todo>.fromTrusted());
+      final result = await throwingUseCase.call(
+        ListQueryParams<Todo>.fromTrusted(),
+      );
       expect(result.isFailure, true);
     });
   });
