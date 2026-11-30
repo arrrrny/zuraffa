@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'package:test/test.dart';
-import 'package:zuraffa/src/core/failure.dart';
-import 'package:zuraffa/src/core/result.dart';
-import 'package:zuraffa/src/core/middleware/zfa_middleware.dart';
-import 'package:zuraffa/src/core/middleware/middleware_pipeline.dart';
+import 'package:zuraffa_core/src/core/failure.dart';
+import 'package:zuraffa_core/src/core/result.dart';
+import 'package:zuraffa_core/src/core/middleware/zfa_middleware.dart';
+import 'package:zuraffa_core/src/core/middleware/middleware_pipeline.dart';
 
 class TestIntent {
   final String value;

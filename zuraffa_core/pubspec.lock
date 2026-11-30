@@ -234,7 +234,7 @@ packages:
     source: hosted
     version: "5.1.1"
   logging:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: logging
       sha256: c8245ada5f1717ed44271ed1c26b8ce85ca3228fd2ffdb75468ab01979309d61
@@ -282,7 +282,7 @@ packages:
     source: hosted
     version: "3.0.0"
   path:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: path
       sha256: "75cca69d1490965be98c73ceaea117e8a04dd21217b37b292c9ddbec0d955bc5"
@@ -509,17 +509,17 @@ packages:
     dependency: "direct main"
     description:
       name: zorphy
-      sha256: "600467243ce49a8eec6d230c959f416125071adf72e155b8838813b7f198f21f"
+      sha256: "988794dbe529458f9c9e93bcb091dfb21d248666501ef31773ebddccec72a4b3"
       url: "https://pub.dev"
     source: hosted
-    version: "3.0.0-dev.8"
+    version: "3.0.0-dev.10"
   zorphy_annotation:
     dependency: "direct main"
     description:
       name: zorphy_annotation
-      sha256: ae1f401edd0998b3e503f1be0a96d33f7981af0aed6fcb4d7c1edd9d78498696
+      sha256: "7e98c0d546ca4c1663c86589ae5202f9355b3f31df87b24b24ce6f3792ac0211"
       url: "https://pub.dev"
     source: hosted
-    version: "3.0.0-dev.8"
+    version: "3.0.0-dev.10"
 sdks:
   dart: ">=3.13.0 <4.0.0"

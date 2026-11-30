@@ -27,7 +27,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-import '../../../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../../../utils/entity_analyzer.dart';
 import '../../../utils/method_extractor.dart';
 import '../../../utils/string_utils.dart';
