@@ -18,7 +18,7 @@ sealed class AsyncSlice<T> implements ZorphyUnionBase {
   factory AsyncSlice.ready(T data, {bool isRefreshing = false}) =>
       AsyncSliceReady<T>.fromTrusted(data: data, isRefreshing: isRefreshing);
 
-  factory AsyncSlice.failed(Object? failure, {Object? staleData}) =>
+  factory AsyncSlice.failed(AppFailure failure, {T? staleData}) =>
       AsyncSliceFailed<T>.fromTrusted(failure: failure, staleData: staleData);
 }
 
@@ -104,23 +104,21 @@ final class AsyncSliceReady<T> extends AsyncSlice<T>
 
 final class AsyncSliceFailed<T> extends AsyncSlice<T>
     implements ZorphyValueBase {
-  const AsyncSliceFailed.fromTrusted({this.failure, this.staleData});
+  const AsyncSliceFailed.fromTrusted({required this.failure, this.staleData});
 
-  final Object? failure;
+  final AppFailure failure;
 
-  final Object? staleData;
+  final T? staleData;
 
   AsyncSliceFailed<T> copyWith({
-    Object? failure = _sentinel,
+    AppFailure? failure,
     Object? staleData = _sentinel,
   }) {
     return AsyncSliceFailed<T>.fromTrusted(
-      failure: identical(failure, _sentinel)
-          ? this.failure
-          : failure as Object?,
+      failure: failure ?? this.failure,
       staleData: identical(staleData, _sentinel)
           ? this.staleData
-          : staleData as Object?,
+          : staleData as T?,
     );
   }
 
@@ -129,11 +127,12 @@ final class AsyncSliceFailed<T> extends AsyncSlice<T>
     if (identical(this, other)) return true;
     return other is AsyncSliceFailed &&
         this.failure == other.failure &&
-        this.staleData == other.staleData;
+        ZorphyCollections.equals(this.staleData, other.staleData);
   }
 
   @override
-  int get hashCode => Object.hashAll([failure, staleData]);
+  int get hashCode =>
+      Object.hashAll([failure, ZorphyCollections.hash(staleData)]);
 
   @override
   String toString() =>
@@ -199,8 +198,8 @@ extension AsyncSliceIdleMorphing<T> on AsyncSliceIdle<T> {
   }
 
   AsyncSliceFailed<T> changeToAsyncSliceFailed({
-    Object? failure,
-    Object? staleData,
+    required AppFailure failure,
+    T? staleData,
   }) {
     return AsyncSliceFailed<T>.fromTrusted(
       failure: failure,
@@ -225,8 +224,8 @@ extension AsyncSliceLoadingMorphing<T> on AsyncSliceLoading<T> {
   }
 
   AsyncSliceFailed<T> changeToAsyncSliceFailed({
-    Object? failure,
-    Object? staleData,
+    required AppFailure failure,
+    T? staleData,
   }) {
     return AsyncSliceFailed<T>.fromTrusted(
       failure: failure,
@@ -245,8 +244,8 @@ extension AsyncSliceReadyMorphing<T> on AsyncSliceReady<T> {
   }
 
   AsyncSliceFailed<T> changeToAsyncSliceFailed({
-    Object? failure,
-    Object? staleData,
+    required AppFailure failure,
+    T? staleData,
   }) {
     return AsyncSliceFailed<T>.fromTrusted(
       failure: failure,

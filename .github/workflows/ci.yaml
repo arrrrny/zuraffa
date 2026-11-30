@@ -52,23 +52,29 @@ jobs:
         # `dart test`/`dart pub get` subprocesses in temp fixtures (#1510).
         # The tier-integrity pins (B5–B7, #1632) keep the untagged drift
         # out of this lane.
-        # BOUNDED PARALLEL (`--concurrency=2`) SINCE #2221, NOT an
-        # oversight: the lane used to be serial because `Directory.current`
-        # and `dart:io exitCode` are process-global and any parallel lane
-        # let one suite chdir siblings into its temp fixture — `--concurrency=4`
-        # produced three consecutive red master runs of rotating,
-        # mutually-unrelated failures (#1632/#1682/#1994). Issue #2221
-        # removed the causes instead of the parallelism: no fast-lane suite
-        # writes the process-global CWD or exitCode (tier-integrity pins
-        # B15/B16/B17), every dart child resolves through
-        # `Platform.resolvedExecutable`, and the overlap regression
-        # (test/regression/parallel_isolation_overlap_test.dart, pin B18)
-        # proves two formerly conflicting fixtures stay isolated at the
-        # named levels. The bound stays 2 — the fleet's shared-host
-        # resource ceiling (#1994's spawn ceilings are what an unbounded
-        # fan punishes, whatever the isolation state). The serial lane
-        # survives as the debugging option (`run_fast_suite.dart --serial`).
-        run: dart test test --exclude-tags "flutter || e2e" --concurrency=2
+        # SERIAL (`--concurrency=1`) — restored after #2221. The lane was
+        # serial originally because `Directory.current` and `dart:io exitCode`
+        # are process-global and any parallel lane lets one suite chdir
+        # siblings into its temp fixture (`--concurrency=4` produced three
+        # consecutive red master runs of rotating, mutually-unrelated
+        # failures — #1632/#1682/#1994). Issue #2221 flipped the lane to
+        # BOUNDED PARALLEL (`--concurrency=2`) on the premise that the causes
+        # were gone (pins B15/B16/B17), but the migration is INCOMPLETE: 15+
+        # fast-lane suites still resolve the package root through the
+        # process-global `Directory.current` (e.g.
+        # `verify_gate_json_sweep_test`, `bug_1600_mock_contract_*`,
+        # `spec_fuzz_command_1147`, `make_pubspec_auto_add`, `skin_contract/
+        # schema_test`, `state_snapshot_test`, …). `CwdMutex`/`CwdGuard`
+        # serialize the WRITER windows against each other, but a READER that
+        # does not hold the lock still observes a writer's chdir window, so
+        # `--concurrency=2` reds the base nondeterministically (a different
+        # victim each run). Restore the documented serial invariant
+        # (`test/helpers/cwd_mutex.dart` and `AGENTS.md` both state the
+        # dart_core lane is serial for exactly this reason) to return the
+        # base to green. Re-enabling parallel is follow-up work: migrate the
+        # remaining `Directory.current` readers to the CWD-independent
+        # `findProjectRoot()` seam (the #2221 B15 "explicit roots" pattern).
+        run: dart test test --exclude-tags "flutter || e2e" --concurrency=1
 
       - name: "Parallel correctness (repeated overlap, #2221)"
         # The standing proof the bounded lane is correct: the overlap

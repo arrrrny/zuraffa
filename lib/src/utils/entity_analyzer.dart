@@ -1,5 +1,5 @@
 import '../core/plugin_system/discovery_engine.dart';
-import '../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import 'crud_method_vocabulary.dart';
 import 'entity_field_resolver.dart';
 import 'string_utils.dart';
@@ -75,7 +75,9 @@ class EntityAnalyzer {
       if (fields.isNotEmpty && !_hasOnlyDefaultFields(fields)) {
         return fields;
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // Continue to fallback
     }
 

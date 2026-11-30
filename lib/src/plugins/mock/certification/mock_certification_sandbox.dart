@@ -965,7 +965,9 @@ dev_dependencies:
         stdout: results[1] as String,
         stderr: results[2] as String,
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return ProcessOutput(exitCode: -1, stdout: '', stderr: '$e');
     }
   }

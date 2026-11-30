@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:args/args.dart';
 
-import '../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../utils/file_utils.dart';
 import '../utils/string_utils.dart';
 import '../utils/logger.dart';
@@ -59,7 +59,9 @@ class CreateCommand {
         _printHelp(mainParser);
         exit(2);
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       if (e is FormatException) {
         CliLogger.error('Invalid command format: ${e.message}');
       } else if (e is FileSystemException) {
@@ -119,9 +121,9 @@ class CreateCommand {
       ]);
 
       CliLogger.success('Architecture folders created successfully!');
-    } catch (e) {
+    } catch (e, st) {
       CliLogger.error('Failed to create architecture folders: $e');
-      rethrow;
+      Error.throwWithStackTrace(e, st);
     }
   }
 
@@ -176,9 +178,9 @@ class CreateCommand {
       ]);
 
       CliLogger.success('Page "$name" created successfully!');
-    } catch (e) {
+    } catch (e, st) {
       CliLogger.error('Error creating page: $e');
-      rethrow;
+      Error.throwWithStackTrace(e, st);
     }
   }
 

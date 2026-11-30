@@ -172,7 +172,9 @@ class CreateStateCapability implements ZuraffaCapability {
       // cause — never as an unhandled crash through the MCP/capability
       // boundary.
       files = await _generateFiles(args, dryRun: dryRun);
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return ExecutionResult(
         success: false,
         message: 'state create failed for $target: $e',
@@ -257,7 +259,9 @@ class CreateStateCapability implements ZuraffaCapability {
         },
       );
       return _normalize(written.path);
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // Provenance is best-effort at this layer (the artifact already
       // exists); loud warning, never a failed generation.
       print('⚠️  State receipt not written: $e');

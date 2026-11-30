@@ -19,7 +19,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../core/ast/file_parser.dart';
-import '../../../core/context/progress_reporter.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../../../core/plugin_system/capability.dart';
 import '../engine/import_graph_walker.dart';
 import '../engine/ownership_classifier.dart';
@@ -183,7 +183,9 @@ class CutSliceCapability implements ZuraffaCapability {
         args: args,
         changes: changes,
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return EffectReport(
         planId: 'cut-$sliceName',
         pluginId: 'slice',

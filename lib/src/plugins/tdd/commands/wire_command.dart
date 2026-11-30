@@ -159,7 +159,9 @@ class WireCommand extends Command<void> {
     _Resolved? resolved;
     try {
       resolved = await _resolve(cwd, behaviorId, featureFlag);
-    } on _WireResolutionError catch (e) {
+    } on _WireResolutionError catch (e, st) {
+      st.toString();
+
       print('zfa tdd wire: ${e.message}');
       _printSummary(
         behavior: behaviorId,

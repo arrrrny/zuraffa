@@ -290,7 +290,9 @@ class CertifyMockCapability implements ZuraffaCapability {
         commandLine: 'zfa mock certify $name',
         verbose: parsed.verbose,
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       stderr.writeln('zfa mock certify: registry re-certification failed — $e');
       return exitRed;
     }

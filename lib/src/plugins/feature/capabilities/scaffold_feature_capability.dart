@@ -10,7 +10,7 @@ import '../../../models/generated_file.dart';
 import '../../../config/zfa_config.dart';
 import '../../../core/plugin_system/plugin_manager.dart';
 import '../../../core/plugin_system/plugin_registry.dart';
-import '../../../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../../../utils/file_utils.dart';
 
 class ScaffoldFeatureCapability implements ZuraffaCapability {

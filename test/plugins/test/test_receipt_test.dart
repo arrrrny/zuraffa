@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 import 'package:zuraffa/src/core/generator_options.dart';
-import 'package:zuraffa/src/core/context/file_system.dart';
+import 'package:zuraffa_core/src/core/context/file_system.dart';
 import 'package:zuraffa/src/core/proof/proof_checker.dart';
 import 'package:zuraffa/src/core/project/receipt_store.dart';
 import 'package:zuraffa/src/core/project/test_receipt.dart';

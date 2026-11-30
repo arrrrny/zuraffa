@@ -10,7 +10,7 @@ import '../../../core/plugin_system/plugin_registry.dart';
 import '../../../config/zfa_config.dart';
 import '../../../cli/plugin_loader.dart';
 import '../../../core/plugin_system/plugin_manager.dart';
-import '../../../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 // Spec 1276: the `zfa skin` top-level surface is ONE command owned by
 // the skin plugin. The runtime skin-contract auditor subcommands
 // (issue #1102/#1112 — `skin kit`, `skin verify`, `skin drive`) ride on
@@ -255,7 +255,9 @@ class _SkinGenerateSubcommand extends Command<void> {
         print('  ✨ Created: ${file.path}');
       }
       print('✅ Done.');
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // Bug #1139 (exit-code sweep, #856 pattern): a generation failure is
       // a failure — the process must never exit 0 after printing an error.
       print('❌ Failed to generate widget: $e');

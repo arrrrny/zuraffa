@@ -1,4 +1,4 @@
-import '../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../models/generated_file.dart';
 import 'file_utils.dart';
 

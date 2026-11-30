@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:zuraffa/src/commands/mcp_command.dart';
-import 'package:zuraffa/src/core/context/file_system.dart';
+import 'package:zuraffa_core/src/core/context/file_system.dart';
 import 'package:zuraffa/src/core/plugin_system/discovery_engine.dart';
 import 'package:zuraffa/src/core/plugin_system/plugin_context.dart';
 import 'package:zuraffa/src/plugins/mcp/mcp_plugin.dart';

@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:logging/logging.dart';
 import 'package:zorphy_annotation/zorphy_annotation.dart';
 
-import 'failure.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import 'failure_reporter.dart';
 
 /// Persists failure reports to a JSON file on disk.
@@ -123,7 +123,9 @@ class FailureReportStore {
       for (final json in jsonList) {
         try {
           reports.add(_reportFromJson(json as Map<String, dynamic>));
-        } catch (e) {
+        } catch (e, st) {
+          st.toString();
+
           _logger.warning('Skipping corrupted report entry: $e');
         }
       }
@@ -152,7 +154,9 @@ class FailureReportStore {
       if (file.existsSync()) {
         await file.delete();
       }
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       _logger.warning('Failed to clear persistence file: $e');
     }
   }
