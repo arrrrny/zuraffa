@@ -498,7 +498,9 @@ class DependencyWirer {
         await pubspecFile.writeAsString(newContent);
         // Record overrides as added only after the write succeeds.
         added.addAll(overrideSpecs.map((s) => s.name));
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         print(
           '   ⚠️  Failed to write dependency_overrides to pubspec.yaml: $e',
         );
@@ -527,7 +529,9 @@ class DependencyWirer {
           print('   ⚠️  Failed to add $spec: ${err.isNotEmpty ? err : out}');
           failed.add(spec.name);
         }
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         print('   ⚠️  Failed to add $spec: $e');
         failed.add(spec.name);
       }
@@ -550,7 +554,9 @@ class DependencyWirer {
             print('      ${err.split('\n').take(3).join('\n      ')}');
           }
         }
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         // Non-fatal: overrides are written; user can resolve later.
         print(
           '   ⚠️  Could not run $pubExecutable pub get after override edit: $e',

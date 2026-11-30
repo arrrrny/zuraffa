@@ -1753,7 +1753,9 @@ class RefactorCommand extends Command<void> {
               'pipeline.',
             );
           }
-        } catch (e) {
+        } catch (e, st) {
+          st.toString();
+
           print(
             '   WARNING: could not write the pass-batch ledger '
             '(issue #1588): $e — the next batch spawn re-runs the full '
@@ -1928,7 +1930,9 @@ class RefactorCommand extends Command<void> {
           refactorActions: actions,
         ),
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print(
         '   WARNING: could not append re-proof diagnostics to '
         '$featureDisplay/tdd/cycle-log.md: $e',

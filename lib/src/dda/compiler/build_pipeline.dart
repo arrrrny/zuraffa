@@ -51,7 +51,9 @@ class BuildPipeline {
     for (final plugin in plugins) {
       try {
         plugin.onBuildStart(config);
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         _errors.add('Plugin ${plugin.targetDecorator} onBuildStart failed: $e');
       }
     }
@@ -157,7 +159,9 @@ class BuildPipeline {
     for (final plugin in plugins) {
       try {
         plugin.onBuildEnd(config);
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         _errors.add('Plugin ${plugin.targetDecorator} onBuildEnd failed: $e');
       }
     }
@@ -239,7 +243,9 @@ class BuildPipeline {
       final result = await stage.run();
       _generatedFiles.addAll(result.generatedFiles);
       _errors.addAll(result.errors);
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       _errors.add('Route generation failed: $e');
     }
   }
@@ -264,7 +270,9 @@ class BuildPipeline {
 
       _generatedFiles.add(outputPath);
       _log('   ✅ $outputPath');
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       _errors.add('Cache generation failed: $e');
     }
   }
@@ -286,7 +294,9 @@ class BuildPipeline {
       await File(outputPath).writeAsString(code);
       _generatedFiles.add(outputPath);
       _log('   \u2705 $outputPath');
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       _errors.add('Auth generation failed: $e');
     }
   }
@@ -308,7 +318,9 @@ class BuildPipeline {
       await File(outputPath).writeAsString(code);
       _generatedFiles.add(outputPath);
       _log('   \u2705 $outputPath');
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       _errors.add('Retry generation failed: $e');
     }
   }
@@ -330,7 +342,9 @@ class BuildPipeline {
       await File(outputPath).writeAsString(code);
       _generatedFiles.add(outputPath);
       _log('   \u2705 $outputPath');
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       _errors.add('TrackEvent generation failed: $e');
     }
   }

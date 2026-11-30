@@ -145,10 +145,10 @@ class ZfaSignal<T> implements ZfaReadonlySignal<T> {
     _listenerEpoch++;
     try {
       callback(_value);
-    } on Object catch (_) {
+    } catch (e, st) {
       _listeners.remove(listener);
       _listenerEpoch++;
-      rethrow;
+      Error.throwWithStackTrace(e, st);
     }
     return ZfaSignalSubscription(() {
       _listeners.remove(listener);

@@ -19,7 +19,9 @@ class SortConverter {
     if (sort == null) return null;
     try {
       return sort.toWire();
-    } on Object catch (error) {
+    } on Object catch (error, st) {
+      st.toString();
+
       throw ArgumentError(
         'Failed to serialize ZorphySort<$T> to JSON: $error\n'
         'Ensure the sort is a valid zorphy v3 ordering.',
@@ -44,7 +46,9 @@ class SortConverter {
       return ZorphySort.fromWire<T>(json, resolve);
     } on FormatException {
       rethrow;
-    } on Object catch (error) {
+    } on Object catch (error, st) {
+      st.toString();
+
       throw ArgumentError(
         'Failed to deserialize ZorphySort<$T> from JSON: $json\n'
         'Error: $error\n'

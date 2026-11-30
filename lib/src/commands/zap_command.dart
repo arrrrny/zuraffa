@@ -186,7 +186,9 @@ class ZapServeCommand extends Command<void> {
       if (line.trim().isEmpty) continue;
       try {
         await host.handleLine(line, emit: emit);
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         // The host never dies on message problems; a genuinely unexpected
         // fault becomes an internal error envelope and serving continues.
         final fallback = <String, Object?>{

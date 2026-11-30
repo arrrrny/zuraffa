@@ -186,7 +186,9 @@ final class WorldCertifier {
             'served $shape for declared return '
             '${method.returns}$composed',
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return WorldMethodProof(
         touchpoint: touchpoint.name,
         method: method.name,

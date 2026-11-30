@@ -92,7 +92,9 @@ class CreateCacheCapability implements ZuraffaCapability {
         files: files.map((f) => f.path).toList(),
         data: {'generatedFiles': files},
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // Mirrors CreateCacheAdapterCapability: validation failures are
       // capability-owned so the CLI renders an actionable message instead of
       // a raw stack trace (and never a false success) — issue #772.

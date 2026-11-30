@@ -3361,7 +3361,9 @@ class RunDriverCore {
         greenVerdict: verdict,
       );
       await record.write(featureDir: featureDir);
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print(
         'zfa tdd run: make-post-state record could not be written '
         '(issue #1652) — the next refactor pays one full pipeline: $e',
