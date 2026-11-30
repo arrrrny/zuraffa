@@ -195,9 +195,7 @@ void main() async {
     // the application context. For isolated testing, use flutter test.
     final result = 'UseCase $useCaseName found. Full execution requires app context. Params: \${jsonEncode(params)}';
     print(jsonEncode({'result': result, 'useCase': '$useCaseName'}));
-  } catch (e, st) {
-    st.toString();
-
+  } catch (e) {
     print(jsonEncode({'error': e.toString()}));
   }
 }
