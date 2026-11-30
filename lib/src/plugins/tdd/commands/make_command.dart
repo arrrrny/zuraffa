@@ -70,6 +70,7 @@ import '../tdd_plugin.dart';
 import 'make_driver.dart';
 import 'make_generator.dart';
 import 'make_summary_printer.dart';
+import 'make_test_runner.dart';
 
 class MakeCommand extends Command<void> {
   MakeCommand(this.plugin) {
@@ -229,4 +230,16 @@ class MakeCommand extends Command<void> {
       argResults: argResults,
     ).run(state);
   }
+
+  /// Static forwarder for tests that reference
+  /// [MakeTestRunner.missingBuildersForBuildStep] via [MakeCommand].
+  static List<dynamic>? missingBuildersForBuildStep({
+    required dynamic step,
+    required List<String> stepArgs,
+    required String projectRoot,
+  }) => MakeTestRunner.missingBuildersForBuildStep(
+    step: step,
+    stepArgs: stepArgs,
+    projectRoot: projectRoot,
+  );
 }
