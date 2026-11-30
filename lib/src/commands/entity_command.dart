@@ -244,7 +244,9 @@ class EntityCommand {
       // SPEC 917 embedded-mode unwind: _bail already reported the failure
       // and set exitCode — the embedding runner dispatches the exit.
       return;
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('❌ Error: $e');
       // SPEC 917: every non-zero exit closes with the machine-actionable
       // fix line — the honest failure points at the doctor.
@@ -302,7 +304,9 @@ ${missing.map((d) => '   • $d').join('\n')}
       }
 
       return null;
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return '❌ Could not read pubspec.yaml: $e';
     }
   }
@@ -900,7 +904,9 @@ ${missing.map((d) => '   • $d').join('\n')}
           receiptVersion: CapabilityInvocationWrapper.receiptVersion,
         ),
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('⚠️  Generation receipt not written: $e');
     }
   }
@@ -1698,7 +1704,9 @@ ${missing.map((d) => '   • $d').join('\n')}
               type: EntityUtils.normalizePrimitiveTypeAliases(parsed.type),
             ),
           );
-        } catch (e) {
+        } catch (e, st) {
+          st.toString();
+
           print('Warning: $e');
         }
       }
