@@ -1,7 +1,7 @@
 import 'package:path/path.dart' as path;
 
 import '../../../config/zfa_config.dart';
-import '../../../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../../../core/generator_options.dart';
 import '../../../core/planning/preset_registry.dart';
 import '../../../core/plugin_system/plugin_context.dart';

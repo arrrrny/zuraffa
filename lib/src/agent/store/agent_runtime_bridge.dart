@@ -1,5 +1,4 @@
-import 'package:zuraffa/src/core/context/cancellation_token.dart';
-import 'package:zuraffa/src/core/context/zfa_context.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 
 /// One model usage report, in the shape a `pi_ai`-style runtime emits
 /// (issue #2256).

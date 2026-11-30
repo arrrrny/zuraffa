@@ -1,6 +1,6 @@
 import 'package:test/test.dart';
-import 'package:zuraffa/src/core/signals/zfa_signal.dart';
-import 'package:zuraffa/src/core/signals/zfa_computed.dart';
+import 'package:zuraffa_core/src/core/signals/zfa_signal.dart';
+import 'package:zuraffa_core/src/core/signals/zfa_computed.dart';
 
 /// Deterministic GC pressure for the weak-reference tests: the Dart VM has no
 /// public "collect now" primitive under `dart test` (Service.getInfo().serverUri

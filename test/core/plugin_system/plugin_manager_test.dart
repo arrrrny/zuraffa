@@ -4,7 +4,7 @@ import 'package:test/test.dart';
 import 'package:path/path.dart' as p;
 import 'package:zuraffa/src/cli/plugin_loader.dart';
 import 'package:zuraffa/src/config/zfa_config.dart';
-import 'package:zuraffa/src/core/context/file_system.dart';
+import 'package:zuraffa_core/src/core/context/file_system.dart';
 import 'package:zuraffa/src/core/plugin_system/discovery_engine.dart';
 import 'package:zuraffa/src/core/plugin_system/plugin_context.dart';
 import 'package:zuraffa/src/core/plugin_system/plugin_interface.dart';
