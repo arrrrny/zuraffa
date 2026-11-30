@@ -287,7 +287,7 @@ void _writeAnalyzableScaffold(Directory root, FeatureContract contract) {
   File(p.join(root.path, 'pubspec.yaml')).writeAsStringSync('''
 name: typed_root_fixture
 environment:
-  sdk: ">=3.13.0 <4.0.0"
+  sdk: "^3.11.0"
 dependencies:
   zuraffa:
     path: $zuraffaRoot
