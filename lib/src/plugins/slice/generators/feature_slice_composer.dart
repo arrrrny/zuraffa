@@ -162,6 +162,7 @@ class FeatureSliceComposer {
     // The contract's boundary interface ALWAYS travels with the engine
     // (it is the feature's declared seam) — entity-attributed when its
     // name mentions an entity, feature-owned otherwise.
+    String? boundaryEngineRel;
     final boundary = contract.boundary;
     if (boundary != null) {
       final source = File(p.join(projectRoot, boundary.interfaceFile));
@@ -169,6 +170,7 @@ class FeatureSliceComposer {
         final rel = p
             .join('engine', 'repositories', p.basename(source.path))
             .replaceAll('\\', '/');
+        boundaryEngineRel = rel;
         final already = engineFiles.any((f) => f.relativePath == rel);
         if (!already) {
           final bytes = _copySliceFile(
@@ -228,17 +230,22 @@ class FeatureSliceComposer {
       // the package barrel — and registers only entities it resolved
       // (issue #2226 review: the emitted root must compile).
       final rootRel = 'engine/di/slice_composition_root.dart';
-      final boundaryRel = _resolveEngineRelForType(
-        projectRoot,
-        boundary.typeName,
-      );
       final registeredEntities = <String>[];
       final importRels = <String>[];
-      final boundaryImport = _rootImportFor(boundaryRel);
+      // Resolve imports from the files ACTUALLY copied into the slice (the
+      // recorded destinations), never from a path reconstructed from the
+      // source tree (issue #2226 / CodeRabbit): the boundary is copied to
+      // engine/repositories/<basename>, and an entity declaration is only
+      // importable when `_copyEntityEngine` copied the file that declares it.
+      final boundaryImport = _rootImportFor(boundaryEngineRel);
       if (boundaryImport != null) importRels.add(boundaryImport);
       for (final entity in contract.entities ?? const <String>[]) {
         final entityImport = _rootImportFor(
-          _resolveEngineRelForType(projectRoot, entity),
+          _resolveCopiedEngineRelForType(
+            sliceRoot: sliceRoot,
+            copiedRels: engineEntities[entity] ?? const <String>[],
+            typeName: entity,
+          ),
         );
         if (entityImport != null) {
           importRels.add(entityImport);
@@ -873,68 +880,35 @@ const List<String> sliceEntityTypes = <String>[$entityList];
     return null;
   }
 
-  /// Resolves the SLICE-relative `.dart` path of the first engine file that
-  /// declares [typeName] (issue #2226: the typed root must import the
-  /// app-code types it references — the boundary port and every entity — not
-  /// just the package barrel).
+  /// Resolves the SLICE-relative `.dart` path of the first COPIED engine file
+  /// (one of [copiedRels] — the recorded destinations `_copyEntityEngine`
+  /// actually wrote) that declares [typeName] (issue #2226 / CodeRabbit: the
+  /// typed root must import the files copied into the slice, never a path
+  /// reconstructed from the source tree — a declaration in a file the copy
+  /// walk skipped is not importable).
   ///
-  /// Mirrors the deterministic "first matching variant wins" walk of
-  /// [_copyEntityEngine]: an entity's own subtree first
-  /// (`engine/entities/<entity>/**`), then the engine's
-  /// usecases / repositories / services sections. Returns null when no
-  /// copied engine file declares the type — the caller then omits that
-  /// import rather than emitting a dangling one.
-  static String? _resolveEngineRelForType(String projectRoot, String typeName) {
-    final variants = nameVariants(typeName);
-
-    bool declares(File file) {
-      if (p.extension(file.path) != '.dart') return false;
-      final base = p.basenameWithoutExtension(file.path).toLowerCase();
-      if (base == _snake(typeName)) return true;
+  /// Returns null when no copied engine file declares the type — the caller
+  /// then omits that import (and its `register<>` call) rather than emitting a
+  /// dangling reference the generated root cannot compile against.
+  static String? _resolveCopiedEngineRelForType({
+    required String sliceRoot,
+    required List<String> copiedRels,
+    required String typeName,
+  }) {
+    final snake = _snake(typeName);
+    final declares = RegExp(r'\bclass\s+' + RegExp.escape(typeName) + r'\b');
+    for (final rel in copiedRels) {
+      if (p.extension(rel) != '.dart') continue;
+      if (p.basenameWithoutExtension(rel).toLowerCase() == snake) return rel;
       try {
-        return RegExp(
-          r'\bclass\s+' + RegExp.escape(typeName) + r'\b',
-        ).hasMatch(file.readAsStringSync());
+        if (declares.hasMatch(
+          File(p.join(sliceRoot, rel)).readAsStringSync(),
+        )) {
+          return rel;
+        }
       } catch (_) {
-        return false;
+        // An unreadable copied file is skipped — never emit a dangling import.
       }
-    }
-
-    String? firstDeclaring(Directory dir, String engineSection) {
-      if (!dir.existsSync()) return null;
-      for (final file in dir.listSync(recursive: true)) {
-        if (file is! File || !declares(file)) continue;
-        final sourceRel = p
-            .relative(file.path, from: dir.path)
-            .replaceAll('\\', '/');
-        return '$engineSection/$sourceRel';
-      }
-      return null;
-    }
-
-    // The entity's own owned subtree: engine/entities/<entity>/**.
-    for (final variant in variants) {
-      final hit = firstDeclaring(
-        Directory(
-          p.join(projectRoot, 'lib', 'src', 'domain', 'entities', variant),
-        ),
-        'engine/entities/$typeName',
-      );
-      if (hit != null) return hit;
-    }
-
-    // Entity-mentioning files across the engine trees (the order the
-    // composer copies them).
-    for (final entry in const [
-      ('lib/src/domain/usecases', 'engine/usecases'),
-      ('lib/src/domain/repositories', 'engine/repositories'),
-      ('lib/src/domain/services', 'engine/services'),
-    ]) {
-      final hit = firstDeclaring(
-        Directory(p.join(projectRoot, entry.$1)),
-        entry.$2,
-      );
-      if (hit != null) return hit;
     }
     return null;
   }
