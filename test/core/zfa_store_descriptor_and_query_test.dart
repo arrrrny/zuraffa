@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
 
@@ -678,6 +680,56 @@ void main() {
       sub.cancel();
       store.upsert(const _Product(id: 'sku-1', name: 'Widget', price: 9.99));
       expect(changes, 0);
+    });
+
+    test('a watcher cancelled mid-pass does not fire from the snapshot', () {
+      store.upsert(const _Product(id: 'sku-1', name: 'Widget', price: 9.99));
+      var firstCalls = 0;
+      var secondCalls = 0;
+      late final ZfaStoreSubscription secondSub;
+      // The first watcher cancels the second while the pass is in flight; the
+      // second is still in the snapshot but must be skipped before its turn.
+      final firstSub = store.watch<_Product>('sku-1', () {
+        firstCalls++;
+        secondSub.cancel();
+      });
+      secondSub = store.watch<_Product>('sku-1', () => secondCalls++);
+
+      store.upsert(const _Product(id: 'sku-1', name: 'Gadget', price: 1.0));
+      expect(firstCalls, 1);
+      expect(secondCalls, 0);
+
+      firstSub.cancel();
+    });
+
+    test('a throwing watcher is isolated and later watchers still fire', () {
+      store.upsert(const _Product(id: 'sku-1', name: 'Widget', price: 9.99));
+      var laterCalls = 0;
+      // The throwing watcher runs first; its error is routed to the zone's
+      // error handler and must not stop delivery to the later watcher or
+      // propagate out of the mutation that triggered the pass.
+      final errors = <Object>[];
+      var mutationReturned = false;
+      late final ZfaStoreSubscription throwingSub;
+      late final ZfaStoreSubscription laterSub;
+      runZonedGuarded(() {
+        throwingSub = store.watch<_Product>('sku-1', () {
+          throw StateError('watcher boom');
+        });
+        laterSub = store.watch<_Product>('sku-1', () => laterCalls++);
+
+        store.upsert(const _Product(id: 'sku-1', name: 'Gadget', price: 1.0));
+        mutationReturned = true;
+      }, (error, _) => errors.add(error));
+      // Assert delivery and normal completion OUTSIDE the guarded body: a
+      // synchronous error caught by the guard would skip these cancellations
+      // yet still satisfy `errors.single`, so the test must distinguish a
+      // normal return from a caught propagation.
+      expect(mutationReturned, isTrue);
+      expect(laterCalls, 1);
+      throwingSub.cancel();
+      laterSub.cancel();
+      expect(errors.single, isA<StateError>());
     });
 
     test('keysOf returns principal keys that get and remove accept', () {
