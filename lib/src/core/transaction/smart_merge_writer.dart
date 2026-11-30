@@ -1,17 +1,28 @@
 // Smart merge writer — bridges zorphy's MergeOrchestrator into
 // zuraffa's file write pipeline.
 
-// ignore_for_file: implementation_imports
-
 import 'dart:io';
 
 import 'package:zuraffa_core/zuraffa_core.dart';
-import 'smart_merge/smart_merge.dart';
-import 'smart_merge_writer.dart';
+import 'package:zorphy/zorphy.dart';
 
 /// Re-export merge types for convenience.
-export 'smart_merge/smart_merge.dart'
+export 'package:zorphy/zorphy.dart'
     show MergeOrchestrator, MergeMode, MergeResult;
+
+/// Thrown when a structural merge reports conflicts. The writer fails closed:
+/// it never overwrites the existing file with half-merged content.
+class SmartMergeConflictException implements Exception {
+  final String path;
+  final List<String> conflicts;
+
+  SmartMergeConflictException(this.path, this.conflicts);
+
+  @override
+  String toString() =>
+      'SmartMergeConflictException: $path has ${conflicts.length} '
+      'merge conflict(s): ${conflicts.join('; ')}';
+}
 
 class SmartMergeWriter {
   static Future<void> writeMerged({
@@ -53,6 +64,16 @@ class SmartMergeWriter {
         for (final conflict in result.conflicts) {
           print('[merge warning] $path: ${conflict.message}');
           print('  suggestion: ${conflict.suggestion}');
+        }
+
+        // Fail closed: a conflicted merge must never overwrite the existing
+        // file with half-merged content (data preservation outranks
+        // generation success).
+        if (result.conflicts.isNotEmpty) {
+          throw SmartMergeConflictException(
+            path,
+            result.conflicts.map((c) => c.message).toList(),
+          );
         }
 
         if (result.hasChanges && result.diffSummary.isNotEmpty) {
