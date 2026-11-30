@@ -4,13 +4,6 @@ library;
 
 import 'package:args/args.dart';
 
-import '../models/behavior.dart';
-import '../services/tdd_timeout.dart';
-import '../services/widget_scaffold.dart';
-import '../../../core/project/project_root.dart';
-import 'gen_support.dart';
-import 'gen_verdict_printer.dart';
-import 'gen_batch.dart';
 
 /// Register every flag/option `zfa tdd gen` accepts on [parser].
 void registerGenArgs(ArgParser parser) {
