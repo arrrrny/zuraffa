@@ -172,6 +172,52 @@ void main() {
       expect(report.findings, isEmpty);
     });
 
+    test('.fromTrusted(wireName) outside a remote file is a trusted-ingress '
+        'violation', () async {
+      // The AST is unresolved, so the rule is syntactic: an identifier
+      // whose name reads as wire data (here `raw`) is flagged even when
+      // the call is not inside lib/src/data/remote/ or an MCP file.
+      await write(
+        'lib/src/domain/entities/product/product_mapper.dart',
+        'class ProductMapper {\n'
+            '  Product decode(Map<String, Object?> raw) =>\n'
+            '      Product.fromTrusted(raw);\n'
+            '}\n',
+      );
+
+      final report = BoundaryHygieneAuditor(
+        projectRoot: workspace.path,
+      ).audit();
+
+      expect(report.ok, isFalse);
+      expect(
+        report.findings.map((f) => f.check),
+        contains(BoundaryHygieneCheck.trustedIngress),
+      );
+    });
+
+    test(
+      '.fromTrusted(decodedValue) is allowed — an already-decoded identifier '
+      'is not raw wire data',
+      () async {
+        // The false-positive the orange finding called out: a value already
+        // decoded by .fromWire must NOT be flagged by the syntactic rule.
+        await write(
+          'lib/src/domain/entities/product/product_mapper.dart',
+          'class ProductMapper {\n'
+              '  Product decode(Map<String, Object?> decoded) =>\n'
+              '      Product.fromTrusted(decoded);\n'
+              '}\n',
+        );
+
+        final report = BoundaryHygieneAuditor(
+          projectRoot: workspace.path,
+        ).audit();
+
+        expect(report.findings, isEmpty);
+      },
+    );
+
     test(
       'a behavioral bool field without @ZorphyDomainBool is flagged',
       () async {
@@ -232,6 +278,30 @@ void main() {
         expect(report.findings, isEmpty);
       },
     );
+
+    test('the config carve-out is path-scoped: the same isEnabled field under '
+        'domain/ IS flagged', () async {
+      // Pins the asymmetry in the other direction: the carve-out is the
+      // lib/src/core/config/ PATH, not the isEnabled NAME. Outside that
+      // path the identical field is a behavioral bool and is flagged.
+      await write(
+        'lib/src/domain/entities/product/product.dart',
+        'class Product {\n'
+            '  const Product({required this.isEnabled});\n'
+            '  final bool isEnabled;\n'
+            '}\n',
+      );
+
+      final report = BoundaryHygieneAuditor(
+        projectRoot: workspace.path,
+      ).audit();
+
+      expect(report.ok, isFalse);
+      expect(
+        report.findings.map((f) => f.check),
+        contains(BoundaryHygieneCheck.boolFlag),
+      );
+    });
 
     test('generated files are never audited', () async {
       await write(

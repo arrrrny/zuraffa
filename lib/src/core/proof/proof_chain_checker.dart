@@ -45,7 +45,7 @@ import 'proof_checker.dart';
 //
 // Exit codes follow the ratified SPEC 917 protocol: 0 intact (no
 // drift), 1 receipt/runtime drift, 2 infrastructure error (unreadable
-// stores), 3 hygiene/manifest drift, 4 state conflict.
+// stores), 3 hygiene/manifest drift.
 //
 // The command composes the SAME stores the generation verbs, the tdd
 // machinery and the verify gates write (`ReceiptStore`,
@@ -79,6 +79,7 @@ enum ProofChainCheckKind {
   boundaryPlacement('boundary_placement'),
   trustedIngress('trusted_ingress'),
   boolFlag('bool_flag'),
+  parseError('parse_error'),
   manifestDrift('manifest_drift');
 
   const ProofChainCheckKind(this.category);
@@ -98,13 +99,18 @@ enum ProofChainCheckKind {
     boundaryPlacement => 'boundaryPlacement',
     trustedIngress => 'trustedIngress',
     boolFlag => 'boolFlag',
+    parseError => 'parseError',
     manifestDrift => 'manifestDrift',
   };
 
   /// Whether this check's drift maps to exit code 3 (contract/spec /
   /// hygiene / manifest drift) instead of 1 (receipt/runtime drift).
   bool get isHygieneOrManifest => switch (this) {
-    boundaryPlacement || trustedIngress || boolFlag || manifestDrift => true,
+    boundaryPlacement ||
+    trustedIngress ||
+    boolFlag ||
+    parseError ||
+    manifestDrift => true,
     _ => false,
   };
 }
@@ -191,7 +197,7 @@ class ProofChainReport {
 
   /// SPEC 917 / issue #2166 exit code:
   /// 0 intact, 1 receipt/runtime drift, 2 infrastructure error,
-  /// 3 hygiene/manifest drift, 4 state conflict.
+  /// 3 hygiene/manifest drift.
   int get exitCode => switch (this) {
     _ when infraErrors.isNotEmpty => 2,
     _ when drifts.any((i) => i.check.isHygieneOrManifest) => 3,
@@ -414,8 +420,7 @@ class ProofChainChecker {
         BoundaryHygieneCheck.trustedIngress =>
           ProofChainCheckKind.trustedIngress,
         BoundaryHygieneCheck.boolFlag => ProofChainCheckKind.boolFlag,
-        BoundaryHygieneCheck.parseError =>
-          ProofChainCheckKind.boundaryPlacement,
+        BoundaryHygieneCheck.parseError => ProofChainCheckKind.parseError,
       };
       items.add(
         ProofChainItem(
@@ -434,6 +439,21 @@ class ProofChainChecker {
           },
           actual: '${finding.detail} (line ${finding.line})',
           fix: finding.fix,
+        ),
+      );
+    }
+    // A file the auditor could not read is a gap, never a silent green: the
+    // chain must not report intact while part of `lib/` was never audited.
+    for (final path in report.unreadable) {
+      items.add(
+        ProofChainItem(
+          check: ProofChainCheckKind.boundaryPlacement,
+          severity: ProofChainSeverity.gap,
+          category: ProofChainCheckKind.boundaryPlacement.category,
+          file: path,
+          expected: 'readable Dart source under lib/',
+          actual: 'boundary hygiene could not read this path',
+          fix: 'restore read access to $path and re-run zfa proof chain',
         ),
       );
     }

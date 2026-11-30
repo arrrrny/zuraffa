@@ -17,10 +17,11 @@ import 'package:path/path.dart' as p;
 ///     codec belongs at the data/remote edge, never inside the domain or
 ///     the presentation layer);
 ///   * **trusted ingress** — a `.fromTrusted` decode invoked on a raw
-///     remote/MCP map (an untyped map literal argument, or any call
-///     inside a `lib/src/data/remote/` / MCP tool file): raw wire data
-///     must cross the `.fromWire` boundary first;
-///   * **behavioral boolean flags** — a `bool` field/getter whose name
+///     remote/MCP map (an untyped map literal argument, an identifier
+///     named like wire data — `raw`/`json`/`data`/`map`/`payload`/`body` —
+///     or any call inside a `lib/src/data/remote/` / MCP tool file): raw
+///     wire data must cross the `.fromWire` boundary first;
+///   * **behavioral boolean flags** — a `bool` field whose name
 ///     reads as a domain behavior (`is*`/`has*`/`can*`/`should*`/`needs*`)
 ///     that lacks the `@ZorphyDomainBool()` marker.
 ///
@@ -110,8 +111,8 @@ class BoundaryHygieneReport {
 }
 
 /// Walks [projectRoot] and audits every hand-written Dart source under
-/// `lib/` (and, when present, the conventional `domain`/`presentation`
-/// roots at the repository root).
+/// `lib/`. (The conventional `domain`/`presentation` roots are audited only
+/// beneath `lib/`; a top-level `domain/` at the repository root is NOT walked.)
 class BoundaryHygieneAuditor {
   final String projectRoot;
 
@@ -278,7 +279,16 @@ class _HygieneVisitor extends RecursiveAstVisitor<Object?> {
     return null;
   }
 
-  void _auditBoolFields(VariableDeclarationList fields, AstNode owner) {
+  void _auditBoolFields(
+    VariableDeclarationList fields,
+    FieldDeclaration owner,
+  ) {
+    // The `lib/src/core/config/` carve-out is DELIBERATE and path-scoped:
+    // config toggles (`isEnabled`, `isFeatureXOn`) are not domain behaviors,
+    // so they are exempt wherever this auditor walks — zuraffa's own `lib/`
+    // tree (where the path is load-bearing) and a generated project alike.
+    // The same `isEnabled` field OUTSIDE this path IS flagged; the asymmetry
+    // is the path, not the name (pinned in both directions by the tests).
     if (file.startsWith('lib/src/core/config/')) return;
     final isBool = fields.type?.toSource() == 'bool';
     if (!isBool) return;
@@ -304,12 +314,10 @@ class _HygieneVisitor extends RecursiveAstVisitor<Object?> {
     }
   }
 
-  bool _hasDomainBoolAnnotation(AstNode owner) {
-    final metadata = switch (owner) {
-      FieldDeclaration(:final metadata) => metadata,
-      _ => const <Annotation>[],
-    };
-    return metadata.any((a) => a.name.toString().contains('ZorphyDomainBool'));
+  bool _hasDomainBoolAnnotation(FieldDeclaration owner) {
+    return owner.metadata.any(
+      (a) => a.name.toString().contains('ZorphyDomainBool'),
+    );
   }
 
   @override
@@ -335,21 +343,37 @@ class _HygieneVisitor extends RecursiveAstVisitor<Object?> {
   }
 
   /// A `.fromTrusted` call is a raw-ingress violation when it lives in a
-  /// remote/MCP file, or when its argument is an untyped map literal or a
-  /// raw identifier / `Map<...>`-typed expression.
+  /// remote/MCP file, or when its argument is an untyped map literal or an
+  /// identifier whose name reads as raw wire data ([wireDataNames]).
+  ///
+  /// The AST is UNRESOLVED (`parseString`), so `staticType` is always `null`
+  /// and cannot decide this — the rule is purely syntactic: a map literal, or
+  /// an identifier named like wire data. A value already decoded by `.fromWire`
+  /// (e.g. `Product.fromTrusted(decoded)`) is NOT flagged, which is the
+  /// pattern this gate exists to encourage.
   bool _isRawRemoteIngress(MethodInvocation node) {
     if (inRemoteRoot || isMcpFile) return true;
     final args = node.argumentList.arguments;
     if (args.isEmpty) return false;
     final first = args.first;
     if (first is SetOrMapLiteral) return true;
-    if (first is SimpleIdentifier) return true;
-    if (first is Expression &&
-        (first.staticType?.getDisplayString().startsWith('Map<') ?? false)) {
-      return true;
-    }
+    if (first is SimpleIdentifier && _readsAsWireData(first.name)) return true;
     return false;
   }
+
+  /// Identifier names that read as raw wire data — the syntactic stand-in for
+  /// the unresolvable `Map<...>` static type on the unresolved AST.
+  static const wireDataNames = {
+    'raw',
+    'json',
+    'data',
+    'map',
+    'payload',
+    'body',
+  };
+
+  static bool _readsAsWireData(String name) =>
+      wireDataNames.contains(name.toLowerCase());
 
   int _lineOf(AstNode node) {
     final info = _lineInfo;
