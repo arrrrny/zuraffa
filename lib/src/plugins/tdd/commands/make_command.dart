@@ -64,7 +64,10 @@
 library;
 
 import 'package:args/command_runner.dart';
+import 'package:meta/meta.dart';
 
+import '../../../core/dependencies/builder_dependency_preflight.dart';
+import '../models/generation_plan.dart';
 import '../services/verdict_emitter.dart';
 import '../tdd_plugin.dart';
 import 'make_driver.dart';
@@ -233,8 +236,9 @@ class MakeCommand extends Command<void> {
 
   /// Static forwarder for tests that reference
   /// [MakeTestRunner.missingBuildersForBuildStep] via [MakeCommand].
-  static List<dynamic>? missingBuildersForBuildStep({
-    required dynamic step,
+  @visibleForTesting
+  static List<RegisteredBuilder>? missingBuildersForBuildStep({
+    required GenerationStep step,
     required List<String> stepArgs,
     required String projectRoot,
   }) => MakeTestRunner.missingBuildersForBuildStep(
