@@ -223,13 +223,36 @@ class FeatureSliceComposer {
       // canonical mock-first entrypoint. Built from the PUBLIC runtime
       // (ZfaTypeRegistry / ZfaStore / ZfaContext) — no string tokens, no
       // `Object` locator, no `dynamic noSuchMethod`, no global singleton.
+      // It references app-code types (the boundary port + the contract's
+      // entities), so it imports each type's copied engine file — not just
+      // the package barrel — and registers only entities it resolved
+      // (issue #2226 review: the emitted root must compile).
       final rootRel = 'engine/di/slice_composition_root.dart';
+      final boundaryRel = _resolveEngineRelForType(
+        projectRoot,
+        boundary.typeName,
+      );
+      final registeredEntities = <String>[];
+      final importRels = <String>[];
+      final boundaryImport = _rootImportFor(boundaryRel);
+      if (boundaryImport != null) importRels.add(boundaryImport);
+      for (final entity in contract.entities ?? const <String>[]) {
+        final entityImport = _rootImportFor(
+          _resolveEngineRelForType(projectRoot, entity),
+        );
+        if (entityImport != null) {
+          importRels.add(entityImport);
+          registeredEntities.add(entity);
+        }
+      }
       _writeGenerated(
         p.join(sliceRoot, rootRel),
         XrayLayerDecorators.stampSplit(
           source: _typedCompositionRootSource(
             contract: contract,
             boundaryTypeName: boundary.typeName,
+            relativeImports: importRels,
+            registeredEntities: registeredEntities,
           ),
           split: XraySplit.engine,
           featureId: contract.id,
@@ -710,12 +733,19 @@ Object throwUnsupported() => throw UnsupportedError(
   static String _typedCompositionRootSource({
     required FeatureContract contract,
     required String boundaryTypeName,
+    required List<String> relativeImports,
+    required List<String> registeredEntities,
   }) {
-    final entities = contract.entities ?? const <String>[];
-    final registrations = entities
-        .map((e) => '    ..register<$e>($e.descriptor)')
-        .join('\n');
-    final entityList = entities.map((e) => "'$e'").join(', ');
+    // `register<$e>($e.descriptor)` is emitted ONLY for entities whose source
+    // the composer resolved to a copied engine file (issue #2226: `register<T>`
+    // requires `T extends ZorphyEntityBase<Object?>` with a static
+    // `descriptor`). An entity with no resolved declaration is left out rather
+    // than emitting a call that cannot compile.
+    final registrations = registeredEntities
+        .map((e) => '\n    ..register<$e>($e.descriptor)')
+        .join('');
+    final entityList = registeredEntities.map((e) => "'$e'").join(', ');
+    final imports = relativeImports.map((rel) => "import '$rel';").join('\n');
     return '''
 // GENERATED — v8 typed slice composition root (issue #2226).
 //
@@ -727,6 +757,7 @@ Object throwUnsupported() => throw UnsupportedError(
 library;
 
 import 'package:zuraffa/zuraffa.dart';
+$imports
 
 /// The v8 typed composition root for this slice.
 ///
@@ -762,8 +793,7 @@ class SliceCompositionRoot {
   /// realization flow passes the production adapter, with no change to the
   /// domain, intents or UI documents.
   static SliceCompositionRoot create($boundaryTypeName port) {
-    final registry = ZfaTypeRegistry();
-    $registrations
+    final registry = ZfaTypeRegistry()$registrations;
     final store = ZfaStore(registry: registry);
     final context = ZfaContext.root();
     return SliceCompositionRoot._(
@@ -841,6 +871,81 @@ const List<String> sliceEntityTypes = <String>[$entityList];
       if (lower.contains(entity.toLowerCase())) return entity;
     }
     return null;
+  }
+
+  /// Resolves the SLICE-relative `.dart` path of the first engine file that
+  /// declares [typeName] (issue #2226: the typed root must import the
+  /// app-code types it references — the boundary port and every entity — not
+  /// just the package barrel).
+  ///
+  /// Mirrors the deterministic "first matching variant wins" walk of
+  /// [_copyEntityEngine]: an entity's own subtree first
+  /// (`engine/entities/<entity>/**`), then the engine's
+  /// usecases / repositories / services sections. Returns null when no
+  /// copied engine file declares the type — the caller then omits that
+  /// import rather than emitting a dangling one.
+  static String? _resolveEngineRelForType(String projectRoot, String typeName) {
+    final variants = nameVariants(typeName);
+
+    bool declares(File file) {
+      if (p.extension(file.path) != '.dart') return false;
+      final base = p.basenameWithoutExtension(file.path).toLowerCase();
+      if (base == _snake(typeName)) return true;
+      try {
+        return RegExp(
+          r'\bclass\s+' + RegExp.escape(typeName) + r'\b',
+        ).hasMatch(file.readAsStringSync());
+      } catch (_) {
+        return false;
+      }
+    }
+
+    String? firstDeclaring(Directory dir, String engineSection) {
+      if (!dir.existsSync()) return null;
+      for (final file in dir.listSync(recursive: true)) {
+        if (file is! File || !declares(file)) continue;
+        final sourceRel = p
+            .relative(file.path, from: dir.path)
+            .replaceAll('\\', '/');
+        return '$engineSection/$sourceRel';
+      }
+      return null;
+    }
+
+    // The entity's own owned subtree: engine/entities/<entity>/**.
+    for (final variant in variants) {
+      final hit = firstDeclaring(
+        Directory(
+          p.join(projectRoot, 'lib', 'src', 'domain', 'entities', variant),
+        ),
+        'engine/entities/$typeName',
+      );
+      if (hit != null) return hit;
+    }
+
+    // Entity-mentioning files across the engine trees (the order the
+    // composer copies them).
+    for (final entry in const [
+      ('lib/src/domain/usecases', 'engine/usecases'),
+      ('lib/src/domain/repositories', 'engine/repositories'),
+      ('lib/src/domain/services', 'engine/services'),
+    ]) {
+      final hit = firstDeclaring(
+        Directory(p.join(projectRoot, entry.$1)),
+        entry.$2,
+      );
+      if (hit != null) return hit;
+    }
+    return null;
+  }
+
+  /// The relative import specifier from the generated root
+  /// (`engine/di/slice_composition_root.dart`) to [engineRel] (a
+  /// slice-relative `.dart` path), or null when [engineRel] is null.
+  static String? _rootImportFor(String? engineRel) {
+    if (engineRel == null) return null;
+    final rel = p.relative(engineRel, from: 'engine/di').replaceAll('\\', '/');
+    return rel.startsWith('.') ? rel : './$rel';
   }
 
   static String _snake(String raw) {
