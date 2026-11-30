@@ -1,6 +1,7 @@
 name: zuraffa_core
 description: The hand-written runtime kernel of Zuraffa v8 — Result, UseCase, ZfaStore, Signals, Outbox, WAL, wire codecs, ZfaLink. Zero tool-time dependencies.
 version: 8.0.0-dev.1
+publish_to: none
 homepage: https://zuraffa.com
 repository: https://github.com/arrrrny/zuraffa
 issue_tracker: https://github.com/arrrrny/zuraffa/issues

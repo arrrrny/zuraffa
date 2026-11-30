@@ -115,8 +115,26 @@ class ZfaWalRecord {
 /// journalled but never committed — the recovery set.
 class ZfaWalJournal {
   /// Creates a journal for [runId] under [baseDir] (`.zfa/runs` by default).
+  ///
+  /// [runId] is joined into a filesystem path ([runDir]/[walFile]), so it is
+  /// validated here to be a single safe path segment: non-empty, no path
+  /// separators, and not `.`/`..`. Without this an external caller (a link
+  /// transport, a replayed record) could pass `../../..` and escape [baseDir].
   ZfaWalJournal({required this.runId, Directory? baseDir})
-    : baseDir = baseDir ?? Directory(p.join('.zfa', 'runs'));
+    : baseDir = baseDir ?? Directory(p.join('.zfa', 'runs')) {
+    if (runId.isEmpty ||
+        runId == '.' ||
+        runId == '..' ||
+        runId.contains('/') ||
+        runId.contains('\\') ||
+        p.basename(runId) != runId) {
+      throw ArgumentError.value(
+        runId,
+        'runId',
+        'must be a single safe path segment (no separators, not "."/"..")',
+      );
+    }
+  }
 
   /// The run this journal records.
   final String runId;

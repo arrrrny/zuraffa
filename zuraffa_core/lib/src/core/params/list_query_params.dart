@@ -108,7 +108,7 @@ extension ListQueryParamsExtension on ListQueryParams {
       if (sort != null) {
         parts.add('st:${sort.hashCode}_');
       }
-    } catch (_) {
+    } on Object catch (_) {
       // Fallback to a simple string if fields are missing or different
       parts.add(toString());
     }

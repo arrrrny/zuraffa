@@ -1,5 +1,7 @@
+/// A listener callback invoked when a stored context value changes.
 typedef VoidCallback = void Function();
 
+/// A typed key/value store for request-scoped context, with change listeners.
 class ContextStore {
   final Map<String, dynamic> _data = {};
   final Map<String, Set<VoidCallback>> _listeners = {};

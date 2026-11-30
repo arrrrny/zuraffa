@@ -62,7 +62,7 @@ class ZfaSupervisor<O> {
       final Result<O, AppFailure> result;
       try {
         result = await body();
-      } catch (error) {
+      } on Object catch (error) {
         _crashCount++;
         if (_crashCount > restartLimit) {
           return Result.failure(

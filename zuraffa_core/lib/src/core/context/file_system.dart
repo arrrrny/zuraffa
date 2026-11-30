@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+/// A filesystem abstraction the kernel uses for file I/O, so callers can
+/// substitute an in-memory or remote implementation in tests.
 abstract class FileSystem {
   static FileSystem create({String? root}) => DefaultFileSystem(root: root);
 
@@ -20,6 +22,7 @@ abstract class FileSystem {
   Stream<String> watch(String path);
 }
 
+/// The default [FileSystem] backed by `dart:io`, rooted at an optional [root].
 class DefaultFileSystem implements FileSystem {
   final String? root;
 

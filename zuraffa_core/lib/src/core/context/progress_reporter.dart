@@ -1,5 +1,8 @@
+/// The kind of a progress event emitted during a long-running operation.
 enum ProgressEvent { started, completed, failed, warning, info }
 
+/// A single progress update: a message, a completion percentage and an
+/// optional current-step label.
 class ProgressReport {
   final String message;
   final int percent;
@@ -83,6 +86,7 @@ class ProgressReport {
       );
 }
 
+/// Receives [ProgressReport] updates from a long-running operation.
 abstract class ProgressReporter {
   void report(ProgressReport report);
 
@@ -94,6 +98,7 @@ abstract class ProgressReporter {
   void info(String message);
 }
 
+/// A [ProgressReporter] that discards every report — the no-op default.
 class NullProgressReporter implements ProgressReporter {
   @override
   void report(ProgressReport report) {}
@@ -117,6 +122,8 @@ class NullProgressReporter implements ProgressReporter {
   void info(String message) {}
 }
 
+/// A [ProgressReporter] that writes human-readable progress lines to the
+/// console, optionally with verbose step detail.
 class CliProgressReporter implements ProgressReporter {
   final bool verbose;
   int _totalSteps = 0;

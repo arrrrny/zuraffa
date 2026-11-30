@@ -348,7 +348,7 @@ final class ZfaLinkBinding<T extends ZorphyEntityBase<Object?>> {
         return;
       }
       rejected++;
-    } catch (_) {
+    } on Object catch (_) {
       rejected++;
     }
   }

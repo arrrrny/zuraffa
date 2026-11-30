@@ -211,7 +211,7 @@ final class _Bucket<T extends ZorphyEntityBase<Object?>> extends _ErasedBucket {
       if (!registration.active) continue;
       try {
         registration.callback();
-      } catch (error) {
+      } on Object catch (error) {
         // A throwing watcher must not abort delivery to the remaining
         // watchers or propagate out of the mutation that triggered it — that
         // would corrupt commit()'s result and skip undo recording even though

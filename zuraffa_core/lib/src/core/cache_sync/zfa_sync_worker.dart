@@ -136,7 +136,7 @@ class ZfaSyncWorker<T extends ZorphyEntityBase<Object?>> {
       try {
         final threaded = latestMerged[entry.key];
         serverEntity = threaded ?? await fetchServer(entry.key);
-      } catch (_) {
+      } on Object catch (_) {
         break;
       }
       if (serverEntity == null) {

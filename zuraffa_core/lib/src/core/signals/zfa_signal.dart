@@ -43,7 +43,7 @@ void _flushComputed() {
       for (final node in batch) {
         try {
           node.deliverPendingZfa();
-        } catch (e, st) {
+        } on Object catch (e, st) {
           firstError ??= e;
           firstStack ??= st;
         }
@@ -66,7 +66,7 @@ void zfaRunDisposeHooks(Iterable<void Function()> hooks) {
   for (final hook in hooks) {
     try {
       hook();
-    } catch (e, st) {
+    } on Object catch (e, st) {
       firstError ??= e;
       firstStack ??= st;
     }
@@ -145,7 +145,7 @@ class ZfaSignal<T> implements ZfaReadonlySignal<T> {
     _listenerEpoch++;
     try {
       callback(_value);
-    } catch (_) {
+    } on Object catch (_) {
       _listeners.remove(listener);
       _listenerEpoch++;
       rethrow;
@@ -216,7 +216,7 @@ class ZfaSignal<T> implements ZfaReadonlySignal<T> {
         if (epoch != _listenerEpoch && !_listeners.contains(listener)) continue;
         try {
           listener.callback(_value);
-        } catch (e, st) {
+        } on Object catch (e, st) {
           // A throwing callback must not stop later listeners — in particular
           // the computed-subscription listeners that invalidate dependents.
           firstError ??= e;
@@ -245,6 +245,7 @@ class ZfaSignal<T> implements ZfaReadonlySignal<T> {
   static bool _defaultEquals<T>(T a, T b) => identical(a, b) || a == b;
 }
 
+/// A handle to a [ZfaSignal] subscription; call [cancel] to stop listening.
 class ZfaSignalSubscription {
   ZfaSignalSubscription(this._cancel);
   final void Function() _cancel;
@@ -261,6 +262,7 @@ class _ZfaSignalListener<T> {
   int get hashCode => identityHashCode(this);
 }
 
+/// A read-only view of a [ZfaSignal]'s current value.
 abstract class ZfaReadonlySignal<T> {
   T get value;
   ZfaSignalSubscription listen(void Function(T value) callback);
@@ -300,7 +302,7 @@ void _flushBatch() {
           if (signal._disposed) continue;
           try {
             signal._notify();
-          } catch (e, st) {
+          } on Object catch (e, st) {
             firstError ??= e;
             firstStack ??= st;
           }
