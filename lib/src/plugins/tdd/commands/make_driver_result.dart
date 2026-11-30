@@ -28,9 +28,6 @@ class MakeDriverResult {
     required this.timeoutOverride,
     required this.zfaBinFlag,
     required this.featureRef,
-    required this.featureLabel,
-    required this.suiteBaselinePath,
-    required this.baselineScope,
     required this.vacuousRowKind,
     required this.driftRun,
     required this.alreadyGreen,
@@ -57,9 +54,6 @@ class MakeDriverResult {
   final Duration? timeoutOverride;
   final String? zfaBinFlag;
   final String? featureRef;
-  final String? featureLabel;
-  final String? suiteBaselinePath;
-  final String? baselineScope;
   final BehaviorKind? vacuousRowKind;
   final RunRecord driftRun;
   final bool alreadyGreen;
