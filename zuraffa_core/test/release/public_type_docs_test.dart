@@ -21,9 +21,10 @@ List<int> _undocumentedTypes(String source) {
   final offenders = <int>[];
   for (var i = 0; i < lines.length; i++) {
     if (!_typeDecl.hasMatch(lines[i])) continue;
-    // Walk back over blank lines to find the line that should hold the doc.
+    // Walk back over blank lines and annotations to find the doc line.
     var j = i - 1;
-    while (j >= 0 && lines[j].trim().isEmpty) {
+    while (j >= 0 &&
+        (lines[j].trim().isEmpty || lines[j].trim().startsWith('@'))) {
       j--;
     }
     if (j < 0) {

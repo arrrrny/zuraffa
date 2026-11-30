@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:logging/logging.dart';
 import 'package:zorphy_annotation/zorphy_annotation.dart';
 
-import 'failure.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import 'failure_reporter.dart';
 
 /// Persists failure reports to a JSON file on disk.

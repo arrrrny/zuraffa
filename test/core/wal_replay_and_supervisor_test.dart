@@ -3,14 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
-import 'package:zuraffa/src/core/failure.dart';
-import 'package:zuraffa/src/core/middleware/telemetry_cost_middleware.dart'
+import 'package:zuraffa_core/src/core/failure.dart';
+import 'package:zuraffa_core/src/core/middleware/telemetry_cost_middleware.dart'
     show ZfaIntentMetadata;
-import 'package:zuraffa/src/core/middleware/wal_replay_middleware.dart';
-import 'package:zuraffa/src/core/middleware/zfa_middleware.dart';
-import 'package:zuraffa/src/core/result.dart';
-import 'package:zuraffa/src/core/supervisor/zfa_supervisor.dart';
-import 'package:zuraffa/src/core/supervisor/zfa_wal_journal.dart';
+import 'package:zuraffa_core/src/core/middleware/wal_replay_middleware.dart';
+import 'package:zuraffa_core/src/core/middleware/zfa_middleware.dart';
+import 'package:zuraffa_core/src/core/result.dart';
+import 'package:zuraffa_core/src/core/supervisor/zfa_supervisor.dart';
+import 'package:zuraffa_core/src/core/supervisor/zfa_wal_journal.dart';
 
 /// An intent that exposes the full replay + wire metadata the WAL journal
 /// records: a digest, a replay-safety flag and a `toWire()` form.

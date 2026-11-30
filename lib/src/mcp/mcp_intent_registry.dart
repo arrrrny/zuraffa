@@ -16,10 +16,9 @@
 
 import 'dart:io';
 
-import 'package:zuraffa/src/core/context/zfa_context.dart';
-import 'package:zuraffa/src/core/failure.dart';
-import 'package:zuraffa/src/core/result.dart';
-import 'package:zuraffa/src/core/usecase/usecase.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
+// ignore: implementation_imports — UseCase is kernel-internal (domain UseCase owns the public name).
+import 'package:zuraffa_core/src/core/usecase/usecase.dart';
 import 'package:zorphy_annotation/zorphy_annotation.dart';
 
 /// Decodes an intent from the untrusted `tools/call` arguments.

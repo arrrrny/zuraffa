@@ -24,6 +24,11 @@ dependencies:
   uuid: ^4.6.0
   zorphy: ^3.0.0-dev.8
   zorphy_annotation: ^3.0.0-dev.8
+  # v8 kernel carve-out (issue #2260): the hand-written runtime kernel
+  # (Result, UseCase, ZfaStore, Signals, Outbox, WAL, wire, ZfaLink) lives in
+  # zuraffa_core and is re-exported from lib/zuraffa.dart.
+  zuraffa_core:
+    path: zuraffa_core
 
   json_annotation: ^4.12.0
 

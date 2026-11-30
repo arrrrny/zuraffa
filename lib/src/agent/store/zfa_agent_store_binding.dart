@@ -1,7 +1,6 @@
 import 'package:zorphy_annotation/zorphy_annotation.dart';
 
-import 'package:zuraffa/src/core/store/zfa_store.dart';
-import 'package:zuraffa/src/core/store/zfa_type_registry.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 
 /// Binds an agent runtime to the v8 [ZfaStore] as its single domain hub
 /// (issue #2256).

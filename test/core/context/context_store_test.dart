@@ -1,5 +1,5 @@
 import 'package:test/test.dart';
-import 'package:zuraffa/src/core/context/context_store.dart';
+import 'package:zuraffa_core/src/core/context/context_store.dart';
 
 void main() {
   group('ContextStore', () {
