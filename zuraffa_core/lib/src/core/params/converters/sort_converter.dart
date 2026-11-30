@@ -19,9 +19,9 @@ class SortConverter {
     if (sort == null) return null;
     try {
       return sort.toWire();
-    } catch (e) {
+    } catch (error) {
       throw ArgumentError(
-        'Failed to serialize ZorphySort<$T> to JSON: $e\n'
+        'Failed to serialize ZorphySort<$T> to JSON: $error\n'
         'Ensure the sort is a valid zorphy v3 ordering.',
       );
     }
@@ -44,11 +44,11 @@ class SortConverter {
       return ZorphySort.fromWire<T>(json, resolve);
     } on FormatException {
       rethrow;
-    } catch (e) {
+    } catch (error) {
       throw ArgumentError(
         'Failed to deserialize ZorphySort<$T> from JSON: $json\n'
-        'Error: $e\n'
-        'Provide a field registry (e.g. `<Entity>Fields.all.byPointer`).',
+        'Error: $error\n'
+        'Provide a field registry (error.g. `<Entity>Fields.all.byPointer`).',
       );
     }
   }

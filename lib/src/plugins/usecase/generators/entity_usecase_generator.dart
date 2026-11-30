@@ -6,7 +6,7 @@ import '../../../core/ast/strategies/append_strategy.dart';
 import '../../../core/builder/patterns/common_patterns.dart';
 import '../../../core/builder/shared/spec_library.dart';
 import '../../../core/generator_options.dart';
-import '../../../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../../../core/dependencies/dependency_wirer.dart';
 import '../../../models/generated_file.dart';
 import '../../../models/generator_config.dart';

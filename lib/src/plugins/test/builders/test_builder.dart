@@ -8,7 +8,7 @@ import '../../../core/builder/shared/spec_library.dart';
 import '../../../core/generator_options.dart';
 import '../../../core/constants/known_types.dart';
 import '../../../core/plugin_system/discovery_engine.dart';
-import '../../../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../../../models/generated_file.dart';
 import '../../../models/generator_config.dart';
 import '../../../utils/entity_utils.dart';

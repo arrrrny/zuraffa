@@ -1,5 +1,5 @@
 import '../core/loggable.dart';
-import '../core/params/no_params.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import 'os_background_task.dart';
 
 /// Abstract base class for OS-scheduled background task use cases.

@@ -1,0 +1,28 @@
+name: zuraffa_core
+description: The hand-written runtime kernel of Zuraffa v8 — Result, UseCase, ZfaStore, Signals, Outbox, WAL, wire codecs, ZfaLink. Zero tool-time dependencies.
+version: 8.0.0-dev.1
+homepage: https://zuraffa.com
+repository: https://github.com/arrrrny/zuraffa
+issue_tracker: https://github.com/arrrrny/zuraffa/issues
+documentation: https://zuraffa.com
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  zorphy: ^3.0.0-dev.8
+  zorphy_annotation: ^3.0.0-dev.8
+  meta: ^1.16.0
+  logging: ^1.3.0
+  # `path` is a genuine kernel need (FileSystem canonicalize/join/isAbsolute in
+  # src/core/context/file_system.dart and the WAL journal path joins in
+  # src/core/supervisor/zfa_wal_journal.dart). It is NOT in the issue's
+  # forbidden list (analyzer/code_builder/dart_style/build_runner/vm_service/
+  # hive_ce/get_it/http/args/yaml/glob/archive); reimplementing canonicalize by
+  # hand would be a risky rewrite, so the carve-out keeps it. Documented in the
+  # PR body as the one deviation from the issue's "nothing else" wording.
+  path: ^1.9.1
+
+dev_dependencies:
+  lints: ^5.0.0
+  test: ^1.25.0

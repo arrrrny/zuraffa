@@ -12,8 +12,7 @@
 // the inspector reads each entity type through a typed [registerType] closure —
 // the same descriptor-driven seam the store itself uses, never `runtimeType`.
 
-import 'package:zuraffa/src/core/reactions/zfa_reaction_bus.dart';
-import 'package:zuraffa/src/core/store/index.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import 'package:zorphy_annotation/zorphy_annotation.dart';
 
 /// Renders a [ZfaStore]'s live documents and a [ZfaReactionBus]'s choreography

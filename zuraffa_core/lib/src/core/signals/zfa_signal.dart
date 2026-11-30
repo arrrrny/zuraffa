@@ -145,7 +145,7 @@ class ZfaSignal<T> implements ZfaReadonlySignal<T> {
     _listenerEpoch++;
     try {
       callback(_value);
-    } catch (e) {
+    } catch (_) {
       _listeners.remove(listener);
       _listenerEpoch++;
       rethrow;

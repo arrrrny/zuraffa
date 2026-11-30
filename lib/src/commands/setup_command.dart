@@ -14,7 +14,7 @@ import '../cli/writers/tdd/tdd_example_writer.dart';
 import '../cli/writers/tdd/tdd_profile_writer.dart';
 import '../config/zfa_config.dart';
 import '../core/branding/branding_writer.dart';
-import '../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../core/dependencies/dependency_wirer.dart';
 import '../plugins/app_shell/builders/app_shell_builder.dart';
 import '../utils/manifest_writer.dart';

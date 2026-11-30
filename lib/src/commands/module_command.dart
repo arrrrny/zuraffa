@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:args/command_runner.dart';
 import '../cli/exit_protocol.dart';
 
-import '../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../core/generator_options.dart';
 import '../core/project/project_root.dart';
 import '../models/generator_config.dart';

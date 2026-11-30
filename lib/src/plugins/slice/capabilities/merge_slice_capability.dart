@@ -14,7 +14,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
-import '../../../core/context/progress_reporter.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../../../core/plugin_system/capability.dart';
 import '../capabilities/cut_slice_capability.dart';
 import '../capabilities/verify_slice_capability.dart';

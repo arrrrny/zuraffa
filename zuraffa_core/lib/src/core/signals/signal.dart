@@ -96,7 +96,7 @@ class Signal<T> implements ReadonlySignal<T> {
     // Eager delivery of current value (cold-start behaviour).
     try {
       callback(_value);
-    } catch (e) {
+    } catch (_) {
       // The delivery runs the caller's code, and it can throw (a derived
       // combinator's transform that disposes its scope and then touches a
       // signal the scope owned, for one). The registration was added before
@@ -172,7 +172,7 @@ class Signal<T> implements ReadonlySignal<T> {
     SignalSubscription sub2;
     try {
       sub2 = s2.listen((_) => sync());
-    } catch (e) {
+    } catch (_) {
       // s2.listen cleans its own registration (atomic subscribe); the
       // subscription taken on s1 above is still live and unreachable —
       // cancel it before propagating. Same cleanup the [Computed]

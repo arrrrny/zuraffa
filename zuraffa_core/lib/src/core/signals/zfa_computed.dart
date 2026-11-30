@@ -10,7 +10,7 @@ class ZfaComputed<T> implements ZfaReadonlySignal<T>, ZfaPropagationNode {
     for (final dep in _dependencies) {
       try {
         _subscriptions.add(dep.listen((_) => _markDirty()));
-      } catch (e) {
+      } catch (_) {
         for (final sub in _subscriptions) {
           sub.cancel();
         }
@@ -86,7 +86,7 @@ class ZfaComputed<T> implements ZfaReadonlySignal<T>, ZfaPropagationNode {
         _lastDelivered = _value;
         _hasDelivered = true;
       }
-    } catch (e) {
+    } catch (_) {
       _listeners.remove(listener);
       _listenerEpoch++;
       rethrow;

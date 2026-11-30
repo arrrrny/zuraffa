@@ -1,5 +1,5 @@
 import 'package:test/test.dart';
-import 'package:zuraffa/src/core/cancel_token.dart';
+import 'package:zuraffa_core/src/core/cancel_token.dart';
 import 'package:zuraffa/src/core/sync_config.dart';
 import 'package:zuraffa/src/core/sync_metadata.dart';
 import 'package:zuraffa/src/core/sync_operation.dart';

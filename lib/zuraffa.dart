@@ -127,14 +127,17 @@ import 'package:logging/logging.dart';
 // ============================================================
 
 /// Re-exported essential packages so users don't need separate dependencies
+// v8 kernel carve-out (issue #2260): the hand-written runtime kernel now
+// lives in zuraffa_core and is re-exported here so existing consumers keep
+// compiling unchanged. Deletion of the old generated duplicates is #2260's
+// follow-up; this PR only carves out + re-exports.
+export 'package:zuraffa_core/zuraffa_core.dart';
 export 'package:get_it/get_it.dart';
 export 'package:hive_ce/hive_ce.dart';
 
 /// Result type for type-safe success/failure handling
-export 'src/core/result.dart';
 
 /// Failure types for error classification
-export 'src/core/failure.dart';
 
 /// VM Service extension bridge — exposes UseCases as dart:developer extensions
 export 'src/core/api_bridge.dart';
@@ -143,7 +146,6 @@ export 'src/core/api_bridge.dart';
 export 'src/core/api_endpoint.dart';
 
 /// Cancellation token for cooperative cancellation
-export 'src/core/cancel_token.dart';
 
 /// Parameter types for UseCases
 ///
@@ -158,7 +160,6 @@ export 'src/core/cancel_token.dart';
 /// - [InitializationParams] - For repository/data source initialization
 /// - [Settings] - Custom settings
 /// - [Credentials] - Authentication credentials
-export 'src/core/params/index.dart';
 
 /// Partial type for partial updates
 export 'src/core/partial.dart';
@@ -240,9 +241,7 @@ export 'src/plugins/tdd/services/journal.dart'
         journalFileFingerprint;
 
 export 'src/core/generation/generation_context.dart';
-export 'src/core/context/file_system.dart';
-export 'src/core/context/context_store.dart';
-export 'src/core/context/progress_reporter.dart';
+
 export 'src/core/ast/ast_helper.dart';
 export 'src/core/ast/file_parser.dart';
 export 'src/core/ast/ast_modifier.dart';
@@ -315,12 +314,8 @@ export 'src/domain/usecase.dart';
 export 'src/domain/sync_usecase.dart';
 
 /// WatchUseCase for owner-bound reactive operations
-export 'src/core/usecase/watch_usecase.dart' show WatchUseCase;
-export 'src/core/usecase/watch_usecase_intent.dart' show WatchUseCaseIntent;
 
 /// Signals returned by WatchUseCase
-export 'src/core/signals/zfa_signal.dart'
-    show ZfaReadonlySignal, ZfaSignal, ZfaSignalSubscription;
 
 /// OsBackgroundTask for OS-scheduled background tasks wrapping workmanager
 export 'src/domain/os_background_task.dart';
@@ -374,29 +369,18 @@ export 'src/utils/test_utils.dart';
 // ============================================================
 
 /// Signal — zero-cost reactive primitive.
-export 'src/core/signals/signal.dart';
-export 'src/core/signals/computed.dart';
 
 /// SignalResult — reactive Result wrapper backed by Signal.
-export 'src/core/signals/signal_result.dart';
 
 /// ZuraffaUseCase — v6 UseCase contract with SignalResult return type.
-export 'src/core/usecase/zuraffa_usecase.dart';
 
 /// ZuraffaContext — lightweight correlation context carrier.
-export 'src/core/context/zuraffa_context.dart';
 
 /// ZfaContext — v8 chord-runtime context (cancellation, telemetry, cost,
 /// cascade depth, deadline).
-export 'src/core/context/zfa_context.dart';
-export 'src/core/context/cancellation_token.dart';
-export 'src/core/context/telemetry_span.dart';
-export 'src/core/context/zfa_cost_ledger.dart';
 
 /// ZfaReaction / ZfaReactionBus — typed, decoupled use case choreography with
 /// a `cascadeDepth` loop guard.
-export 'src/core/reactions/zfa_reaction.dart';
-export 'src/core/reactions/zfa_reaction_bus.dart';
 
 /// ZfaController — the lean v8 controller: a typed
 /// `dispatch(ZorphyIntent, ZfaContext)` loop over `domainState`/`uiState`
@@ -484,36 +468,15 @@ export 'src/dda/plugins/middleware/track_event_generator.dart';
 /// Typed onion middleware (ZFA-005) — pure-Dart core contract. These are the
 /// consumer-facing entry points; without this barrel export the feature ships
 /// as unreachable dead code (lean core barrel check, #1661).
-export 'src/core/middleware/zfa_middleware.dart'
-    show ZfaMiddleware, ZfaMiddlewareContext, NextUseCase;
-export 'src/core/middleware/middleware_pipeline.dart' show MiddlewarePipeline;
 
 /// Built-in typed onion middleware (ZFA-006): policy gating, timeout/retry,
 /// and telemetry-cost spans. Exported here so the feature is reachable to
 /// consumers (lean core barrel check, #1661).
-export 'src/core/middleware/policy_gate_middleware.dart'
-    show PolicyGateMiddleware, ZfaPolicyRule, ZfaPolicyDecision;
-export 'src/core/middleware/timeout_and_retry_middleware.dart'
-    show TimeoutAndRetryMiddleware;
-export 'src/core/middleware/telemetry_cost_middleware.dart'
-    show
-        TelemetryCostMiddleware,
-        ZfaIntentMetadata,
-        zfaIntentReplaySafe,
-        zfaIntentName,
-        zfaIntentDigest,
-        zfaIntentToWire;
 
 /// Pre-execution write-ahead journaling and crash-restart supervision
 /// (ZFA-015): the WAL journal, the journaling middleware, and the bounded
 /// supervisor. Exported here so the feature is reachable to consumers (lean
 /// core barrel check, #1661).
-export 'src/core/supervisor/zfa_wal_journal.dart'
-    show ZfaWalJournal, ZfaWalRecord, ZfaWalRecordType;
-export 'src/core/middleware/wal_replay_middleware.dart'
-    show WalReplayMiddleware;
-export 'src/core/supervisor/zfa_supervisor.dart'
-    show ZfaSupervisor, ZfaReplayHandler;
 
 /// DIGenerator — code_builder-based DI registration generation.
 export 'src/dda/plugins/di/di_generator.dart';
@@ -561,7 +524,6 @@ export 'src/core/state_vpc/zfa_ui_state.dart';
 // ZfaStore layer (ZFA-008) — descriptor-driven entity store, typed ZfaQuery<T>
 // and ZfaToggleIntent<T>, and the ZfaTypeRegistry that bridges T to its
 // generated ZorphyEntityDescriptor<T>.
-export 'src/core/store/index.dart';
 
 // MockScenarioPolicy (ZFA-014) — the closed @ZorphyUnion a mock-first ZfaStore
 // backend replays (nominal, failing, corruptBoundary, crashAfter).
@@ -575,17 +537,6 @@ export 'src/core/mock/mock_scenario_policy.dart';
 // import-resolution checker emit), and two bare same-name exports are an
 // ambiguous_export error — the #2153 precedent (ZfaMiddlewareContext) resolved
 // this collision class the same way.
-export 'src/core/cache_sync/cache_policy.dart'
-    show
-        ZfaCachePolicy,
-        ZfaCachePolicyNetworkOnly,
-        ZfaCachePolicyCacheFirst,
-        ZfaCachePolicyStaleWhileRevalidate,
-        ZfaCachePolicyOfflineFirst;
-export 'src/core/cache_sync/zfa_persistence_adapter.dart'
-    show ZfaPersistenceAdapter;
-export 'src/core/middleware/cache_and_persistence_middleware.dart'
-    show CacheAndPersistenceMiddleware;
 
 // Offline-first sync layer (ZFA-011) — the ZfaSyncOutbox that queues offline
 // `ZorphyPatch<T>` + `intentDigest()` mutations and the ZfaSyncWorker that
@@ -593,9 +544,6 @@ export 'src/core/middleware/cache_and_persistence_middleware.dart'
 // `conflictingPaths` / `composePatches` seam, emitting AppFailure.conflict on a
 // true field collision. Exported here so the feature is reachable to consumers
 // (lean core barrel check, #1661).
-export 'src/core/cache_sync/zfa_sync_outbox.dart'
-    show ZfaSyncOutbox, ZfaSyncEntry;
-export 'src/core/cache_sync/zfa_sync_worker.dart' show ZfaSyncWorker;
 
 // DualLayerPresenter — strict domain/view state separation.
 export 'src/state/presenter/dual_layer_presenter.dart';

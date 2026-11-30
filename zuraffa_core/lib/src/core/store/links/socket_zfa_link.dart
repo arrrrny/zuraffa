@@ -46,7 +46,7 @@ final class SocketZfaLink implements ZfaLink {
   Stream<ZfaLinkEnvelope> get incoming => _incoming ??= _decode();
 
   Stream<ZfaLinkEnvelope> _decode() {
-    final buffer = StringBuffer();
+    var buffer = '';
     return _socket
         .cast<List<int>>()
         .transform(utf8.decoder)
@@ -56,21 +56,20 @@ final class SocketZfaLink implements ZfaLink {
           // ZfaLinkBinding.start(). Valid chunked UTF-8 still decodes.
         })
         .asyncExpand((chunk) {
-          buffer.write(chunk);
-          final text = buffer.toString();
+          buffer += chunk;
+          final text = buffer;
           final lastNewline = text.lastIndexOf('\n');
           final String complete;
           if (lastNewline == -1) {
             complete = '';
           } else {
             complete = text.substring(0, lastNewline);
-            buffer.clear();
-            buffer.write(text.substring(lastNewline + 1));
+            buffer = text.substring(lastNewline + 1);
           }
           // Bound the unterminated remainder before it can grow without limit:
           // an oversized frame is rejected and the buffer reset, resynchronizing
           // on the next newline.
-          if (buffer.length > maxFrameLength) buffer.clear();
+          if (buffer.length > maxFrameLength) buffer = '';
           if (complete.isEmpty) {
             return const Stream<ZfaLinkEnvelope>.empty();
           }

@@ -1,7 +1,6 @@
 import 'dart:async';
 
-import 'failure.dart';
-import 'result.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 
 /// Observer for callback-based stream listening.
 ///

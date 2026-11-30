@@ -5,7 +5,7 @@ import 'package:path/path.dart' as p;
 
 import '../utils/file_utils.dart';
 import '../utils/project_flavor.dart';
-import '../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 
 /// Unified v5 configuration for Zuraffa.
 class ZfaConfig {

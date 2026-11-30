@@ -1,6 +1,6 @@
 import 'package:path/path.dart' as p;
 
-import '../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../core/dependencies/dependency_wirer.dart';
 
 /// The framework flavor of the *target* project being generated into.

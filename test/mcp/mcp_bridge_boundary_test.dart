@@ -12,12 +12,12 @@ library;
 import 'dart:convert';
 
 import 'package:test/test.dart';
-import 'package:zuraffa/src/core/context/zfa_context.dart';
-import 'package:zuraffa/src/core/failure.dart';
-import 'package:zuraffa/src/core/reactions/zfa_reaction_bus.dart';
-import 'package:zuraffa/src/core/result.dart';
-import 'package:zuraffa/src/core/store/index.dart';
-import 'package:zuraffa/src/core/usecase/usecase.dart';
+import 'package:zuraffa_core/src/core/context/zfa_context.dart';
+import 'package:zuraffa_core/src/core/failure.dart';
+import 'package:zuraffa_core/src/core/reactions/zfa_reaction_bus.dart';
+import 'package:zuraffa_core/src/core/result.dart';
+import 'package:zuraffa_core/src/core/store/index.dart';
+import 'package:zuraffa_core/src/core/usecase/usecase.dart';
 import 'package:zuraffa/src/mcp/mcp_intent_registry.dart';
 import 'package:zuraffa/src/mcp/mcp_store_inspector.dart';
 import 'package:zorphy_annotation/zorphy_annotation.dart';

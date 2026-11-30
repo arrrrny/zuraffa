@@ -2,7 +2,7 @@ import 'package:dart_style/dart_style.dart';
 
 import '../core/transaction/file_operation.dart';
 import '../core/transaction/generation_transaction.dart';
-import '../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../models/generated_file.dart';
 
 class FileUtils {

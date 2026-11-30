@@ -56,7 +56,7 @@ final Timeout _suiteTimeout = Timeout(
 const String _usecaseSource = '''
 import 'package:get_it/get_it.dart';
 
-import 'package:zuraffa/src/core/cancel_token.dart';
+import 'package:zuraffa_core/src/core/cancel_token.dart';
 import 'package:zuraffa/src/domain/usecase.dart';
 
 /// The host service-locator global the generated tool resolves through.

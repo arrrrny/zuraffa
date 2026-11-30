@@ -9,7 +9,7 @@
 /// Pure-Dart (no Flutter dependency) per spec 014-pure-dart-core-split.
 library;
 
-import '../result.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import 'benchmark_contract.dart';
 
 /// Error codes returned by [BenchmarkRegistry] operations.

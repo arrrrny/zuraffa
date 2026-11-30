@@ -20,7 +20,7 @@ import 'capabilities/cut_slice_capability.dart';
 import 'capabilities/compose_slice_capability.dart';
 import 'capabilities/slice_check_capability.dart';
 import 'capabilities/slice_worktree_capability.dart';
-import '../../core/context/progress_reporter.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import 'capabilities/merge_slice_capability.dart';
 import 'capabilities/export_slice_capability.dart';
 import 'capabilities/verify_slice_capability.dart';

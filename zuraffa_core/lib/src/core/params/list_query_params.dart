@@ -1,5 +1,5 @@
 import 'package:zorphy_annotation/zorphy_annotation.dart';
-import 'package:zuraffa/src/core/params/index.dart';
+import 'index.dart';
 
 part 'list_query_params.zorphy.dart';
 
@@ -108,7 +108,7 @@ extension ListQueryParamsExtension on ListQueryParams {
       if (sort != null) {
         parts.add('st:${sort.hashCode}_');
       }
-    } catch (e) {
+    } catch (_) {
       // Fallback to a simple string if fields are missing or different
       parts.add(toString());
     }
