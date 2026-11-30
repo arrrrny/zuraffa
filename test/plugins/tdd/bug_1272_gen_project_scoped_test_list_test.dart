@@ -62,8 +62,9 @@ void main() {
     tmp = Directory.systemTemp.createTempSync('bug1272_');
     monorepo = Directory(p.join(tmp.path, 'monorepo'))
       ..createSync(recursive: true);
-    File(p.join(monorepo.path, 'pubspec.yaml'))
-        .writeAsStringSync('name: monorepo\nenvironment:\n  sdk: ^3.0.0\n');
+    File(
+      p.join(monorepo.path, 'pubspec.yaml'),
+    ).writeAsStringSync('name: monorepo\nenvironment:\n  sdk: ^3.0.0\n');
 
     // Decoy 1: example/specs/004-login-ui — the 7-column schema from
     // the issue report (a row gen must NEVER read under --project).
@@ -105,13 +106,15 @@ void main() {
     // The real project: apps/login_demo with its OWN specs tree.
     projectRoot = Directory(p.join(monorepo.path, 'apps', 'login_demo'))
       ..createSync(recursive: true);
-    File(p.join(projectRoot.path, 'pubspec.yaml'))
-        .writeAsStringSync('name: login_demo\nenvironment:\n  sdk: ^3.0.0\n');
+    File(
+      p.join(projectRoot.path, 'pubspec.yaml'),
+    ).writeAsStringSync('name: login_demo\nenvironment:\n  sdk: ^3.0.0\n');
     final projectTdd = Directory(
       p.join(projectRoot.path, 'specs', feature, 'tdd'),
     )..createSync(recursive: true);
-    File(p.join(projectTdd.parent.path, 'spec.md'))
-        .writeAsStringSync('# Spec\n\n- **FR-007**: logs the user in\n');
+    File(
+      p.join(projectTdd.parent.path, 'spec.md'),
+    ).writeAsStringSync('# Spec\n\n- **FR-007**: logs the user in\n');
     File(p.join(projectTdd.path, 'test-list.md')).writeAsStringSync('''
 # Test List: $feature
 

@@ -65,7 +65,9 @@ void main() {
   group('DeleteTodoUseCase', () {
     final tTodo = TodoMockData.sampleTodo;
     test('should call repository.delete and return result', () async {
-      final result = await useCase.call(DeleteParams<int>.fromTrusted(id: tTodo.id));
+      final result = await useCase.call(
+        DeleteParams<int>.fromTrusted(id: tTodo.id),
+      );
       expect(result.isSuccess, true);
     });
     test('should return Failure when repository throws', () async {
