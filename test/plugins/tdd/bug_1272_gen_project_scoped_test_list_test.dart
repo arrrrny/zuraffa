@@ -39,7 +39,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:zuraffa/src/plugins/tdd/commands/gen_command.dart';
+import 'package:zuraffa/src/plugins/tdd/commands/gen_support.dart';
 
 import '../../helpers/run_zfa_source.dart';
 
@@ -62,9 +62,8 @@ void main() {
     tmp = Directory.systemTemp.createTempSync('bug1272_');
     monorepo = Directory(p.join(tmp.path, 'monorepo'))
       ..createSync(recursive: true);
-    File(
-      p.join(monorepo.path, 'pubspec.yaml'),
-    ).writeAsStringSync('name: monorepo\nenvironment:\n  sdk: ^3.0.0\n');
+    File(p.join(monorepo.path, 'pubspec.yaml'))
+        .writeAsStringSync('name: monorepo\nenvironment:\n  sdk: ^3.0.0\n');
 
     // Decoy 1: example/specs/004-login-ui — the 7-column schema from
     // the issue report (a row gen must NEVER read under --project).
@@ -106,15 +105,13 @@ void main() {
     // The real project: apps/login_demo with its OWN specs tree.
     projectRoot = Directory(p.join(monorepo.path, 'apps', 'login_demo'))
       ..createSync(recursive: true);
-    File(
-      p.join(projectRoot.path, 'pubspec.yaml'),
-    ).writeAsStringSync('name: login_demo\nenvironment:\n  sdk: ^3.0.0\n');
+    File(p.join(projectRoot.path, 'pubspec.yaml'))
+        .writeAsStringSync('name: login_demo\nenvironment:\n  sdk: ^3.0.0\n');
     final projectTdd = Directory(
       p.join(projectRoot.path, 'specs', feature, 'tdd'),
     )..createSync(recursive: true);
-    File(
-      p.join(projectTdd.parent.path, 'spec.md'),
-    ).writeAsStringSync('# Spec\n\n- **FR-007**: logs the user in\n');
+    File(p.join(projectTdd.parent.path, 'spec.md'))
+        .writeAsStringSync('# Spec\n\n- **FR-007**: logs the user in\n');
     File(p.join(projectTdd.path, 'test-list.md')).writeAsStringSync('''
 # Test List: $feature
 
@@ -147,14 +144,14 @@ void main() {
   group('gen — test-list scope rejection contract (unit, #1272)', () {
     test('a plain feature name is accepted', () {
       expect(
-        GenCommand.testListScopeRejection(projectRoot.path, feature),
+        GenSupport.testListScopeRejection(projectRoot.path, feature),
         isNull,
       );
     });
 
     test('a reference normalizing outside the project root is rejected '
         '(containment — the remediation)', () {
-      final rejection = GenCommand.testListScopeRejection(
+      final rejection = GenSupport.testListScopeRejection(
         projectRoot.path,
         '../../../example/specs/004-login-ui',
       );
@@ -165,7 +162,7 @@ void main() {
 
     test('the root-level specs tree is ALSO outside the --project root '
         '(the escape target being valid does not matter)', () {
-      final rejection = GenCommand.testListScopeRejection(
+      final rejection = GenSupport.testListScopeRejection(
         projectRoot.path,
         '../../../specs/$feature',
       );
@@ -175,7 +172,7 @@ void main() {
 
     test('a path-shaped reference that stays inside the root is still '
         'rejected (segment shape — the house contract)', () {
-      final rejection = GenCommand.testListScopeRejection(
+      final rejection = GenSupport.testListScopeRejection(
         projectRoot.path,
         'specs/$feature',
       );
@@ -186,15 +183,15 @@ void main() {
 
     test('bare dot segments are rejected', () {
       expect(
-        GenCommand.testListScopeRejection(projectRoot.path, '.'),
+        GenSupport.testListScopeRejection(projectRoot.path, '.'),
         contains('invalid --feature'),
       );
       expect(
-        GenCommand.testListScopeRejection(projectRoot.path, '..'),
+        GenSupport.testListScopeRejection(projectRoot.path, '..'),
         contains('outside the project root'),
       );
       expect(
-        GenCommand.testListScopeRejection(projectRoot.path, r'..\x'),
+        GenSupport.testListScopeRejection(projectRoot.path, r'..\x'),
         isNotNull,
       );
     });
