@@ -132,7 +132,7 @@ RedClassification classify(RunRecord record) {
 // ---------------------------------------------------------------------
 // Transcript grammar (dart test / flutter test share package:test's
 // reporter). Anchored to real captured output; see
-// test/plugins/tdd/red_classifier_test.dart for the fixtures.
+// the red_classifier test fixtures for the corpus.
 // ---------------------------------------------------------------------
 
 final RegExp _progressLine = RegExp(

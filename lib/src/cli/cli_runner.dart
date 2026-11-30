@@ -22,6 +22,7 @@ import '../commands/plugin_command.dart' as plugincmd;
 import '../commands/make_command.dart';
 import '../commands/doctor_command.dart';
 import '../commands/proof_command.dart';
+import '../commands/verify_command.dart';
 import '../commands/provenance_command.dart';
 import '../commands/migrate_command.dart';
 import '../commands/update_command.dart';
@@ -243,6 +244,7 @@ class CliRunner {
     _runner.addCommand(BudgetCommand());
     _runner.addCommand(DoctorCommand());
     _runner.addCommand(ProofCommand());
+    _runner.addCommand(VerifyCommand());
     _runner.addCommand(ProvenanceCommand());
     _runner.addCommand(MigrateCommand());
     _runner.addCommand(BuildCommand());

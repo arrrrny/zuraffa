@@ -1,7 +1,7 @@
 ---
 name: speckit-tdd-plan
-description: Derive the feature's test list by delegating to zfa tdd plan (deterministic
-  engine); falls back to LLM-guided derivation only when zfa is unavailable
+description: Derive the feature's test list from spec.md and plan.md (LLM-guided) —
+  outer acceptance behaviors and inner unit behaviors, each traced to its criterion
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
   author: d0whc3r
@@ -10,11 +10,14 @@ metadata:
 
 # Tdd Plan Skill
 
-# TDD Plan (zfa-delegating)
+# TDD Plan (LLM-guided derivation)
 
-Turn this feature's specification into a **test list**. When this project is
-zuraffa-wired, derivation is **deterministic** — dispatch to `zfa tdd plan`.
-The LLM never re-derives what zfa already derives.
+Turn this feature's specification into a **test list**. Derivation is
+LLM-guided: read the spec and plan, extract acceptance criteria as outer-loop
+behaviors and functional requirements as inner-loop unit behaviors, trace each
+to its criterion, and write the test list. (Issue #2169 removed the
+`zfa tdd plan` engine; the deterministic `zfa verify` is an evidence/audit
+pass, not the planner — see `/speckit.tdd.verify`.)
 
 ## User Input
 
@@ -22,108 +25,46 @@ The LLM never re-derives what zfa already derives.
 $ARGUMENTS
 ```
 
-## Step 0 — Engine detection
+## Step 0 — Resolve the feature
 
-Check whether zfa can drive this project:
-
-```bash
-zfa --version 2>/dev/null && test -f .zfa.json && echo "ZFA_OK" || echo "ZFA_MISSING"
-```
-
-- `ZFA_OK` → **Step 1** (deterministic dispatch)
-- `ZFA_MISSING` → this project is not zuraffa-wired; fall back to the
-  LLM-guided derivation in "Fallback Path" below.
-
-## Step 1 — Resolve the feature
-
-Follow the standard feature resolution:
-- Feature directory from input argument, or
+- Feature directory from the input argument, or
 - `.specify/feature.json` → `feature_directory`, or
 - `check-prerequisites.sh --json --paths-only`
 
-Set `FEATURE_DIR` to the resolved feature directory (the path `zfa tdd
-plan` must receive — e.g. `specs/003-user-auth`, `.specify/bugs/<slug>`,
-or an absolute path) and `FEATURE_SLUG` to its directory name (e.g.
-`003-user-auth`) for reporting. Write `feature_directory` to
-`.specify/feature.json` if not already pinned.
+Set `FEATURE_DIR` to the resolved feature directory (e.g.
+`specs/003-user-auth`, `.specify/bugs/<slug>`, or an absolute path) and
+`FEATURE_SLUG` to its directory name for reporting. Write
+`feature_directory` to `.specify/feature.json` if not already pinned.
 
-### Supported feature-reference shapes (issue #1182)
+## Step 1 — Derive the test list
 
-`zfa tdd plan` accepts any of these — pass the reference VERBATIM, no
-symlink bridge needed:
+Read `FEATURE_DIR/spec.md` and `FEATURE_DIR/plan.md`, then write
+`FEATURE_DIR/tdd/test-list.md`:
 
-| Shape | Resolves to | Use for |
-|-------|-------------|---------|
-| `<name>` | `<root>/specs/<name>` | regular features |
-| `specs/<name>` | `<root>/specs/<name>` | regular features (path form) |
-| `.specify/bugs/<slug>` | `<root>/.specify/bugs/<slug>` | BUG features (spec-whole TDD mode) |
-| an absolute path | that directory | any feature outside `specs/` |
+1. **Outer behaviors** — one per acceptance criterion (user-visible,
+   end-to-end). Trace each to its AC id.
+2. **Inner behaviors** — one per functional requirement (unit-level).
+   Trace each to its FR id.
+3. Each behavior gets a stable id, a one-line statement, and its trace.
+4. Seed `FEATURE_DIR/tdd/cycle-log.md` with a baseline entry if absent.
 
-For a bug, dispatch with the pinned `feature_directory` value as-is:
-`zfa tdd plan ".specify/bugs/$SLUG"`. Artifacts (test-list.md,
-traceability.md) are written beside the resolved spec — inside the bug
-directory — never under `specs/`.
+## Step 2 — Sync tasks.md
 
-### Supported feature-reference shapes (issue #1182)
+Update `tasks.md` so every behavior has its test task **before** its
+implementation task, and mark test tasks mandatory:
 
-`zfa tdd plan` accepts any of these — pass the reference VERBATIM, no
-symlink bridge needed:
+1. For each PENDING behavior, ensure a task exists with a `[behavior: <id>]`
+   marker; insert before the corresponding implementation task if missing.
+2. Mark behavior tasks as mandatory (never skippable).
+3. Preserve existing task ids, checkbox states, and format.
 
-| Shape | Resolves to | Use for |
-|-------|-------------|---------|
-| `<name>` | `<root>/specs/<name>` | regular features |
-| `specs/<name>` | `<root>/specs/<name>` | regular features (path form) |
-| `.specify/bugs/<slug>` | `<root>/.specify/bugs/<slug>` | BUG features (spec-whole TDD mode) |
-| an absolute path | that directory | any feature outside `specs/` |
+## Step 3 — Report
 
-For a bug, dispatch with the pinned `feature_directory` value as-is:
-`zfa tdd plan ".specify/bugs/$SLUG"`. Artifacts (test-list.md,
-traceability.md) are written beside the resolved spec — inside the bug
-directory — never under `specs/`.
+Report: test-list path, acceptance/unit behavior counts, how many trace to
+FRs vs ACs, and tasks inserted/reordered in tasks.md.
 
-## Step 2 — Dispatch to zfa
+## Notes
 
-```bash
-zfa tdd plan "$FEATURE_DIR" 2>&1
-```
-
-Interpret the exit code:
-
-| Exit | Meaning | Action |
-|------|---------|--------|
-| 0 | Plan written | Read the emitted test-list, report counts, proceed to tasks.md sync (Step 3) |
-| 1 | Derivation stopped honestly (gap found) | Report the gap verbatim; do NOT paper over it |
-| 2 | Grammar/parse error in the spec | Report the offending line; suggest spec fix |
-| 3 | Template version drift | Report the fix line; suggest extension install/upgrade |
-| other | Runner error | Report verbatim; do not retry blindly |
-
-## Step 3 — Sync tasks.md
-
-After zfa emits the test list, update `tasks.md` so every behavior has its
-test task **before** its implementation task, and mark test tasks mandatory.
-This is bookkeeping around zfa's output — the LLM does this part:
-
-1. Read `FEATURE_DIR/tdd/test-list.md` (zfa's output).
-2. For each PENDING behavior, ensure a task exists in `tasks.md` with a
-   `[behavior: <id>]` marker; insert before the corresponding implementation
-   task if missing.
-3. Mark behavior tasks as mandatory (never skippable).
-4. Preserve existing task ids, checkbox states, and format.
-
-## Step 4 — Report
-
-Report: test-list path, acceptance/unit/widget behavior counts, how many
-trace to FRs vs ACs, tasks inserted/reordered in tasks.md, and any zfa
-verdict worth the user's attention.
-
-## Fallback Path (LLM-guided, non-zuraffa projects only)
-
-When zfa is unavailable, derive the test list yourself following the
-original LLM-guided workflow: read spec.md and plan.md, extract acceptance
-criteria as outer-loop behaviors and functional requirements as inner-loop
-unit behaviors, trace each to its criterion, write
-`FEATURE_DIR/tdd/test-list.md`, seed `FEATURE_DIR/tdd/cycle-log.md` with a
-baseline entry, and reorder tasks.md as in Step 3.
-
-Never use the fallback when zfa is available — deterministic derivation is
-the contract.
+- Never invent requirements: every behavior traces to a real AC or FR.
+- Artifacts (test-list.md, cycle-log.md) live beside the resolved spec —
+  inside a bug directory for a bug, never under `specs/`.

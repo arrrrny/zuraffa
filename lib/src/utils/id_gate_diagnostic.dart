@@ -2,7 +2,7 @@
 /// refuses an id-less entity BEFORE generation.
 ///
 /// `zfa make` (lib/src/commands/make_command.dart) and the tdd make path
-/// (lib/src/plugins/tdd/commands/make_command.dart) must print this text
+/// (the make command) must print this text
 /// VERBATIM — the tdd suites pin their copy word-for-word. Living in one
 /// place is what keeps the two surfaces from drifting when a hint's flag
 /// or wording changes.

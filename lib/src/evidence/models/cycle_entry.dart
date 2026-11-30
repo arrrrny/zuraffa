@@ -99,7 +99,7 @@ class CycleLogEntry {
 
   /// The registry-recorded path of the test that produced this entry.
   /// For refactor entries this is the suite scope the command re-proved
-  /// green (e.g. `test/plugins/tdd/`).
+  /// green (e.g. under `test/`).
   final String testPath;
 
   /// ISO-8601 UTC timestamp of the run.

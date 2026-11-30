@@ -1,7 +1,8 @@
 ---
 name: speckit-tdd-verify
-description: Audit TDD discipline by delegating to zfa tdd verify (mutation testing,
-  evidence integrity); the LLM interprets the verdict and drives remediation
+description: Audit the change by delegating to the deterministic zfa verify pass
+  (contract-seam discovery + verify.v1 receipt); the LLM interprets the receipt and
+  drives remediation
 compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
   author: d0whc3r
@@ -10,10 +11,15 @@ metadata:
 
 # Tdd Verify Skill
 
-# TDD Verify (zfa-delegating)
+# Verify (zfa-verify-delegating)
 
-Audit the feature's TDD discipline and test strength. When this project is
-zuraffa-wired, the audit is **deterministic** — dispatch to `zfa tdd verify`.
+Audit the change's contract surface and test discipline. When this project is
+zuraffa-wired, the pass is **deterministic** — dispatch to `zfa verify`
+(issue #2169). It discovers the v8 contract seams (`@ZorphyIntent`
+archetypes, `.fromWire` decode constructors, `zuraffa_ui`/`skin`
+`contractId`s, and `ZfaSignal` leak seams) and writes one `verify.v1`
+receipt to `.zfa/receipts/verify.v1.json`. The run is a pure function of the
+tree — no wall-clock, no host load — so the receipt is reproducible.
 
 ## User Input
 
@@ -32,51 +38,40 @@ zfa --version 2>/dev/null && test -f .zfa.json && echo "ZFA_OK" || echo "ZFA_MIS
 - `ZFA_OK` → Step 1
 - `ZFA_MISSING` → fall back to the original LLM-guided audit
 
-## Step 1 — Resolve the feature
-
-Standard resolution: input → `.specify/feature.json` → prerequisites script.
-
-## Step 2 — Dispatch to zfa
+## Step 1 — Dispatch to zfa
 
 ```bash
-zfa tdd verify --feature "$FEATURE_SLUG" 2>&1
+zfa verify --json 2>&1
 ```
 
-## Step 3 — Interpret the verdict
+## Step 2 — Interpret the receipt
 
-zfa writes `FEATURE_DIR/tdd/verification.md` with a gate verdict.
+`zfa verify` writes `.zfa/receipts/verify.v1.json` and prints a summary.
 
-### Gate `passed` (exit 0)
+### Receipt written (exit 0)
 
-Report: killed/survived/timed_out mutant counts, restoration verified, the
-verification path. Feature's TDD discipline is proven.
+Report the seam counts (intents / fromWire / contractIds / signals) and the
+receipt path. The contract surface is accounted for; the receipt is the
+evidence.
 
-### Gate `preflight_red` (non-zero)
+### Non-zero exit
 
-The suite is red — verify refuses to audit a red suite (correct gate).
-Report the failing tests, send the user back to `/speckit.tdd.run`.
+The pass could not write a receipt. Report the error verbatim; this is an
+infrastructure problem, not a finding.
 
-### Mutation survived (exit 1)
+## Step 3 — Remediation loop (when a seam is unexpected)
 
-At least one mutant survived — a test is weak. Report the per-mutant table
-from verification.md with the `--> fix:` pointer to the weak test. Unless
-`--no-tasks`, append remediation tasks to `tasks.md` (one per surviving
-mutant: "strengthen <test> to kill <mutant>").
-
-### Exit 2 or 3
-
-Grammar or contract drift. Report verbatim.
-
-## Step 4 — Remediation loop (when FAIL)
-
-1. Append remediation tasks to `tasks.md` (one per finding).
-2. Drive them through `/speckit.tdd.run` (they pick up as new behaviors).
-3. Re-run this command.
-4. Cap: 3 remediation passes; report the verdict each pass.
+1. Inspect the receipt for seams that should not exist (e.g. a `.fromWire`
+   declared under `domain/`, a `bool` behavior flag without
+   `@ZorphyDomainBool()` — see `lib/src/proof/boundary_hygiene_auditor.dart`).
+2. Append remediation tasks to `tasks.md` (one per finding).
+3. Drive them through `/speckit.tdd.run`.
+4. Re-run `zfa verify`.
+5. Cap: 3 remediation passes; report the receipt each pass.
 
 ## Fallback Path (non-zuraffa projects)
 
 Run the original LLM-guided audit: check test-first evidence in git history,
-red-phase evidence in cycle-log, test-smell rubric, mutation testing on
-changed files, acceptance-criteria coverage; write verification.md with
-verdict and remediation tasks.
+red-phase evidence in the cycle log, the test-smell rubric, mutation testing
+on changed files, and acceptance-criteria coverage; write a verification
+report with the verdict and remediation tasks.

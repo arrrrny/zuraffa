@@ -50,7 +50,7 @@ class PubspecDevDependenciesPatcher {
   // `test` to Flutter projects.
   //
   // Bug #755: `mutation_test` was pinned at `^1.0.0`, but the toolchain's
-  // own MutationVerifier (lib/src/plugins/tdd/services/mutation_verifier
+  // own MutationVerifier (the mutation verifier service
   // .dart:235,255) parses v1.8.0+ reports — the generated baseline was
   // internally inconsistent out of the box. Bumped to `^1.8.0` so the
   // pin matches the verifier. `coverage` bumped to `^1.15.1` (current

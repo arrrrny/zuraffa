@@ -37,18 +37,18 @@ zfa --version 2>/dev/null && test -f .zfa.json && echo "ZFA_OK" || echo "ZFA_MIS
 For **each** command the profile records, run it once and record the actual
 observed behavior. Never write a command you have not proven.
 
-### ZFA_OK projects — record the zfa engine
+### ZFA_OK projects — record the toolchain
 
 | Profile key | Command to prove |
 |-------------|------------------|
-| single_test | `zfa tdd verify-red <behavior> --feature <f>` (certifies one test red) |
-| full_suite | `flutter test` (what zfa's gates invoke under the hood) |
+| single_test | `dart test <file>` (runs one test file) |
+| full_suite | `flutter test` / `dart run tools/run_fast_suite.dart` |
 | build | `zfa build` |
-| loop | `zfa tdd run <feature> --timeout 25` |
-| verify | `zfa tdd verify --feature <feature>` |
+| loop | LLM-guided red-green-refactor (`/speckit.tdd.run`, issue #2169) |
+| verify | `zfa verify --json` (deterministic contract-seam receipt) |
 
-Prove each: run `zfa tdd init` (idempotent baseline), `zfa build` (codegen
-works), `flutter test` (day-zero suite green).
+Prove each: run `zfa build` (codegen works), the fast suite (day-zero green),
+and `zfa verify` (writes `.zfa/receipts/verify.v1.json`).
 
 ### ZFA_MISSING projects — detect the raw stack
 
