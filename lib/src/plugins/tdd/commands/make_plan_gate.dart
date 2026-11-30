@@ -280,7 +280,7 @@ class MakePlanGate {
   /// (`-n Name`) and joined (`-n=Name`) argv shapes the real CLI parses
   /// are recognized ([flagValue]).
   String? entityCreateStepName(List<String> args) {
-    if (args.length < 4) return null;
+    if (args.length < 3) return null;
     if (args[0] != 'entity' || args[1] != 'create') return null;
     return flagValue(args, '-n');
   }

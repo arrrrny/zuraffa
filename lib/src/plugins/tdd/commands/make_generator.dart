@@ -850,6 +850,15 @@ class MakeGenerator {
       // never a silent pass).
       // -------------------------------------------------------------
       RecertGuardPlan? recert;
+      // Spec 1529 / CodeRabbit finding on this head: the cached post-run
+      // transcript is the behavior's OWN test only. Reusing it is sound
+      // exactly when the guard would otherwise run nothing beyond that
+      // test — the `postRunTranscript` plan, or a whole-tree scope whose
+      // entire tree IS the own test (a single test file). A `fullSuite`
+      // plan that covers OTHER tests (a shared write, an unprovable
+      // fingerprint, or a whole-tree scope over many files) must run the
+      // live suite so a previously-green neighbor failure is observed.
+      var wholeTreeIsOwnTestOnly = false;
       try {
         if (writeProbe != null && declaredWriteSet != null) {
           final changed = await SourceWriteProbe.changedSince(
@@ -862,6 +871,8 @@ class MakeGenerator {
             writtenFiles: declaredWriteSet,
             ownTestPath: MakeTestRunner.relPosix(testPath, cwd),
           );
+          wholeTreeIsOwnTestOnly =
+              scope.coversWholeTree && scope.inScope.length <= 1;
           final fingerprintNow = await const CorpusBaselineCache()
               .dependencyFingerprint(cwd);
           recert = planGuardRecert(
@@ -904,17 +915,23 @@ class MakeGenerator {
           capturedAt: DateTime.now().toUtc().toIso8601String(),
         );
         if (scopedGuard.parseable &&
-            recert?.mode != RecertGuardMode.scopedRun) {
+            (recert?.mode == RecertGuardMode.postRunTranscript ||
+                wholeTreeIsOwnTestOnly)) {
           print(
             '   suite guard: scoped single-test result (issue #741 '
             'baseline cache)',
           );
           guardSnap = scopedGuard;
         } else if (scopedGuard.parseable) {
+          // The transcript is parseable but the plan does NOT authorize
+          // reusing it (a `fullSuite` proof, a `scopedRun` over importers,
+          // or an uncomputable plan): fall through to the live suite /
+          // scoped run so a previously-green test outside the target is
+          // still observed (CodeRabbit finding on this head).
           print(
             '   suite guard: the scoped single-test transcript is '
-            'superseded — the trimmed re-certification run must also '
-            'cover the importer test(s) (spec 1529)',
+            'superseded — the re-certification plan requires a live run '
+            '(spec 1529)',
           );
         } else {
           print(
