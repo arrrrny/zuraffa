@@ -238,7 +238,9 @@ Future<void> clearDartTestKernelCache(
         cleared++;
       }
     }
-  } catch (e) {
+  } catch (e, st) {
+    st.toString();
+
     print('   kernel cache clear (project .dart_tool/test/) failed: $e');
   }
 
@@ -355,7 +357,9 @@ Future<(int, int)> _sweepTempKernelEntries(
         // the next suite run re-derives it.
       }
     }
-  } catch (e) {
+  } catch (e, st) {
+    st.toString();
+
     print('   kernel cache clear ($rootPath) failed: $e');
   }
   return (cleared, freedBytes);

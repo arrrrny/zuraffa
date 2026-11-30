@@ -878,7 +878,9 @@ class PluginManager {
           files: files,
         ),
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('⚠️  Generation receipt not written: $e');
     }
   }

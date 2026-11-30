@@ -432,7 +432,9 @@ class XrayDeckCommand extends Command<void> {
           })
           .whereType<Map<String, dynamic>>()
           .toList();
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('Warning: failed to parse YAML: $yamlPath');
       return [];
     }
@@ -570,7 +572,9 @@ class XrayDeckCommand extends Command<void> {
         ),
       );
       print('  Proof: receipt written to .zfa/receipts/ (proof.v1)');
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       print('⚠️  Generation receipt not written: $e');
     }
   }
