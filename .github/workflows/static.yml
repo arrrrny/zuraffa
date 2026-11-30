@@ -8,6 +8,7 @@ on:
       - 'website/**'
       - '.zread/**'
       - 'tools/sync-website-docs.sh'
+      - 'tools/build-package-docs.sh'
       - '.github/workflows/static.yml'
   workflow_dispatch:
 
@@ -23,11 +24,27 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Bounds the added npm ci + Astro builds per package: a stalled registry or
+    # hung build must fail here, not ride the 6-hour job ceiling.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      
+
+      - uses: actions/setup-node@v4
+        with:
+          # Pin the Node floor the package sites' lockfiles declare (astro
+          # 7.4.13 + @astrojs/* peers: engines.node >=22.23.4), so this publish
+          # build matches the packages' own docs gate instead of the runner image.
+          node-version: "22.23.4"
+
       - name: Sync docs from zread wiki
         run: bash tools/sync-website-docs.sh
+
+      - name: Build package docs subpaths (Astro + Starlight)
+        # Each public package carries a Starlight site built to its own subpath
+        # (zuraffa.com/<package>/). The build script checks each package repo out,
+        # runs its docs build, and copies dist/ into website/static/<package>/.
+        run: bash tools/build-package-docs.sh
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
