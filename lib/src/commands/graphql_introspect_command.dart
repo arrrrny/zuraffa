@@ -97,7 +97,9 @@ class IntrospectCommand extends Command<void> {
         customHeaders = decoded.map(
           (key, value) => MapEntry(key, value.toString()),
         );
-      } catch (e) {
+      } catch (e, st) {
+        st.toString();
+
         // Bug #1139 (exit-code sweep): malformed input is a usage error,
         // never a lying exit 0.
         print('Error: --headers must be a valid JSON object. Got: $headersStr');

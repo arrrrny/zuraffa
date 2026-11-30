@@ -651,7 +651,9 @@ class SimulateInitCommand extends Command<void> {
     } on WorldManifestError catch (e) {
       print('SIMULATE init -> RED (${e.message})');
       exitCode = 1;
-    } on _UsageError catch (e) {
+    } on _UsageError catch (e, st) {
+      st.toString();
+
       print('❌ ${e.message}');
       exitCode = ExitProtocol.usage;
     }
@@ -945,7 +947,9 @@ class SimulateRunCommand extends Command<void> {
     } on WorldProgramError catch (e) {
       print('SIMULATE run -> RED (${e.message})');
       exitCode = 1;
-    } on _UsageError catch (e) {
+    } on _UsageError catch (e, st) {
+      st.toString();
+
       print('❌ ${e.message}');
       exitCode = ExitProtocol.usage;
     }
@@ -1117,7 +1121,9 @@ class SimulateReplayCommand extends Command<void> {
     } on WorldProgramError catch (e) {
       print('SIMULATE replay -> RED (${e.message})');
       exitCode = 1;
-    } on _UsageError catch (e) {
+    } on _UsageError catch (e, st) {
+      st.toString();
+
       print('❌ ${e.message}');
       exitCode = ExitProtocol.usage;
     }
@@ -1213,7 +1219,9 @@ class SimulateCertifyCommand extends Command<void> {
     } on WorldManifestError catch (e) {
       print('SIMULATE certify -> RED (${e.message})');
       exitCode = 1;
-    } on _UsageError catch (e) {
+    } on _UsageError catch (e, st) {
+      st.toString();
+
       print('❌ ${e.message}');
       exitCode = ExitProtocol.usage;
     }
@@ -1337,7 +1345,9 @@ class SimulateVerifyWorldCommand extends Command<void> {
     } on WorldManifestError catch (e) {
       print('verify-world -> RED (${e.message})');
       exitCode = 1;
-    } on _UsageError catch (e) {
+    } on _UsageError catch (e, st) {
+      st.toString();
+
       print('❌ ${e.message}');
       exitCode = ExitProtocol.usage;
     }

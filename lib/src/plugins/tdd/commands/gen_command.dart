@@ -420,7 +420,9 @@ class GenCommand extends Command<void> {
         i18nExpansion: i18nExpansion,
         deadline: deadline,
       );
-    } on GenFlowTimeout catch (e) {
+    } on GenFlowTimeout catch (e, st) {
+      st.toString();
+
       // Misfire-stop, #742 house pattern (make_command): the
       // classification is printed ONCE through the capturable stdout
       // channel and the command exits 1 — no stderr duplication and no

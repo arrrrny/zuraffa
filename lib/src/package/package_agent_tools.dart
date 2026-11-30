@@ -123,7 +123,9 @@ class PackageUseCaseTool<T extends Object> implements McpTool {
       final usecase = container.get<T>();
       final result = await invoke(usecase, arguments);
       return McpToolResult(text: result?.toString() ?? 'null');
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       return McpToolResult.error('Package usecase tool "$name" failed: $e');
     }
   }

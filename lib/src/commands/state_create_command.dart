@@ -436,7 +436,9 @@ class StateCreateCommand extends Command<void> {
         ),
       );
       paths.add(_projectRelativePosix(written.path, root));
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // Provenance is best-effort at this layer (the artifact already
       // exists); loud warning, never a failed generation.
       print('⚠️  Generation receipt not written: $e');

@@ -186,7 +186,9 @@ class ViewCommand extends Command<void> {
     _Resolved? resolved;
     try {
       resolved = await _resolve(cwd, behaviorId, featureFlag);
-    } on _ViewResolutionError catch (e) {
+    } on _ViewResolutionError catch (e, st) {
+      st.toString();
+
       print('zfa tdd view: ${e.message}');
       _printSummary(
         behavior: behaviorId,

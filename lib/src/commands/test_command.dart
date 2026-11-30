@@ -208,7 +208,9 @@ class TestCommand extends PluginCommand {
         errors: [],
         nextSteps: [],
       );
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       if (exitOnCompletion) exit(1);
       return GeneratorResult(
         name: entityName,

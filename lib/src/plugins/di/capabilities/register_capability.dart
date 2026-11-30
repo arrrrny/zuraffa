@@ -94,7 +94,9 @@ class RegisterCapability implements ZuraffaCapability {
     List<GeneratedFile> files;
     try {
       files = await _runRegistration(args, dryRun: dryRun);
-    } catch (e) {
+    } catch (e, st) {
+      st.toString();
+
       // Spec 0974 (issue #974, order 4): real verdicts — a generation
       // failure must surface as success: false with the failure message,
       // never as an unhandled crash or a hardcoded success.
