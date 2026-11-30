@@ -98,6 +98,12 @@ class McpServerPlugin extends ZuraffaPlugin {
   /// of the loopback default. Refused without [httpAuthToken].
   final bool httpBindAll;
 
+  /// Input stream for the stdio server. Defaults to [stdin] in
+  /// production; a test injects a stream that ends so the auto-started
+  /// loop terminates instead of holding the process's stdin open for
+  /// the rest of the run.
+  final Stream<List<int>>? stdioInputStream;
+
   /// Captured during [onInit] for later use by [serveStdio] /
   /// [serveSse] / [listTools]. `null` before bootstrap completes.
   ZuraffaDIContainer? _di;
@@ -125,6 +131,7 @@ class McpServerPlugin extends ZuraffaPlugin {
     this.httpAuthToken,
     this.httpToolAllowlist,
     this.httpBindAll = false,
+    this.stdioInputStream,
   }) : tools = List<McpTool>.unmodifiable(tools ?? const []);
 
   @override
@@ -215,6 +222,7 @@ class McpServerPlugin extends ZuraffaPlugin {
       registry: reg,
       serverName: serverName,
       serverVersion: serverVersion,
+      inputStream: stdioInputStream,
     );
     await server.run();
   }
