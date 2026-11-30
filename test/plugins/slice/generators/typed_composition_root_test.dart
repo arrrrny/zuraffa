@@ -165,6 +165,66 @@ void main() {
       expect(second, equals(first));
     });
   });
+
+  group('the generated root compiles (issue #2226 review, all severities)', () {
+    test(
+      'imports the boundary + entity files and passes dart analyze',
+      () async {
+        // Write the generated root into a scaffold whose entities really
+        // extend ZorphyEntityBase<Object?> with a static `descriptor` and
+        // whose boundary interface declares the port type — then run
+        // `dart analyze` on it. A green analyze is the only proof the typed
+        // root is real (the majors were invisible to string-matching).
+        _writeAnalyzableScaffold(tempDir, contract);
+        FeatureSliceComposer().compose(
+          projectRoot: tempDir.path,
+          contract: contract,
+          origin: 'contract.yaml',
+        );
+
+        // Resolve the fixture so `package:zuraffa/...` and the relative
+        // entity/boundary imports analyze for real (shared pub cache).
+        final get = await Process.run('dart', [
+          'pub',
+          'get',
+        ], workingDirectory: tempDir.path);
+        expect(
+          get.exitCode,
+          equals(0),
+          reason: 'fixture pub get failed:\n${get.stdout}\n${get.stderr}',
+        );
+
+        final root = FeatureSliceComposer.sliceRootOf(tempDir.path, featureId);
+        final result = await Process.run('dart', [
+          'analyze',
+          p.join(root, 'engine', 'di', 'slice_composition_root.dart'),
+        ], workingDirectory: tempDir.path);
+        expect(
+          result.exitCode,
+          equals(0),
+          reason:
+              'generated root failed dart analyze:\n'
+              '${result.stdout}\n${result.stderr}',
+        );
+      },
+      timeout: const Timeout(Duration(minutes: 3)),
+    );
+
+    test('emits a relative import for the boundary port file', () {
+      FeatureSliceComposer().compose(
+        projectRoot: tempDir.path,
+        contract: contract,
+        origin: 'contract.yaml',
+      );
+
+      final source = rootSource();
+      // engine/di/ -> engine/repositories/checkout_gateway.dart
+      expect(
+        source,
+        contains("import '../repositories/checkout_gateway.dart'"),
+      );
+    });
+  });
 }
 
 void _scaffoldProject(Directory root, FeatureContract contract) {
@@ -179,12 +239,178 @@ void _scaffoldProject(Directory root, FeatureContract contract) {
         entity.toLowerCase(),
       ),
     )..createSync(recursive: true);
+    // A REAL Zorphy v3 entity (issue #2226 review, minor): it extends
+    // ZorphyEntityBase<Object?> and exposes a `static const descriptor`, so
+    // the generated `..register<$entity>($entity.descriptor)` type-checks.
+    // A plain `class $entity {}` let the two majors slip through because the
+    // emitted root was only string-matched, never compiled.
     File(
       p.join(dir.path, '${entity.toLowerCase()}.dart'),
-    ).writeAsStringSync('class $entity {}\n');
+    ).writeAsStringSync(_zorphyEntitySource(entity));
   }
   final boundaryFile = File(p.join(root.path, contract.boundary!.interfaceFile))
     ..createSync(recursive: true)
     ..writeAsStringSync('abstract class ${contract.boundary!.typeName} {}\n');
   boundaryFile.createSync(recursive: true);
+}
+
+/// The source of a minimal but REAL Zorphy v3 `@ZorphyEntity` — the shape the
+/// generated root's `register<$entity>($entity.descriptor)` requires. Kept
+/// hand-written (not `zfa`-generated) because it is a test fixture, not
+/// production domain code.
+String _zorphyEntitySource(String entity) {
+  final snake = _snake(entity);
+  return '''
+import 'package:zuraffa/zuraffa.dart';
+
+part '$snake.zorphy.dart';
+
+@ZorphyEntity()
+class $entity extends ZorphyEntityBase<Object?> {
+  const $entity({required this.id});
+
+  final String id;
+
+  static const ZorphyEntityDescriptor<$entity> descriptor =
+      _${entity}Descriptor;
+}
+''';
+}
+
+/// Overwrites the fixture scaffold with a COMPILABLE project: a `pubspec.yaml`
+/// that path-depends on this repo's `zuraffa`, real Zorphy entity sources, and
+/// a hand-written `.zorphy.dart` part supplying the `static const descriptor`
+/// the generated root registers. This lets `dart analyze` (not build_runner)
+/// prove the emitted root compiles — the review's required test.
+void _writeAnalyzableScaffold(Directory root, FeatureContract contract) {
+  final zuraffaRoot = Directory.current.path;
+  File(p.join(root.path, 'pubspec.yaml')).writeAsStringSync('''
+name: typed_root_fixture
+environment:
+  sdk: ">=3.13.0 <4.0.0"
+dependencies:
+  zuraffa:
+    path: $zuraffaRoot
+''');
+
+  for (final entity in contract.entities ?? const <String>[]) {
+    final dir = Directory(
+      p.join(
+        root.path,
+        'lib',
+        'src',
+        'domain',
+        'entities',
+        entity.toLowerCase(),
+      ),
+    )..createSync(recursive: true);
+    final snake = _snake(entity);
+    File(
+      p.join(dir.path, '${entity.toLowerCase()}.dart'),
+    ).writeAsStringSync(_zorphyEntitySource(entity));
+    File(
+      p.join(dir.path, '$snake.zorphy.dart'),
+    ).writeAsStringSync(_zorphyDescriptorPartSource(entity));
+  }
+  File(p.join(root.path, contract.boundary!.interfaceFile))
+    ..createSync(recursive: true)
+    ..writeAsStringSync('abstract class ${contract.boundary!.typeName} {}\n');
+}
+
+/// A hand-written `.zorphy.dart` part providing the `static const descriptor`
+/// a real `zfa build` would emit — enough for the root's `register` calls to
+/// type-check under `dart analyze`. Test fixture only; never production code.
+String _zorphyDescriptorPartSource(String entity) {
+  return '''
+part of '${_snake(entity)}.dart';
+
+const ZorphyEntityDescriptor<$entity> _${entity}Descriptor =
+    _${entity}DescriptorImpl();
+
+final class _${entity}DescriptorImpl
+    implements ZorphyEntityDescriptor<$entity> {
+  const _${entity}DescriptorImpl();
+
+  @override
+  String get typeName => '$entity';
+
+  @override
+  Field<$entity, Object?> get principalKeyField =>
+      const Field('id', (e) => e.id, (e, v) => e);
+
+  @override
+  List<Field<$entity, Object?>> get fields => <Field<$entity, Object?>>[
+    principalKeyField,
+  ];
+
+  @override
+  ZorphyPatch<$entity> diff($entity previous, $entity next) =>
+      _${entity}EmptyPatch();
+
+  @override
+  $entity applyPatch($entity entity, ZorphyPatch<$entity> patch) =>
+      patch.apply(entity);
+
+  @override
+  Map<String, Object?> toWire($entity entity) => <String, Object?>{
+    'id': entity.id,
+  };
+
+  @override
+  ZorphyBoundaryResult<$entity> fromWire(Map<String, Object?> raw) {
+    final id = raw['id'];
+    if (id is! String) {
+      return BoundaryErr<$entity>(
+        targetType: '$entity',
+        violations: const <FieldViolation>[],
+      );
+    }
+    return BoundaryOk<$entity>($entity(id: id));
+  }
+
+  @override
+  Object principalKeyOf($entity entity) => entity.id;
+
+  @override
+  Field<$entity, Object?>? fieldByPath(String jsonPointer) {
+    final name = jsonPointer.replaceFirst('/', '');
+    return name == 'id' ? principalKeyField : null;
+  }
+
+  @override
+  Set<String> conflictingPaths(
+    ZorphyPatch<$entity> a,
+    ZorphyPatch<$entity> b,
+  ) => a.changedPaths.intersection(b.changedPaths);
+
+  @override
+  ZorphyPatch<$entity> composePatches(
+    ZorphyPatch<$entity> base,
+    ZorphyPatch<$entity> next,
+  ) => base.compose(next);
+}
+
+final class _${entity}EmptyPatch implements ZorphyPatch<$entity> {
+  @override
+  bool get isEmpty => true;
+
+  @override
+  $entity apply($entity target) => target;
+
+  @override
+  ZorphyPatch<$entity> compose(covariant ZorphyPatch<$entity> next) => next;
+
+  @override
+  ZorphyPatch<$entity> invert($entity before) => this;
+
+  @override
+  Map<String, Object?> toWire() => const <String, Object?>{};
+}
+''';
+}
+
+String _snake(String raw) {
+  return raw
+      .replaceAllMapped(RegExp(r'([a-z0-9])([A-Z])'), (m) => '${m[1]}_${m[2]}')
+      .toLowerCase();
 }
