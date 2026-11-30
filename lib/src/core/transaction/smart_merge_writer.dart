@@ -3,6 +3,7 @@
 
 import 'dart:io';
 
+import 'package:dart_style/dart_style.dart';
 import 'package:zuraffa_core/zuraffa_core.dart';
 import 'package:zorphy/zorphy.dart';
 
@@ -25,6 +26,10 @@ class SmartMergeConflictException implements Exception {
 }
 
 class SmartMergeWriter {
+  static final DartFormatter _formatter = DartFormatter(
+    languageVersion: DartFormatter.latestLanguageVersion,
+  );
+
   static Future<void> writeMerged({
     required FileSystem fileSystem,
     required String path,
@@ -75,6 +80,10 @@ class SmartMergeWriter {
             result.conflicts.map((c) => c.message).toList(),
           );
         }
+
+        // Zorphy's merge can return raw Dart when formatting fails. Validate
+        // the result before writing, keeping the merge's original output.
+        _formatter.format(result.content, uri: path);
 
         if (result.hasChanges && result.diffSummary.isNotEmpty) {
           print('[merge] $path: ${_summarizeDiff(result.diffSummary)}');

@@ -2,6 +2,7 @@
 library;
 
 import 'dart:io';
+import 'package:dart_style/dart_style.dart';
 import 'package:test/test.dart';
 import 'package:zuraffa/src/core/transaction/smart_merge_writer.dart';
 import 'package:zuraffa_core/src/core/context/file_system.dart';
@@ -63,6 +64,35 @@ class \$Todo {
       expect(result, contains('done'));
       expect(result, contains('TodoHelper'));
     });
+
+    test(
+      'leaves original bytes unchanged when a generated block cannot be formatted',
+      () async {
+        const existing =
+            '// GENERATED - DO NOT EDIT\r\n'
+            'class A { final int value = 1; }\r\n'
+            '// END GENERATED\r\n'
+            '\r\n'
+            'const custom = "kept";\r\n';
+        const generated =
+            '// GENERATED - DO NOT EDIT\n'
+            'class A { final int value = ; }\n'
+            '// END GENERATED\n';
+        final file = File('${tempDir.path}/test.dart');
+        await file.writeAsString(existing);
+        final originalBytes = await file.readAsBytes();
+
+        await expectLater(
+          SmartMergeWriter.writeMerged(
+            fileSystem: fs,
+            path: 'test.dart',
+            newContent: generated,
+          ),
+          throwsA(isA<FormatterException>()),
+        );
+        expect(await file.readAsBytes(), orderedEquals(originalBytes));
+      },
+    );
 
     test('rethrows permission denied errors without overwriting', () async {
       // Regression test for Finding 2: permission errors should propagate
