@@ -70,7 +70,7 @@ void main() {
         );
 
         expect(zorphyAnn.isGit, isFalse);
-        expect(zorphyAnn.version, '^3.0.0-dev.8');
+        expect(zorphyAnn.version, '^3.0.0-dev.10');
       });
 
       test('build_runner is a dev dependency', () {

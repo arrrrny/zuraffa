@@ -112,27 +112,29 @@ abstract class \$Other {
         expect(result.isSuccess, isTrue);
 
         final corrupted = await File(filePath).readAsString();
-        // Precondition: the dependency corruption is present (fields above
-        // the header). If zorphy ever fixes this upstream, the precondition
-        // relaxes and the repair becomes a no-op.
-        expect(
-          corrupted.startsWith('\n  String get title;'),
-          isTrue,
-          reason: 'reproduces the #759 corruption shape',
-        );
+        // Precondition (relaxed): older zorphy prepended the field getters
+        // ABOVE the header (the #759 corruption); zorphy 3.0.0-dev.10 fixed
+        // this upstream, so addFields now emits valid Dart directly. Handle
+        // both shapes: repair when the corruption is present, otherwise the
+        // output is already valid and the repair is a no-op.
+        final corruptionPresent = corrupted.startsWith('\n  String get title;');
+        final needsRepair = corruptionPresent
+            ? EntityFieldInjector.repairPrepended(
+                original: original,
+                updated: corrupted,
+                className: result.className,
+              )
+            : corrupted;
 
-        final repaired = EntityFieldInjector.repairPrepended(
-          original: original,
-          updated: corrupted,
-          className: result.className,
-        );
-        expect(
-          repaired,
-          isNotNull,
-          reason: 'the prepended block must be recognized',
-        );
+        if (corruptionPresent) {
+          expect(
+            needsRepair,
+            isNotNull,
+            reason: 'the prepended block must be recognized',
+          );
+        }
 
-        await File(filePath).writeAsString(repaired!);
+        await File(filePath).writeAsString(needsRepair!);
 
         final fixed = await File(filePath).readAsString();
         // The file must start with its original header again…
