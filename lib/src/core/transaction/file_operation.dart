@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import '../context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import 'conflict_detector.dart';
 import 'smart_merge_writer.dart';
 

@@ -1,8 +1,8 @@
 import 'package:test/test.dart';
-import 'package:zuraffa/src/core/cache_sync/zfa_sync_outbox.dart';
-import 'package:zuraffa/src/core/cache_sync/zfa_sync_worker.dart';
-import 'package:zuraffa/src/core/failure.dart';
-import 'package:zuraffa/src/core/store/zfa_type_registry.dart';
+import 'package:zuraffa_core/src/core/cache_sync/zfa_sync_outbox.dart';
+import 'package:zuraffa_core/src/core/cache_sync/zfa_sync_worker.dart';
+import 'package:zuraffa_core/src/core/failure.dart';
+import 'package:zuraffa_core/src/core/store/zfa_type_registry.dart';
 import 'package:zorphy_annotation/zorphy_annotation.dart';
 
 // ZFA-011 (issue #2159): offline-first ZfaSyncOutbox + ZfaSyncWorker.

@@ -157,7 +157,7 @@ class ZfaStore {
   /// A read on an unregistered type creates nothing observable: the empty
   /// bucket is transient until a write arrives, and a [ZfaStore] that never
   /// upserts [T] holds no documents for it. The single narrowing from the
-  /// erased bucket back to [_Bucket]<T> is the one encapsulated adapter cast
+  /// erased bucket back to `[_Bucket]<T>` is the one encapsulated adapter cast
   /// (issue #2223, requirement 6) — every per-[T] operation below is fully
   /// typed with no further cast and no `dynamic`.
   _Bucket<T> _bucket<T extends ZorphyEntityBase<Object?>>() {
@@ -178,7 +178,7 @@ abstract class _ErasedBucket {}
 /// type's documents keyed by their original principal-key object, with every
 /// per-[T] operation expressed at the real type [T] — no `as ZfaDocument<T>`
 /// cast and no `dynamic` payload anywhere in the algorithms. [ZfaStore._bucket]
-/// hands back a [_Bucket]<T> already narrowed to the concrete entity type, so
+/// hands back a `[_Bucket]<T>` already narrowed to the concrete entity type, so
 /// [T] here IS that type and the body runs cast-free.
 final class _Bucket<T extends ZorphyEntityBase<Object?>> extends _ErasedBucket {
   final Map<Object, ZfaDocument<T>> _documents = <Object, ZfaDocument<T>>{};

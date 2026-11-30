@@ -7,9 +7,7 @@ import 'package:meta/meta.dart';
 import 'package:uuid/uuid.dart';
 
 import 'api_endpoint.dart';
-import 'failure.dart';
-import 'result.dart';
-import 'signals/zfa_signal.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import 'zuraffa_bridge_facade.dart';
 
 // ---------------------------------------------------------------------------

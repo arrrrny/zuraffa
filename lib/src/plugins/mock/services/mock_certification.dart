@@ -26,7 +26,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as p;
 
 import '../../../core/ast/ast_helper.dart';
-import '../../../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../../../core/plugin_system/capability_invocation_wrapper.dart';
 import '../../../core/project/receipt_store.dart';
 import '../../../models/generated_file.dart';

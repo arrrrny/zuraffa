@@ -4,7 +4,7 @@ import 'dart:isolate';
 import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
 
-import 'failure.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import 'failure_reporter_registry.dart';
 
 /// The central uncaught-error funnel for the Zuraffa family.

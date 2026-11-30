@@ -1,7 +1,6 @@
 import 'package:meta/meta.dart';
 
-import '../core/result.dart';
-import '../core/failure.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../core/failure_reporter_registry.dart';
 
 /// Base class for synchronous UseCases that return immediately without async.

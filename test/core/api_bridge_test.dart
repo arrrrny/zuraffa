@@ -4,9 +4,9 @@ import 'dart:convert';
 import 'package:test/test.dart';
 import 'package:zuraffa/src/core/api_bridge.dart';
 import 'package:zuraffa/src/core/api_endpoint.dart';
-import 'package:zuraffa/src/core/failure.dart';
-import 'package:zuraffa/src/core/result.dart';
-import 'package:zuraffa/src/core/signals/zfa_signal.dart';
+import 'package:zuraffa_core/src/core/failure.dart';
+import 'package:zuraffa_core/src/core/result.dart';
+import 'package:zuraffa_core/src/core/signals/zfa_signal.dart';
 
 void main() {
   setUp(() async {

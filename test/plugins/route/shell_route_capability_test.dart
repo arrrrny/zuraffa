@@ -6,7 +6,7 @@ import 'dart:io';
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/diagnostic/diagnostic.dart';
 import 'package:test/test.dart';
-import 'package:zuraffa/src/core/context/file_system.dart';
+import 'package:zuraffa_core/src/core/context/file_system.dart';
 import 'package:zuraffa/src/models/generated_file.dart';
 import 'package:zuraffa/src/plugins/route/route_plugin.dart';
 

@@ -108,12 +108,14 @@ abstract class WatchUseCase<I extends ZorphyIntentBase, O> {
   Result<O, AppFailure> _readSafely(I intent, ZfaContext ctx) {
     try {
       return read(intent, ctx);
-    } on CancellationTokenException catch (e) {
+    } on CancellationTokenException catch (error) {
       return Result.failure(
-        AppFailure.cancelled(message: e.reason ?? 'Operation was cancelled'),
+        AppFailure.cancelled(
+          message: error.reason ?? 'Operation was cancelled',
+        ),
       );
-    } on CancelledException catch (e) {
-      return Result.failure(AppFailure.cancelled(message: e.message));
+    } on CancelledException catch (error) {
+      return Result.failure(AppFailure.cancelled(message: error.message));
     } on AppFailure catch (failure) {
       return Result.failure(failure);
     } catch (e, stackTrace) {
@@ -137,12 +139,14 @@ abstract class WatchUseCase<I extends ZorphyIntentBase, O> {
         middlewareContext,
         (current, _) => execute(current, ctx),
       );
-    } on CancellationTokenException catch (e) {
+    } on CancellationTokenException catch (error) {
       return Result.failure(
-        AppFailure.cancelled(message: e.reason ?? 'Operation was cancelled'),
+        AppFailure.cancelled(
+          message: error.reason ?? 'Operation was cancelled',
+        ),
       );
-    } on CancelledException catch (e) {
-      return Result.failure(AppFailure.cancelled(message: e.message));
+    } on CancelledException catch (error) {
+      return Result.failure(AppFailure.cancelled(message: error.message));
     } on AppFailure catch (failure) {
       return Result.failure(failure);
     } catch (e, stackTrace) {

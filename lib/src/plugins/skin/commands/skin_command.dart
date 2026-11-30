@@ -10,7 +10,7 @@ import '../../../core/plugin_system/plugin_registry.dart';
 import '../../../config/zfa_config.dart';
 import '../../../cli/plugin_loader.dart';
 import '../../../core/plugin_system/plugin_manager.dart';
-import '../../../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 // Spec 1276: the `zfa skin` top-level surface is ONE command owned by
 // the skin plugin. The runtime skin-contract auditor subcommands
 // (issue #1102/#1112 — `skin kit`, `skin verify`, `skin drive`) ride on

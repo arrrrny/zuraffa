@@ -6,7 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../../../core/ast/file_parser.dart';
 import '../../../core/builder/shared/spec_library.dart';
-import '../../../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../../../core/generator_options.dart';
 import '../../../models/generated_file.dart';
 import '../../../models/generator_config.dart';

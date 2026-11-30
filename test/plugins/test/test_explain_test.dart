@@ -34,7 +34,7 @@ import 'package:test/test.dart';
 import 'package:zuraffa/src/commands/test_command.dart';
 
 import '../../helpers/exit_code_scope.dart';
-import 'package:zuraffa/src/core/context/file_system.dart';
+import 'package:zuraffa_core/src/core/context/file_system.dart';
 import 'package:zuraffa/src/core/generator_options.dart';
 import 'package:zuraffa/src/models/generated_file.dart';
 import 'package:zuraffa/src/plugins/test/capabilities/create_test_capability.dart';

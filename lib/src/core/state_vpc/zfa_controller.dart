@@ -1,13 +1,9 @@
 import 'package:zorphy_annotation/zorphy_annotation.dart'
     show ZorphyIntentBase, ZorphyStateBase;
 
-import '../context/zfa_context.dart';
-import '../failure.dart';
-import '../middleware/telemetry_cost_middleware.dart' show zfaIntentDigest;
-import '../reactions/zfa_reaction_bus.dart';
-import '../result.dart';
-import '../signals/zfa_signal.dart';
-import '../signals/zfa_state_signal.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
+// ignore: implementation_imports — ZfaStateSignal is kernel-internal (not public barrel).
+import 'package:zuraffa_core/src/core/signals/zfa_state_signal.dart';
 
 /// The lean v8 controller: a typed `dispatch(ZorphyIntent, ZfaContext)` loop
 /// over a pair of reactive state signals, replacing the multi-method

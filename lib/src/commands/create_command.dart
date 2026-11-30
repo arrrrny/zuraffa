@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:args/args.dart';
 
-import '../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../utils/file_utils.dart';
 import '../utils/string_utils.dart';
 import '../utils/logger.dart';

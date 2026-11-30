@@ -1,4 +1,4 @@
-import 'cancel_token.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import 'sync_operation.dart';
 import 'sync_status.dart';
 

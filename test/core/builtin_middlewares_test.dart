@@ -1,14 +1,14 @@
 import 'dart:async';
 
 import 'package:test/test.dart';
-import 'package:zuraffa/src/core/context/cancellation_token.dart';
-import 'package:zuraffa/src/core/context/telemetry_span.dart';
-import 'package:zuraffa/src/core/failure.dart';
-import 'package:zuraffa/src/core/middleware/policy_gate_middleware.dart';
-import 'package:zuraffa/src/core/middleware/telemetry_cost_middleware.dart';
-import 'package:zuraffa/src/core/middleware/timeout_and_retry_middleware.dart';
-import 'package:zuraffa/src/core/middleware/zfa_middleware.dart';
-import 'package:zuraffa/src/core/result.dart';
+import 'package:zuraffa_core/src/core/context/cancellation_token.dart';
+import 'package:zuraffa_core/src/core/context/telemetry_span.dart';
+import 'package:zuraffa_core/src/core/failure.dart';
+import 'package:zuraffa_core/src/core/middleware/policy_gate_middleware.dart';
+import 'package:zuraffa_core/src/core/middleware/telemetry_cost_middleware.dart';
+import 'package:zuraffa_core/src/core/middleware/timeout_and_retry_middleware.dart';
+import 'package:zuraffa_core/src/core/middleware/zfa_middleware.dart';
+import 'package:zuraffa_core/src/core/result.dart';
 
 /// An intent that exposes its replay metadata through the typed capability
 /// interface the built-in middleware read first.

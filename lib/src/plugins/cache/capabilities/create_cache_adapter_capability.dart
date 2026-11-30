@@ -4,7 +4,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as path;
 
 import '../../../core/constants/known_types.dart';
-import '../../../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../../../core/plugin_system/capability.dart';
 import '../../../core/project/receipt_store.dart';
 import '../../../models/generated_file.dart';

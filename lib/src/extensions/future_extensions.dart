@@ -1,7 +1,6 @@
 import 'dart:async';
 
-import '../core/failure.dart';
-import '../core/result.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 
 /// Extension methods for converting [Future] to [Result].
 ///

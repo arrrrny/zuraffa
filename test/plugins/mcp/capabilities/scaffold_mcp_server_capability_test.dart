@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:test/test.dart';
-import 'package:zuraffa/src/core/context/file_system.dart';
+import 'package:zuraffa_core/src/core/context/file_system.dart';
 import 'package:zuraffa/src/models/generated_file.dart';
 import 'package:zuraffa/src/plugins/mcp/mcp_plugin.dart';
 import 'package:zuraffa/src/plugins/mcp/capabilities/scaffold_mcp_server_capability.dart';

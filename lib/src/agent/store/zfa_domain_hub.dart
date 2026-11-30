@@ -1,8 +1,6 @@
 import 'package:zorphy_annotation/zorphy_annotation.dart';
 
-import 'package:zuraffa/src/core/store/zfa_query.dart';
-import 'package:zuraffa/src/core/store/zfa_store.dart';
-import 'package:zuraffa/src/core/store/zfa_type_registry.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 
 import 'agent_tool_intents.dart';
 import 'tool_ingress.dart';

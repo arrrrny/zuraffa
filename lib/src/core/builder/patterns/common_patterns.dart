@@ -3,7 +3,7 @@ import 'package:path/path.dart' as path;
 
 import '../../../core/constants/known_types.dart';
 import '../../../core/plugin_system/discovery_engine.dart';
-import '../../../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import '../../../models/generator_config.dart';
 import '../../../models/parsed_usecase_info.dart';
 import '../../../utils/entity_utils.dart';

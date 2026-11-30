@@ -5,7 +5,7 @@
 
 import 'dart:io';
 
-import '../context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 import 'smart_merge/smart_merge.dart';
 import 'smart_merge_writer.dart';
 

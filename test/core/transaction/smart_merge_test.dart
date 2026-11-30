@@ -8,7 +8,7 @@ import 'package:zuraffa/src/core/transaction/smart_merge/declaration_scanner.dar
 import 'package:zuraffa/src/core/transaction/smart_merge/merge_orchestrator.dart';
 import 'package:zuraffa/src/core/transaction/smart_merge/region_parser.dart';
 import 'package:zuraffa/src/core/transaction/smart_merge_writer.dart';
-import 'package:zuraffa/src/core/context/file_system.dart';
+import 'package:zuraffa_core/src/core/context/file_system.dart';
 
 void main() {
   group('SmartMergeWriter', () {

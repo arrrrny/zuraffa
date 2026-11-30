@@ -1,14 +1,14 @@
 import 'dart:async';
 
 import 'package:test/test.dart';
-import 'package:zuraffa/src/core/cache_sync/cache_policy.dart';
-import 'package:zuraffa/src/core/cache_sync/zfa_persistence_adapter.dart';
-import 'package:zuraffa/src/core/failure.dart';
-import 'package:zuraffa/src/core/middleware/cache_and_persistence_middleware.dart';
-import 'package:zuraffa/src/core/middleware/zfa_middleware.dart';
-import 'package:zuraffa/src/core/result.dart';
-import 'package:zuraffa/src/core/store/zfa_store.dart';
-import 'package:zuraffa/src/core/store/zfa_type_registry.dart';
+import 'package:zuraffa_core/src/core/cache_sync/cache_policy.dart';
+import 'package:zuraffa_core/src/core/cache_sync/zfa_persistence_adapter.dart';
+import 'package:zuraffa_core/src/core/failure.dart';
+import 'package:zuraffa_core/src/core/middleware/cache_and_persistence_middleware.dart';
+import 'package:zuraffa_core/src/core/middleware/zfa_middleware.dart';
+import 'package:zuraffa_core/src/core/result.dart';
+import 'package:zuraffa_core/src/core/store/zfa_store.dart';
+import 'package:zuraffa_core/src/core/store/zfa_type_registry.dart';
 import 'package:zorphy_annotation/zorphy_annotation.dart';
 
 // ZFA-010 (issue #2158): @ZorphyUnion CachePolicy, ZfaPersistenceAdapter and

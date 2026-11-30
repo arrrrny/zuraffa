@@ -1,4 +1,4 @@
-import 'failure.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 
 /// A single failure report with context.
 ///

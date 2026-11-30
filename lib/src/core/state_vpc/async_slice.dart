@@ -1,6 +1,6 @@
 import 'package:zorphy_annotation/zorphy_annotation.dart';
 
-import '../failure.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 
 part 'async_slice.zorphy.dart';
 

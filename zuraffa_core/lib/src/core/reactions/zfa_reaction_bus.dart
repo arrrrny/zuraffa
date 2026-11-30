@@ -133,8 +133,8 @@ class ZfaReactionBus {
       return await runner(intent, context);
     } on AppFailure catch (failure) {
       return Result.failure(failure);
-    } on CancellationTokenException catch (e) {
-      return Result.failure(AppFailure.cancelled(message: e.toString()));
+    } on CancellationTokenException catch (error) {
+      return Result.failure(AppFailure.cancelled(message: error.toString()));
     }
   }
 

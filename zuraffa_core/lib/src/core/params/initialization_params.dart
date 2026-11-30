@@ -1,6 +1,6 @@
 import 'package:zorphy_annotation/zorphy_annotation.dart';
-import 'package:zuraffa/src/core/params/credentials.dart';
-import 'package:zuraffa/src/core/params/settings.dart';
+import 'credentials.dart';
+import 'settings.dart';
 
 import 'params.dart';
 

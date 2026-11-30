@@ -19,7 +19,7 @@ part 'failure.zorphy.dart';
 /// migration. Callers of `FailureHandler` must catch `AppFailure` explicitly
 /// (`on AppFailure`) instead of relying on `on Exception`; arbitrary thrown
 /// objects are folded into a variant by [AppFailure.from], so a plain
-/// `catch (e)` that rethrows through `handleError` is still supported.
+/// A guarded catch that rethrows through `handleError` is still supported.
 @ZorphyUnion()
 abstract class $AppFailure {
   /// Human-readable error message.

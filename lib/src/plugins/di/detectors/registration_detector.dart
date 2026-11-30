@@ -1,7 +1,7 @@
 import 'package:path/path.dart' as path;
 
 import '../../../models/generated_file.dart';
-import '../../../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 
 class RegistrationInfo {
   final String fileName;

@@ -1,4 +1,4 @@
-import '../signals/signal_result.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 
 /// Composite key for interceptor registry lookup, grouping by both input and output types.
 class _TypePair {

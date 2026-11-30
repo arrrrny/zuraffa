@@ -1,7 +1,5 @@
 import '../../models/generator_config.dart';
-import '../context/context_store.dart';
-import '../context/file_system.dart';
-import '../context/progress_reporter.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 
 /// Encapsulates state and dependencies for a single generation session.
 ///

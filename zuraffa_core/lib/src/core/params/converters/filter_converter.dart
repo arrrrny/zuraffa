@@ -31,9 +31,9 @@ class FilterConverter {
     if (filter == null) return null;
     try {
       return filter.toWire();
-    } catch (e) {
+    } catch (error) {
       throw ArgumentError(
-        'Failed to serialize ZorphyFilter<$T> to JSON: $e\n'
+        'Failed to serialize ZorphyFilter<$T> to JSON: $error\n'
         'Ensure the filter is a valid zorphy v3 predicate.',
       );
     }
@@ -60,11 +60,11 @@ class FilterConverter {
       return ZorphyFilter.fromWire<T>(json, resolve);
     } on FormatException {
       rethrow;
-    } catch (e) {
+    } catch (error) {
       throw ArgumentError(
         'Failed to deserialize ZorphyFilter<$T> from JSON: $json\n'
-        'Error: $e\n'
-        'Provide a field registry (e.g. `<Entity>Fields.all.byPointer`).',
+        'Error: $error\n'
+        'Provide a field registry (error.g. `<Entity>Fields.all.byPointer`).',
       );
     }
   }

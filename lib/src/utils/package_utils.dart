@@ -1,6 +1,6 @@
 import 'package:path/path.dart' as path;
 
-import '../core/context/file_system.dart';
+import 'package:zuraffa_core/zuraffa_core.dart';
 
 class PackageUtils {
   static String getPackageName({String? outputDir, FileSystem? fileSystem}) {
