@@ -81,11 +81,15 @@ class ZfaComputed<T> implements ZfaReadonlySignal<T>, ZfaPropagationNode {
     _listeners.add(listener);
     _listenerEpoch++;
     try {
-      callback(value);
+      final initial = value;
+      // Record the emitted value as delivered BEFORE the callback runs, so a
+      // read of `value` inside the callback (which may recompute `_value`)
+      // cannot advance the delivery baseline past a value never sent (#2271).
       if (enteringPushMode) {
-        _lastDelivered = _value;
+        _lastDelivered = initial;
         _hasDelivered = true;
       }
+      callback(initial);
     } on Object {
       _listeners.remove(listener);
       _listenerEpoch++;
@@ -130,11 +134,29 @@ class ZfaComputed<T> implements ZfaReadonlySignal<T>, ZfaPropagationNode {
     _disposeHooks.clear();
     _listeners.clear();
     _listenerEpoch++;
+    // Attempt every cancellation and run all hooks even if one throws, then
+    // report the first failure — a throwing cancellation must not strand the
+    // remaining subscriptions live with a frozen value (#2271).
+    Object? firstError;
+    StackTrace? firstStack;
     for (final sub in _subscriptions) {
-      sub.cancel();
+      try {
+        sub.cancel();
+      } on Object catch (e, st) {
+        firstError ??= e;
+        firstStack ??= st;
+      }
     }
     _subscriptions.clear();
-    zfaRunDisposeHooks(hooks);
+    try {
+      zfaRunDisposeHooks(hooks);
+    } on Object catch (e, st) {
+      firstError ??= e;
+      firstStack ??= st;
+    }
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStack!);
+    }
   }
 
   bool get isDisposed => _disposed;
@@ -151,23 +173,43 @@ class ZfaComputed<T> implements ZfaReadonlySignal<T>, ZfaPropagationNode {
     }
     _computing = true;
     try {
+      final before = _captureDepVersions();
       _value = _compute();
+      final after = _captureDepVersions();
       _hasValue = true;
-      _dirty = false;
       _version++;
-      _depVersions.clear();
-      for (final dep in _dependencies) {
-        if (dep is ZfaSignal) {
-          _depVersions.add(dep.version);
-        } else if (dep is ZfaComputed) {
-          _depVersions.add(dep._version);
-        } else {
-          _depVersions.add(0);
-        }
-      }
+      _depVersions
+        ..clear()
+        ..addAll(after);
+      // If a dependency changed while the callback ran, the value just produced
+      // was computed against stale inputs. Keep the cache invalid so the next
+      // read recomputes instead of serving a stale result (#2271).
+      _dirty = !_depVersionsEqual(before, after);
     } finally {
       _computing = false;
     }
+  }
+
+  List<int> _captureDepVersions() {
+    final versions = <int>[];
+    for (final dep in _dependencies) {
+      if (dep is ZfaSignal) {
+        versions.add(dep.version);
+      } else if (dep is ZfaComputed) {
+        versions.add(dep._version);
+      } else {
+        versions.add(0);
+      }
+    }
+    return versions;
+  }
+
+  static bool _depVersionsEqual(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   void _markDirty() {
@@ -191,13 +233,14 @@ class ZfaComputed<T> implements ZfaReadonlySignal<T>, ZfaPropagationNode {
     final changed =
         !hadValue || !(identical(previous, _value) || previous == _value);
     if (changed) {
-      _lastDelivered = _value;
+      final delivered = _value as T;
+      _lastDelivered = delivered;
       _hasDelivered = true;
-      _notifyListeners();
+      _notifyListeners(delivered);
     }
   }
 
-  void _notifyListeners() {
+  void _notifyListeners(T value) {
     if (_disposed) return;
     final snapshot = List.of(_listeners);
     final epoch = _listenerEpoch;
@@ -207,7 +250,10 @@ class ZfaComputed<T> implements ZfaReadonlySignal<T>, ZfaPropagationNode {
       if (_disposed) break;
       if (epoch != _listenerEpoch && !_listeners.contains(listener)) continue;
       try {
-        listener.callback(_value as T);
+        // Use the single value captured for this delivery pass: a read of
+        // `value` inside one callback must not change what the next callback
+        // in the same pass receives (#2271).
+        listener.callback(value);
       } on Object catch (e, st) {
         // Finish the remaining listeners before reporting the first failure.
         firstError ??= e;

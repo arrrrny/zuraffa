@@ -238,6 +238,12 @@ extension ResultAsyncExtensions<S, F> on Result<S, F> {
   Future<Result<T, F>> mapAsync<T>(
     Future<T> Function(S value) transform,
   ) async {
+    final self = this;
+    if (self is LoadingResult<S, F>) {
+      return self.isIdle
+          ? LoadingResult<T, F>.idle()
+          : LoadingResult<T, F>.loading();
+    }
     return fold(
       (value) async => Success(await transform(value)),
       (error) async => Failure(error),
@@ -248,6 +254,12 @@ extension ResultAsyncExtensions<S, F> on Result<S, F> {
   Future<Result<T, F>> flatMapAsync<T>(
     Future<Result<T, F>> Function(S value) transform,
   ) async {
+    final self = this;
+    if (self is LoadingResult<S, F>) {
+      return self.isIdle
+          ? LoadingResult<T, F>.idle()
+          : LoadingResult<T, F>.loading();
+    }
     return fold((value) => transform(value), (error) async => Failure(error));
   }
 }
@@ -263,7 +275,15 @@ extension FutureResultExtensions<S, F> on Future<Result<S, F>> {
   Future<Result<T, F>> flatMap<T>(
     Future<Result<T, F>> Function(S value) transform,
   ) async {
-    return (await this).fold(
+    final resolved = await this;
+    // Preserve a pending state without invoking the transform: the synchronous
+    // `fold` rejects idle/loading, so handle them before delegating (#2271).
+    if (resolved is LoadingResult<S, F>) {
+      return resolved.isIdle
+          ? LoadingResult<T, F>.idle()
+          : LoadingResult<T, F>.loading();
+    }
+    return resolved.fold(
       (value) => transform(value),
       (error) async => Failure(error),
     );
@@ -291,8 +311,8 @@ extension FutureResultExtensions<S, F> on Future<Result<S, F>> {
 /// A loading/ pending result state.
 ///
 /// [LoadingResult] is neither a [Success] nor a [Failure] — it represents an
-/// in-progress async operation. Use it with [SignalResult] to model loading
-/// states without nullable workaround.
+/// in-progress async operation. Use it to model loading states without a
+/// nullable workaround.
 ///
 /// Equality is based on the idle/loading distinction so that [Signal] can
 /// deduplicate redundant emissions.
