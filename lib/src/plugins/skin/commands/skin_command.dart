@@ -18,7 +18,10 @@ import 'package:zuraffa_core/zuraffa_core.dart';
 import '../../../commands/skin_command.dart' as audit;
 
 import 'dart:io';
+import 'package:path/path.dart' as p;
 import '../../../cli/exit_protocol.dart';
+import '../../../skin/builders/app_assets_builder.dart';
+import '../../../utils/file_utils.dart';
 
 /// The `zfa skin` command group (spec 1276).
 ///
@@ -75,6 +78,12 @@ class SkinCommand extends Command<void> {
       ),
     );
     addSubcommand(audit.SkinDriveCommand());
+
+    // Issue #2315 — typed AppAssets emission + missing-asset verify
+    // (ZFA-008 / ZCG-010). `zfa skin assets` writes the AppAssets
+    // library from the target pubspec; `--verify` fails on a declared
+    // asset that is absent from disk.
+    addSubcommand(_SkinAssetsSubcommand(plugin));
 
     // Generation grammar (spec 1276): one subcommand per implemented
     // layout. Issue #1149 (kill list — fix list): only implemented
@@ -361,5 +370,143 @@ class _SkinUiSchemaExportSubcommand extends Command<void> {
       return;
     }
     print(jsonEncode(result.data?['schema']));
+  }
+}
+
+/// `zfa skin assets` — emit typed `AppAssets` constants and verify that
+/// every declared asset exists (issue #2315, ZFA-008 / ZCG-010).
+///
+/// Reads the target app's `pubspec.yaml` `flutter: assets:` list, writes
+/// `lib/src/assets/app_assets.dart` (`abstract final class AppAssets`),
+/// and — with `--verify` — fails (non-zero exit) when a declared asset is
+/// missing on disk. The framework stays pure Dart: the emitted source is a
+/// plain Dart library, no Flutter import.
+class _SkinAssetsSubcommand extends Command<void> {
+  final SkinPlugin plugin;
+
+  _SkinAssetsSubcommand(this.plugin) {
+    argParser.addOption(
+      'root',
+      help: 'Project root (default: current directory)',
+    );
+    argParser.addOption(
+      'output',
+      abbr: 'o',
+      help: 'Output directory (project-root-relative, under lib/)',
+      defaultsTo: 'lib/src',
+    );
+    argParser.addFlag(
+      'verify',
+      negatable: false,
+      help: 'Fail if a declared asset is missing on disk',
+    );
+    argParser.addFlag(
+      'force',
+      abbr: 'f',
+      negatable: false,
+      help: 'Overwrite an existing AppAssets file',
+    );
+    argParser.addFlag(
+      'dry-run',
+      negatable: false,
+      help: 'Print the emitted source without writing it',
+    );
+  }
+
+  @override
+  String get name => 'assets';
+
+  @override
+  String get description =>
+      'Emit typed AppAssets constants from pubspec assets; --verify fails '
+      'on a missing asset (issue #2315)';
+
+  @override
+  String get invocation => 'zfa skin assets [--verify] [--force] [options]';
+
+  @override
+  Future<void> run() async {
+    final projectRoot =
+        (argResults!['root'] as String?) ?? Directory.current.path;
+    final outputDir = argResults!['output'] as String;
+    final verify = argResults!['verify'] as bool;
+    final force = argResults!['force'] as bool;
+    final dryRun = argResults!['dry-run'] as bool;
+
+    final pubspecFile = File(p.join(projectRoot, 'pubspec.yaml'));
+    if (!pubspecFile.existsSync()) {
+      print('❌ zfa skin assets: no pubspec.yaml at $projectRoot');
+      exitCode = ExitProtocol.failure;
+      return;
+    }
+
+    final assets = const AppAssetsScanner().scan(
+      pubspecFile.readAsStringSync(),
+    );
+
+    if (verify) {
+      final existing = <String>{};
+      for (final asset in assets) {
+        final isDir = asset.endsWith('/');
+        final target = isDir
+            ? Directory(p.join(projectRoot, asset))
+            : File(p.join(projectRoot, asset));
+        if (isDir) {
+          if (target.existsSync()) {
+            existing.add(asset);
+          } else {
+            // Record any file under the directory that does exist.
+            final dir = Directory(p.join(projectRoot, asset));
+            if (dir.existsSync()) existing.add(asset);
+          }
+        } else if (target.existsSync()) {
+          existing.add(asset);
+        }
+      }
+      final result = await AppAssetsVerifier.verify(
+        declaredAssets: assets,
+        existingPaths: existing,
+      );
+      if (result.ok) {
+        print(
+          'zfa skin assets: verify ok — ${assets.length} declared asset(s) '
+          'present',
+        );
+        exitCode = ExitProtocol.success;
+        return;
+      }
+      print(
+        'zfa skin assets: verify FAILED — ${result.missing.length} missing '
+        'asset(s):',
+      );
+      for (final m in result.missing) {
+        print('   [missing] $m');
+      }
+      print('   --> fix: add the asset to pubspec.yaml or remove the entry.');
+      exitCode = ExitProtocol.failure;
+      return;
+    }
+
+    final source = const AppAssetsBuilder().build(assets: assets);
+    if (dryRun) {
+      print(source);
+      exitCode = ExitProtocol.success;
+      return;
+    }
+
+    final outPath = p.join(projectRoot, outputDir, 'assets', 'app_assets.dart');
+    final fileSystem = plugin.fileSystem;
+    final written = await FileUtils.writeFile(
+      outPath,
+      source,
+      'assets',
+      force: force,
+      fileSystem: fileSystem,
+    );
+    print(
+      'zfa skin assets: ${written.action} $outPath '
+      '(${assets.length} asset(s))',
+    );
+    exitCode = ExitProtocol.success;
   }
 }
