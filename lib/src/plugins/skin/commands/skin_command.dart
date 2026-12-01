@@ -440,23 +440,45 @@ class _SkinAssetsSubcommand extends Command<void> {
       return;
     }
 
-    final assets = const AppAssetsScanner().scan(
+    final scanResult = const AppAssetsScanner().scan(
       pubspecFile.readAsStringSync(),
     );
+    if (scanResult.hasUnsupported) {
+      print(
+        '❌ zfa skin assets: unsupported pubspec assets syntax — '
+        '${scanResult.unsupported}',
+      );
+      print(
+        '   --> fix: use block-form list entries (- assets/path.png) '
+        'in pubspec.yaml.',
+      );
+      exitCode = ExitProtocol.failure;
+      return;
+    }
+    final assets = scanResult.assets;
 
     if (verify) {
       final existing = <String>{};
       for (final asset in assets) {
         final isDir = asset.endsWith('/');
-        final target = isDir
-            ? Directory(p.join(projectRoot, asset))
-            : File(p.join(projectRoot, asset));
         if (isDir) {
-          if (target.existsSync()) {
+          final dir = Directory(p.join(projectRoot, asset));
+          if (dir.existsSync()) {
+            existing.add(asset);
+            // Enumerate child files so the verifier's startsWith logic
+            // can match real sub-paths under the directory.
+            for (final entity in dir.listSync(recursive: true)) {
+              if (entity is File) {
+                final rel = p.relative(entity.path, from: projectRoot);
+                existing.add(rel);
+              }
+            }
+          }
+        } else {
+          final file = File(p.join(projectRoot, asset));
+          if (file.existsSync()) {
             existing.add(asset);
           }
-        } else if (target.existsSync()) {
-          existing.add(asset);
         }
       }
       final result = await AppAssetsVerifier.verify(
