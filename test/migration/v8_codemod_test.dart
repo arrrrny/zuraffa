@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
@@ -63,17 +64,87 @@ void main() {
       },
     );
 
-    test('moves a standalone mock map to ZfaStore.backend wiring', () async {
+    test('emits a manual item for a standalone mock map', () async {
       final file = File(p.join(tmpDir.path, 'lib', 'mock_registry.dart'));
       file.writeAsStringSync(_v7MockMap);
 
       final codemod = V8Codemod();
+      final report = await codemod.run(projectDir: tmpDir.path);
+
+      // The codemod cannot prove the per-entry ZfaStore.backend<T>() wiring
+      // type-safe, so it flags the registry and leaves the v7 source intact
+      // rather than emitting a raw map that only mentions ZfaStore in a
+      // comment (issue #2168 review).
+      final migrated = file.readAsStringSync();
+      expect(migrated, equals(_v7MockMap));
+      expect(report.manualItems, isNotEmpty);
+      final item = report.manualItems.firstWhere(
+        (m) => m.filePath.contains('mock_registry.dart'),
+      );
+      expect(item.targetApi, contains('ZfaStore.backend'));
+      expect(item.targetApi, contains('MockScenarioPolicy'));
+    });
+
+    test(
+      'rewrites a multi-line watch signature with a trailing comma',
+      () async {
+        final file = File(
+          p.join(tmpDir.path, 'lib', 'watch_product_usecase.dart'),
+        );
+        file.writeAsStringSync(_v7MultiLineStreamUseCase);
+
+        final codemod = V8Codemod();
+        await codemod.run(projectDir: tmpDir.path);
+
+        final migrated = file.readAsStringSync();
+        expect(migrated, contains('extends WatchUseCase'));
+        expect(migrated, contains('read('));
+        expect(migrated, isNot(contains('CancelToken')));
+        // The original body is preserved on the renamed `_execute`.
+        expect(migrated, contains('return _repo.watch(intent.id);'));
+      },
+    );
+
+    test('migrated output is syntactically valid Dart', () async {
+      final file = File(p.join(tmpDir.path, 'lib', 'get_user_usecase.dart'));
+      file.writeAsStringSync(_v7UseCase);
+      final watch = File(
+        p.join(tmpDir.path, 'lib', 'watch_count_usecase.dart'),
+      );
+      watch.writeAsStringSync(_v7StreamUseCase);
+
+      final codemod = V8Codemod();
       await codemod.run(projectDir: tmpDir.path);
 
-      final migrated = file.readAsStringSync();
-      expect(migrated, contains('ZfaStore'));
-      expect(migrated, contains('backend'));
-      expect(migrated, isNot(contains('mockMap')));
+      // A compile/analyze gate: the migrated tree must parse. This is what
+      // catches a rewrite that stitches a dangling `async`/`{...}` onto a
+      // signature (issue #2168 review) — substring assertions never did.
+      for (final f in [file, watch]) {
+        expect(
+          () => parseString(content: f.readAsStringSync()),
+          returnsNormally,
+          reason: '${f.path} must parse after migration',
+        );
+      }
+    });
+
+    test('emits manual items for a v7 hook and DI reaction wiring', () async {
+      final hook = File(p.join(tmpDir.path, 'lib', 'audit_hook.dart'));
+      hook.writeAsStringSync(_v7Hook);
+      final wiring = File(p.join(tmpDir.path, 'lib', 'reaction_wiring.dart'));
+      wiring.writeAsStringSync(_v7ReactionWiring);
+
+      final codemod = V8Codemod();
+      final report = await codemod.run(projectDir: tmpDir.path);
+
+      final hookItem = report.manualItems.firstWhere(
+        (m) => m.filePath.contains('audit_hook.dart'),
+      );
+      expect(hookItem.targetApi, contains('ZfaMiddleware'));
+      final wiringItem = report.manualItems.firstWhere(
+        (m) => m.filePath.contains('reaction_wiring.dart'),
+      );
+      expect(wiringItem.targetApi, contains('ZfaReaction'));
     });
 
     test('emits a manual item for an unprovable presenter shape', () async {
@@ -206,6 +277,45 @@ class ProductDto {
 
   factory ProductDto.fromJson(Map<String, dynamic> json) {
     return ProductDto(json['id'] as String, json['name'] as String);
+  }
+}
+''';
+
+const _v7MultiLineStreamUseCase = '''
+import 'package:zuraffa/zuraffa.dart';
+
+class WatchProductUseCase extends StreamUseCase<Product, WatchProductIntent> {
+  @override
+  Stream<Product> execute(
+    WatchProductIntent intent,
+    CancelToken? cancelToken,
+  ) {
+    return _repo.watch(intent.id);
+  }
+}
+''';
+
+const _v7Hook = '''
+import 'package:zuraffa/zuraffa.dart';
+
+class AuditHook extends UseCaseHook {
+  @override
+  void onExecute(HookContext context) {
+    _audit.record(context.usecaseName);
+  }
+}
+''';
+
+const _v7ReactionWiring = '''
+import 'package:zuraffa/zuraffa.dart';
+
+class ReactionWiring {
+  void register() {
+    _bus.on(ProductSelectedReaction, _onProductSelected);
+  }
+
+  void _onProductSelected(ProductSelectedReaction reaction) {
+    _presenter.select(reaction.productId);
   }
 }
 ''';

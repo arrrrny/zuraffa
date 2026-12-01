@@ -37,9 +37,10 @@ The codemod scans `lib/**/*.dart` by default.
 |--------------|-----------|------------|
 | `BackgroundUseCase<T, P>` | `UseCase<T, P>` with context-last `execute(P, ZfaContext)` | yes |
 | `StreamUseCase<T, I>` | `WatchUseCase<I, T>` (`read` + `execute` on `(I, ZfaContext)`) | yes |
-| standalone `mockMap` | `ZfaStore.backend<T>()` + `MockScenarioPolicy` | yes (head rewrite) |
+| standalone `mockMap` | `ZfaStore.backend<T>()` + `MockScenarioPolicy` | flagged |
 | `Presenter` / controller shape | `ZfaController` + typed `dispatch(ZorphyIntent, ZfaContext)` | flagged |
 | `UseCaseHook` / `EngagementHook` | typed onion `ZfaMiddleware` / `MiddlewarePipeline` | flagged |
+| DI reaction wiring | `ZfaReaction` / `ZfaReactionBus` | flagged |
 | Zorphy annotation / preset | Zorphy v3 migration path | delegated |
 
 Legacy Zorphy annotation/preset conversion is **delegated** to the completed
