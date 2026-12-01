@@ -53,7 +53,9 @@ class AppAssetsBuilder {
       buffer.writeln('  // No assets declared in pubspec.yaml.');
     } else {
       for (final c in constants) {
-        buffer.writeln("  static const String ${c.identifier} = '${c.path}';");
+        buffer.writeln(
+          "  static const String ${c.identifier} = '${_escapeDartString(c.path)}';",
+        );
       }
     }
 
@@ -110,6 +112,12 @@ class AppAssetsBuilder {
       identifier = 'asset${identifier.isEmpty ? '' : identifier}';
     }
 
+    // Prefix Dart reserved words before the collision loop.
+    if (_dartReservedWords.contains(identifier)) {
+      identifier =
+          'asset${identifier.substring(0, 1).toUpperCase()}${identifier.substring(1)}';
+    }
+
     // Disambiguate collisions with a numeric suffix.
     var candidate = identifier;
     var suffix = 2;
@@ -120,6 +128,96 @@ class AppAssetsBuilder {
     used.add(candidate);
     return candidate;
   }
+
+  /// Escapes [value] for safe embedding in a Dart single-quoted string literal.
+  static String _escapeDartString(String value) {
+    final buffer = StringBuffer();
+    for (final rune in value.runes) {
+      if (rune == 0x5C) {
+        buffer.write('\\\\');
+      } else if (rune == 0x27) {
+        buffer.write("\\'");
+      } else if (rune == 0x24) {
+        buffer.write(r'\$');
+      } else if (rune < 0x20) {
+        buffer.write('\\x${rune.toRadixString(16).padLeft(2, '0')}');
+      } else {
+        buffer.writeCharCode(rune);
+      }
+    }
+    return buffer.toString();
+  }
+
+  static const Set<String> _dartReservedWords = {
+    'abstract',
+    'as',
+    'assert',
+    'async',
+    'await',
+    'base',
+    'break',
+    'case',
+    'catch',
+    'class',
+    'const',
+    'continue',
+    'covariant',
+    'default',
+    'deferred',
+    'do',
+    'dynamic',
+    'else',
+    'enum',
+    'export',
+    'extends',
+    'extension',
+    'external',
+    'factory',
+    'false',
+    'final',
+    'finally',
+    'for',
+    'Function',
+    'get',
+    'hide',
+    'if',
+    'implements',
+    'import',
+    'in',
+    'interface',
+    'is',
+    'late',
+    'library',
+    'mixin',
+    'new',
+    'null',
+    'of',
+    'on',
+    'operator',
+    'part',
+    'required',
+    'rethrow',
+    'return',
+    'sealed',
+    'set',
+    'show',
+    'static',
+    'super',
+    'switch',
+    'sync',
+    'this',
+    'throw',
+    'true',
+    'try',
+    'type',
+    'typedef',
+    'var',
+    'void',
+    'when',
+    'while',
+    'with',
+    'yield',
+  };
 }
 
 /// The honest verdict of a missing-asset reconciliation (issue #2315).
@@ -164,19 +262,41 @@ class AppAssetsVerifier {
   }
 }
 
+/// The result of scanning a pubspec for `flutter: assets:` entries.
+///
+/// Distinguishes a genuinely absent/empty assets list (valid) from
+/// unsupported syntax that the scanner cannot parse (the caller should
+/// fail loudly on the latter rather than silently returning empty).
+class ScanResult {
+  const ScanResult({required this.assets, this.unsupported});
+
+  /// The asset paths found (may be empty for a genuinely empty list).
+  final List<String> assets;
+
+  /// Non-null when the scanner encountered unsupported syntax.
+  final String? unsupported;
+
+  /// True when the scan found unsupported syntax.
+  bool get hasUnsupported => unsupported != null;
+}
+
 /// Scans a target app's `pubspec.yaml` for its `flutter: assets:` list.
 ///
 /// The parser is intentionally narrow (issue #2315): it reads the
 /// `flutter:` block's `assets:` sequence — the only place a Flutter app
-/// declares bundled assets — and returns the raw entries (files and
-/// `dir/` directory entries) in declaration order. Anything it cannot
-/// parse yields an empty list rather than a guess, so a malformed pubspec
-/// never produces invented constants.
+/// declares bundled assets — and returns a [ScanResult] with the raw
+/// entries (files and `dir/` directory entries) in declaration order.
+/// Anything it cannot parse yields an empty list with `unsupported` set,
+/// so a malformed pubspec never produces invented constants.
 class AppAssetsScanner {
   const AppAssetsScanner();
 
   /// Returns the `flutter: assets:` entries declared in [pubspecContent].
-  List<String> scan(String pubspecContent) {
+  ///
+  /// Returns a [ScanResult] that distinguishes a genuinely absent/empty
+  /// assets list from unsupported syntax (flow sequences, mapping entries
+  /// with metadata) so the caller can fail loudly on the latter.
+  ScanResult scan(String pubspecContent) {
     final lines = pubspecContent.split('\n');
     final assets = <String>[];
 
@@ -188,23 +308,33 @@ class AppAssetsScanner {
         break;
       }
     }
-    if (flutterIdx < 0) return assets;
+    if (flutterIdx < 0) return ScanResult(assets: assets);
 
     // Walk the block's indented children looking for `  assets:`.
     var inAssets = false;
     var assetsIndent = -1;
     for (var i = flutterIdx + 1; i < lines.length; i++) {
       final line = lines[i];
+      // Skip comment-only lines before the block-exit check (YAML permits
+      // comments at any indentation).
+      final trimmedComment = line.trim();
+      if (trimmedComment.startsWith('#')) continue;
       // Left the `flutter:` block (a non-indented, non-empty line).
       if (line.isNotEmpty && !line.startsWith(' ')) break;
 
       if (!inAssets) {
         final trimmed = line.trim();
         if (trimmed.startsWith('assets:')) {
+          // Check for flow-sequence form `assets: [a, b]`.
+          final afterKey = trimmed.substring('assets:'.length).trim();
+          if (afterKey.startsWith('[')) {
+            return ScanResult(
+              assets: assets,
+              unsupported: 'flow-sequence assets are not supported',
+            );
+          }
           inAssets = true;
           assetsIndent = line.length - line.trimLeft().length;
-          // Inline form `assets: [a, b]` is uncommon in Flutter pubspecs;
-          // the block form below is the canonical shape.
         }
         continue;
       }
@@ -215,12 +345,23 @@ class AppAssetsScanner {
       if (trimmed.isEmpty) continue;
       if (trimmed.startsWith('- ')) {
         final value = trimmed.substring(2).trim();
-        // Strip surrounding quotes if present.
-        final unquoted =
-            (value.startsWith('"') && value.endsWith('"')) ||
-                (value.startsWith("'") && value.endsWith("'"))
-            ? value.substring(1, value.length - 1)
-            : value;
+        // Mapping-form entry: `- path: assets/logo.png` with optional
+        // nested metadata (flavors, etc.). Extract only the path value.
+        if (value.startsWith('path:')) {
+          final pathValue = value.substring('path:'.length).trim();
+          final unquoted = _decodeYamlScalar(pathValue);
+          if (unquoted.isNotEmpty) assets.add(unquoted);
+          continue;
+        }
+        // Reject other mapping-form entries (e.g. `- flavors: [...]`).
+        if (RegExp(r'^[A-Za-z_]\w*:').hasMatch(value)) {
+          return ScanResult(
+            assets: assets,
+            unsupported:
+                'mapping-form asset entries with metadata are not supported',
+          );
+        }
+        final unquoted = _decodeYamlScalar(value);
         if (unquoted.isNotEmpty) assets.add(unquoted);
         continue;
       }
@@ -229,6 +370,22 @@ class AppAssetsScanner {
       if (indent <= assetsIndent && trimmed.endsWith(':')) break;
     }
 
-    return assets;
+    return ScanResult(assets: assets);
+  }
+
+  /// Decodes a YAML scalar value, stripping trailing comments from unquoted
+  /// values while preserving hashes inside quoted filenames.
+  static String _decodeYamlScalar(String value) {
+    // Quoted string — strip quotes, preserve everything inside.
+    if ((value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'"))) {
+      return value.substring(1, value.length - 1);
+    }
+    // Unquoted — strip trailing comment (space + # ...).
+    final commentIdx = value.indexOf(' #');
+    final cleaned = commentIdx >= 0
+        ? value.substring(0, commentIdx).trim()
+        : value;
+    return cleaned;
   }
 }

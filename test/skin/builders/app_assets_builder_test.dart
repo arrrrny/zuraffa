@@ -112,18 +112,23 @@ flutter:
     - assets/images/logo.png
     - assets/fonts/
 ''';
-      final assets = const AppAssetsScanner().scan(pubspec);
-      expect(assets, ['assets/images/logo.png', 'assets/fonts/']);
+      final result = const AppAssetsScanner().scan(pubspec);
+      expect(result.assets, ['assets/images/logo.png', 'assets/fonts/']);
+      expect(result.hasUnsupported, isFalse);
     });
 
     test('returns empty when there is no flutter: block', () {
       const pubspec = 'name: demo\ndependencies:\n  foo: ^1.0.0\n';
-      expect(const AppAssetsScanner().scan(pubspec), isEmpty);
+      final result = const AppAssetsScanner().scan(pubspec);
+      expect(result.assets, isEmpty);
+      expect(result.hasUnsupported, isFalse);
     });
 
     test('returns empty when flutter: has no assets: key', () {
       const pubspec = 'name: demo\nflutter:\n  uses-material-design: true\n';
-      expect(const AppAssetsScanner().scan(pubspec), isEmpty);
+      final result = const AppAssetsScanner().scan(pubspec);
+      expect(result.assets, isEmpty);
+      expect(result.hasUnsupported, isFalse);
     });
 
     test('stops at the next sibling key under flutter:', () {
@@ -134,7 +139,8 @@ flutter:
   fonts:
     - family: Roboto
 ''';
-      expect(const AppAssetsScanner().scan(pubspec), ['assets/a.png']);
+      final result = const AppAssetsScanner().scan(pubspec);
+      expect(result.assets, ['assets/a.png']);
     });
 
     test('strips surrounding quotes from entries', () {
@@ -144,10 +150,105 @@ flutter:
     - "assets/a.png"
     - 'assets/b.png'
 ''';
-      expect(const AppAssetsScanner().scan(pubspec), [
-        'assets/a.png',
-        'assets/b.png',
-      ]);
+      final result = const AppAssetsScanner().scan(pubspec);
+      expect(result.assets, ['assets/a.png', 'assets/b.png']);
+    });
+
+    test('skips comment-only lines inside the flutter: block', () {
+      const pubspec = '''
+flutter:
+# bundled files
+  assets:
+    - assets/missing.png
+''';
+      final result = const AppAssetsScanner().scan(pubspec);
+      expect(result.assets, ['assets/missing.png']);
+      expect(result.hasUnsupported, isFalse);
+    });
+
+    test('strips trailing YAML comments from unquoted values', () {
+      const pubspec = '''
+flutter:
+  assets:
+    - assets/logo.png # logo
+''';
+      final result = const AppAssetsScanner().scan(pubspec);
+      expect(result.assets, ['assets/logo.png']);
+    });
+
+    test('preserves hashes inside quoted filenames', () {
+      const pubspec = '''
+flutter:
+  assets:
+    - "assets/logo#1.png"
+''';
+      final result = const AppAssetsScanner().scan(pubspec);
+      expect(result.assets, ['assets/logo#1.png']);
+    });
+
+    test('extracts path from mapping-form entries', () {
+      const pubspec = '''
+flutter:
+  assets:
+    - path: assets/logo.png
+      flavors: [staging]
+''';
+      final result = const AppAssetsScanner().scan(pubspec);
+      expect(result.assets, ['assets/logo.png']);
+      expect(result.hasUnsupported, isFalse);
+    });
+
+    test('returns unsupported for flow-sequence form', () {
+      const pubspec = '''
+flutter:
+  assets: [assets/a.png, assets/b.png]
+''';
+      final result = const AppAssetsScanner().scan(pubspec);
+      expect(result.hasUnsupported, isTrue);
+      expect(result.assets, isEmpty);
+    });
+  });
+
+  group('issue #2315 — AppAssetsBuilder string escaping', () {
+    test('escapes apostrophes in asset paths', () {
+      final src = const AppAssetsBuilder().build(
+        assets: const ["assets/it's.png"],
+      );
+      // The emitted source must contain \' (backslash-quote) so the
+      // generated Dart compiles.
+      expect(src, contains("assets/it\\'s.png"));
+    });
+
+    test('escapes dollar signs in asset paths', () {
+      final src = const AppAssetsBuilder().build(
+        assets: const [r'assets/$icon.png'],
+      );
+      expect(src, contains(r'assets/\$icon.png'));
+    });
+
+    test('escapes backslashes in asset paths', () {
+      final src = const AppAssetsBuilder().build(
+        assets: const [r'assets\logo.png'],
+      );
+      // Each input backslash becomes \\ in the emitted source.
+      expect(src, contains(r'assets\\logo.png'));
+    });
+  });
+
+  group('issue #2315 — AppAssetsBuilder reserved words', () {
+    test('prefixes Dart reserved word identifiers', () {
+      final src = const AppAssetsBuilder().build(
+        assets: const ['assets/default/'],
+      );
+      expect(src, isNot(contains('static const String default ')));
+      expect(src, contains('static const String assetDefault'));
+    });
+
+    test('keeps ordinary names unchanged', () {
+      final src = const AppAssetsBuilder().build(
+        assets: const ['assets/fonts/'],
+      );
+      expect(src, contains('static const String fonts'));
     });
   });
 }
