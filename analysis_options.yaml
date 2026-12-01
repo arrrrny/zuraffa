@@ -58,6 +58,11 @@ analyzer:
     # undefined_function errors. Analyzed and tested from inside its own
     # directory, excluded from the root analyze pass.
     - examples/todo_tdd/**
+    # Migration v8 codemod test fixtures (issue #2168): intentionally v7 code
+    # that does not compile under v8 — it is the pre-migration corpus the
+    # codemod transforms. Analyzed only inside the codemod's own test context,
+    # excluded from the root analyze pass.
+    - test/migration/fixtures/v7_representative_app/**
     # Slice plugin fixture (spec 043): a standalone Flutter-convention app
     # (imports package:flutter / package:get_it the root context cannot
     # resolve). It is test DATA read by the slice engine, never compiled or
