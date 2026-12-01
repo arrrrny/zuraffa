@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
@@ -89,6 +90,21 @@ void main() {
     final joined = _readAll(appDir);
     expect(joined, isNot(contains('extends BackgroundUseCase')));
     expect(joined, isNot(contains('extends StreamUseCase')));
+
+    // Compile/analyze gate: every migrated file must parse as valid Dart.
+    // Substring assertions alone let a rewrite that stitches a dangling
+    // `async`/`{...}` onto a signature stay green (issue #2168 review).
+    for (final f
+        in Directory(appDir)
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((f) => f.path.endsWith('.dart'))) {
+      expect(
+        () => parseString(content: f.readAsStringSync()),
+        returnsNormally,
+        reason: '${f.path} must parse after migration',
+      );
+    }
   });
 
   test('the original fixture is a clean rollback source', () {
