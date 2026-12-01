@@ -18,3 +18,4 @@ export 'detectors/dependency_overrides_detector.dart';
 export 'fixers/base_fixer.dart';
 export 'fixers/state_fixer.dart';
 export 'fixers/gql_fixer.dart';
+export 'v8_codemod.dart';
