@@ -1,0 +1,27 @@
+{
+  "schema": "downstream.v1",
+  "generatedAt": "2026-11-30T23:37:31.523465Z",
+  "line": "published-pre-release",
+  "pathOverrides": false,
+  "zuraffa": {
+    "version": "8.0.0-dev.1",
+    "commit": "d3d34483103f86e32711eaa6bd7db716b75ec887"
+  },
+  "zorphy": {
+    "version": "3.0.0-dev.8",
+    "source": "pub.dev"
+  },
+  "consumers": {
+    "zuraffa_ui": {
+      "version": "v8",
+      "status": "published-line",
+      "contract": "provider-side (test/integration/zuraffa_ui_v8_contract_test.dart)",
+      "liveSuiteOwner": "arrrrny/zuraffa_ui"
+    },
+    "zikzak_inappwebview": {
+      "version": "v7",
+      "status": "dropped",
+      "reason": "issue 2167 retitled \"no v7\"; v7 consumer out of scope"
+    }
+  }
+}
