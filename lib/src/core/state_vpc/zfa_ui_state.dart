@@ -50,6 +50,24 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
 
   bool _disposed = false;
 
+  /// Guards against re-entrant [commit]/[undo] while a store write is in
+  /// flight. [ZfaStore.applyPatch] runs key watchers synchronously before it
+  /// returns, so a watcher can call back into the same instance; letting that
+  /// inner call record an inverse would scramble the undo order (issue #2242
+  /// review). A re-entrant call is rejected and records no history.
+  bool _writing = false;
+
+  /// Identifies the draft currently installed in [_editDraftSignal]. It is
+  /// bumped every time a new draft is installed or the draft is cleared, so a
+  /// [commit]/[undo] can clear only the draft it started with and never wipe a
+  /// newer draft a watcher installed during the write (issue #2242 review).
+  int _draftGeneration = 0;
+
+  void _installDraft(ZorphyPatch<T>? draft) {
+    _editDraftSignal.value = draft;
+    _draftGeneration++;
+  }
+
   void _watchActiveKey() {
     _storeWatch = _store.watch<T>(activeKey, _syncSlice);
   }
@@ -76,7 +94,7 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
     // The draft and the undo history belong to the previous entity: the
     // draft would overlay the new key, and the undo entries were inverted
     // against the previous entity's value (issue #2242 review).
-    _editDraftSignal.value = null;
+    _installDraft(null);
     _undoStack.clear();
     _storeWatch?.cancel();
     _watchActiveKey();
@@ -138,7 +156,7 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
     // Validate preview against store doc existence and key stability via store.preview
     try {
       _store.preview<T>(activeKey, draftPatch);
-      _editDraftSignal.value = draftPatch;
+      _installDraft(draftPatch);
       _syncSlice();
     } catch (e, st) {
       _sliceSignal.value = AsyncSlice<T>.failed(AppFailure.from(e));
@@ -154,8 +172,21 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
   /// value as `staleData` and the error is rethrown; the failed slice stays
   /// until the next successful state sync — a [preview], a successful
   /// [commit]/[undo], or an [activeKey] change — clears it.
+  ///
+  /// A store key watcher fires synchronously inside [ZfaStore.applyPatch] and
+  /// may re-enter this instance. A re-entrant [commit]/[undo] is rejected with
+  /// a [StateError] and records no history; a watcher that disposes this state
+  /// during the write leaves the (already applied) write reported as success;
+  /// and a watcher that switches [activeKey] or installs a newer draft keeps
+  /// that newer state instead of having it cleared here (issue #2242 review).
   void commit() {
     _assertNotDisposed();
+    if (_writing) {
+      throw StateError(
+        'commit() re-entered while a store write is in flight — commit/undo '
+        'are not reentrant (issue #2242 review).',
+      );
+    }
     final draft = _editDraftSignal.value;
     assert(
       draft != null && draft.isNotEmpty,
@@ -163,6 +194,8 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
     );
     if (draft == null || draft.isEmpty) return;
 
+    final generation = _draftGeneration;
+    _writing = true;
     try {
       final docBefore = _store.get<T>(activeKey);
       if (docBefore == null) {
@@ -180,47 +213,92 @@ class ZfaUiState<T extends ZorphyEntityBase<Object?>> {
       // inverse to the new key (issue #2242 review).
       final targetKey = activeKey;
       _store.applyPatch<T>(targetKey, draft);
-      // ... but record it only once the write succeeded, and only while the
-      // target key is still active. A commit that did not switch keys still
-      // records its inverse.
+      // A watcher fired by applyPatch may have disposed this state, switched
+      // the active key, or installed a newer draft. The write already
+      // succeeded, so the post-write bookkeeping below must neither throw from
+      // disposed signals nor clobber that newer state (issue #2242 review).
+      if (_disposed) return;
+      // ... but record the inverse only once the write succeeded, and only
+      // while the target key is still active. A commit that did not switch
+      // keys still records its inverse.
       if (activeKey == targetKey) {
         _undoStack.add((key: targetKey, patch: undoPatch));
+        _trimUndoStack();
       }
-      _trimUndoStack();
-      _editDraftSignal.value = null;
+      // Clear only the draft this commit started with: a watcher may have
+      // installed a newer draft for the (possibly new) active key.
+      if (_draftGeneration == generation) {
+        _installDraft(null);
+      }
       _syncSlice();
     } catch (e, st) {
-      final failure = AppFailure.from(e);
-      final doc = _store.get<T>(activeKey);
-      _sliceSignal.value = AsyncSlice<T>.failed(failure, staleData: doc?.value);
+      if (!_disposed) {
+        final failure = AppFailure.from(e);
+        final doc = _store.get<T>(activeKey);
+        _sliceSignal.value = AsyncSlice<T>.failed(
+          failure,
+          staleData: doc?.value,
+        );
+      }
       Error.throwWithStackTrace(e, st);
+    } finally {
+      _writing = false;
     }
   }
 
   /// Undo the last commit using patch inversion ([ZorphyPatch.invert]).
   ///
   /// The inverse is applied to the principal key it was committed against,
-  /// not necessarily the currently active key, and the entry is popped only
+  /// not necessarily the currently active key, and the entry is removed only
   /// after the store applies it — a failed undo keeps the entry so a retry
-  /// after the entity is restored can still apply it.
+  /// after the entity is restored can still apply it. A key watcher that
+  /// changes [activeKey] during the write clears the stack; the captured entry
+  /// is then already gone, so nothing further is removed. A re-entrant
+  /// [undo]/[commit] is rejected with a [StateError] (issue #2242 review).
   void undo() {
     _assertNotDisposed();
+    if (_writing) {
+      throw StateError(
+        'undo() re-entered while a store write is in flight — commit/undo are '
+        'not reentrant (issue #2242 review).',
+      );
+    }
     assert(
       _undoStack.isNotEmpty,
       'undo() called with an empty undo stack — nothing to undo.',
     );
     if (_undoStack.isEmpty) return;
     final entry = _undoStack.last;
+    final generation = _draftGeneration;
+    _writing = true;
     try {
       _store.applyPatch<T>(entry.key, entry.patch);
-      _undoStack.removeLast();
-      _editDraftSignal.value = null;
+      // A watcher fired by applyPatch may have disposed this state or changed
+      // the active key (whose setter clears the stack). The inverse already
+      // applied, so the post-write bookkeeping must not throw or remove an
+      // unrelated entry (issue #2242 review).
+      if (_disposed) return;
+      // Remove only the captured entry, and only if it is still present: a key
+      // change during the write already cleared the stack, and a bare
+      // removeLast would then throw — or drop a newer commit's inverse.
+      final index = _undoStack.lastIndexOf(entry);
+      if (index >= 0) _undoStack.removeAt(index);
+      if (_draftGeneration == generation) {
+        _installDraft(null);
+      }
       _syncSlice();
     } catch (e, st) {
-      final failure = AppFailure.from(e);
-      final doc = _store.get<T>(entry.key);
-      _sliceSignal.value = AsyncSlice<T>.failed(failure, staleData: doc?.value);
+      if (!_disposed) {
+        final failure = AppFailure.from(e);
+        final doc = _store.get<T>(entry.key);
+        _sliceSignal.value = AsyncSlice<T>.failed(
+          failure,
+          staleData: doc?.value,
+        );
+      }
       Error.throwWithStackTrace(e, st);
+    } finally {
+      _writing = false;
     }
   }
 
