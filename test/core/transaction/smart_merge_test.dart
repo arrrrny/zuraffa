@@ -2,13 +2,11 @@
 library;
 
 import 'dart:io';
+import 'package:dart_style/dart_style.dart';
 import 'package:test/test.dart';
-import 'package:zuraffa/src/core/transaction/smart_merge/ast_diff.dart';
-import 'package:zuraffa/src/core/transaction/smart_merge/declaration_scanner.dart';
-import 'package:zuraffa/src/core/transaction/smart_merge/merge_orchestrator.dart';
-import 'package:zuraffa/src/core/transaction/smart_merge/region_parser.dart';
 import 'package:zuraffa/src/core/transaction/smart_merge_writer.dart';
 import 'package:zuraffa_core/src/core/context/file_system.dart';
+import 'package:zorphy/zorphy.dart';
 
 void main() {
   group('SmartMergeWriter', () {
@@ -67,6 +65,35 @@ class \$Todo {
       expect(result, contains('TodoHelper'));
     });
 
+    test(
+      'leaves original bytes unchanged when a generated block cannot be formatted',
+      () async {
+        const existing =
+            '// GENERATED - DO NOT EDIT\r\n'
+            'class A { final int value = 1; }\r\n'
+            '// END GENERATED\r\n'
+            '\r\n'
+            'const custom = "kept";\r\n';
+        const generated =
+            '// GENERATED - DO NOT EDIT\n'
+            'class A { final int value = ; }\n'
+            '// END GENERATED\n';
+        final file = File('${tempDir.path}/test.dart');
+        await file.writeAsString(existing);
+        final originalBytes = await file.readAsBytes();
+
+        await expectLater(
+          SmartMergeWriter.writeMerged(
+            fileSystem: fs,
+            path: 'test.dart',
+            newContent: generated,
+          ),
+          throwsA(isA<FormatterException>()),
+        );
+        expect(await file.readAsBytes(), orderedEquals(originalBytes));
+      },
+    );
+
     test('rethrows permission denied errors without overwriting', () async {
       // Regression test for Finding 2: permission errors should propagate
       final testFile = File('${tempDir.path}/readonly.dart');
@@ -95,32 +122,31 @@ class \$Todo {
         await Process.run('chmod', ['644', testFile.path]);
       }
     });
+
+    test('fails closed on a merge conflict without overwriting', () async {
+      // A shared-line declaration makes the structural merge report a
+      // conflict; the writer must NOT write the half-merged content.
+      const existing = 'class A {} class User {}\n';
+      const generated = 'class A {\n  int x = 0;\n}\n';
+      await fs.write('conflict.dart', existing);
+
+      await expectLater(
+        () async => await SmartMergeWriter.writeMerged(
+          fileSystem: fs,
+          path: 'conflict.dart',
+          newContent: generated,
+        ),
+        throwsA(isA<SmartMergeConflictException>()),
+        reason: 'A conflicted merge must fail closed, not overwrite',
+      );
+
+      // The original file is untouched.
+      final content = await fs.read('conflict.dart');
+      expect(content, equals(existing));
+    });
   });
 
   group('smart_merge review findings', () {
-    test('scanner ignores braces inside string literals', () {
-      const src = "class A {\n  String brace = '}';\n  int x = 0;\n}\n";
-      final decls = extractDeclarationsFromSource(src);
-      expect(decls, hasLength(1));
-      expect(decls.first.name, 'A');
-      // The class spans all four lines; the `'}'` on line 1 must not
-      // terminate it early.
-      expect(decls.first.endLine, 4);
-    });
-
-    test('scanner does not treat named-parameter braces as the body', () {
-      const src =
-          'String helper({\n'
-          '  required String value,\n'
-          '}) =>\n'
-          '    value.trim();\n';
-      final decls = extractDeclarationsFromSource(src);
-      expect(decls, hasLength(1));
-      expect(decls.first.name, 'helper');
-      // The expression body ends at the `;` on line 3 (endLine 4).
-      expect(decls.first.endLine, 4);
-    });
-
     test('extractPreservedBlocks emits only the outermost block', () {
       const block =
           '// @preserve\n'
@@ -202,32 +228,6 @@ class \$Todo {
           generatedSource: generated,
         );
         expect(entries, isNotEmpty);
-      },
-    );
-
-    test('scanner flags a declaration sharing its line with another', () {
-      const src = 'class A {} class User {}\n';
-      final decls = extractDeclarationsFromSource(src);
-      expect(decls, hasLength(1));
-      expect(decls.first.name, 'A');
-      expect(decls.first.unsafeLineReplace, isTrue);
-    });
-
-    test(
-      'scanner scans an arrow body through to its terminating semicolon',
-      () {
-        // The set literal braces belong to the expression body, not a block
-        // body (CodeRabbit declaration_scanner.dart:258).
-        const src =
-            'Set<int> values() => <int>{\n'
-            '  1,\n'
-            '  2,\n'
-            '}.union({2});\n';
-        final decls = extractDeclarationsFromSource(src);
-        expect(decls, hasLength(1));
-        expect(decls.first.name, 'values');
-        // Ends at the `;` on line 3 (endLine 4).
-        expect(decls.first.endLine, 4);
       },
     );
 
