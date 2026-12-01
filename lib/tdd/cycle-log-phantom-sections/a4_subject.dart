@@ -22,7 +22,7 @@ void subject_a4() {
   const readers = [
     'lib/src/plugins/tdd/services/cycle_evidence.dart', // 2 sites
     'lib/src/plugins/tdd/commands/verify_red_command.dart',
-    'lib/src/plugins/tdd/commands/make_command.dart', // 2 sites
+    'lib/src/plugins/tdd/commands/make_evidence_checker.dart', // 2 sites (was make_command.dart before #2250 decomposition)
     'lib/src/plugins/tdd/commands/compose_command.dart', // 2 sites
     'lib/src/plugins/tdd/services/era_tagged_log.dart',
     'lib/src/plugins/tdd/services/theater_data.dart',

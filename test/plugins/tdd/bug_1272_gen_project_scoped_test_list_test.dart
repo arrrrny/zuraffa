@@ -39,7 +39,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:zuraffa/src/plugins/tdd/commands/gen_command.dart';
+import 'package:zuraffa/src/plugins/tdd/commands/gen_support.dart';
 
 import '../../helpers/run_zfa_source.dart';
 
@@ -147,14 +147,14 @@ void main() {
   group('gen — test-list scope rejection contract (unit, #1272)', () {
     test('a plain feature name is accepted', () {
       expect(
-        GenCommand.testListScopeRejection(projectRoot.path, feature),
+        GenSupport.testListScopeRejection(projectRoot.path, feature),
         isNull,
       );
     });
 
     test('a reference normalizing outside the project root is rejected '
         '(containment — the remediation)', () {
-      final rejection = GenCommand.testListScopeRejection(
+      final rejection = GenSupport.testListScopeRejection(
         projectRoot.path,
         '../../../example/specs/004-login-ui',
       );
@@ -165,7 +165,7 @@ void main() {
 
     test('the root-level specs tree is ALSO outside the --project root '
         '(the escape target being valid does not matter)', () {
-      final rejection = GenCommand.testListScopeRejection(
+      final rejection = GenSupport.testListScopeRejection(
         projectRoot.path,
         '../../../specs/$feature',
       );
@@ -175,7 +175,7 @@ void main() {
 
     test('a path-shaped reference that stays inside the root is still '
         'rejected (segment shape — the house contract)', () {
-      final rejection = GenCommand.testListScopeRejection(
+      final rejection = GenSupport.testListScopeRejection(
         projectRoot.path,
         'specs/$feature',
       );
@@ -186,15 +186,15 @@ void main() {
 
     test('bare dot segments are rejected', () {
       expect(
-        GenCommand.testListScopeRejection(projectRoot.path, '.'),
+        GenSupport.testListScopeRejection(projectRoot.path, '.'),
         contains('invalid --feature'),
       );
       expect(
-        GenCommand.testListScopeRejection(projectRoot.path, '..'),
+        GenSupport.testListScopeRejection(projectRoot.path, '..'),
         contains('outside the project root'),
       );
       expect(
-        GenCommand.testListScopeRejection(projectRoot.path, r'..\x'),
+        GenSupport.testListScopeRejection(projectRoot.path, r'..\x'),
         isNotNull,
       );
     });

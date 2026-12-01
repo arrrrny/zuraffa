@@ -66,13 +66,19 @@ void main() {
     final tTodo = TodoMockData.sampleTodo;
     test('should call repository.update and return result', () async {
       final result = await useCase.call(
-        UpdateParams<int, TodoPatch>.fromTrusted(id: tTodo.id, data: TodoPatch()),
+        UpdateParams<int, TodoPatch>.fromTrusted(
+          id: tTodo.id,
+          data: TodoPatch(),
+        ),
       );
       expect(result.isSuccess, true);
     });
     test('should return Failure when repository throws', () async {
       final result = await throwingUseCase.call(
-        UpdateParams<int, TodoPatch>.fromTrusted(id: tTodo.id, data: TodoPatch()),
+        UpdateParams<int, TodoPatch>.fromTrusted(
+          id: tTodo.id,
+          data: TodoPatch(),
+        ),
       );
       expect(result.isFailure, true);
     });
