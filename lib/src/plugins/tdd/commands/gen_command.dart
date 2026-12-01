@@ -87,22 +87,18 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
-import 'package:yaml/yaml.dart';
 
 import '../../../cli/exit_protocol.dart';
 
-import '../models/channel_scenario.dart';
 import '../models/routing.dart';
 import '../models/verdict_envelope.dart';
 import '../services/artifact_registry.dart';
 import '../services/cross_feature_ownership.dart';
 import '../services/behavior_test_writer.dart';
-import '../services/contract_test_writer.dart';
 import '../services/feature_path_resolver.dart';
 import '../services/finder_taxonomy.dart';
 import '../services/generated_shape.dart';
@@ -111,25 +107,25 @@ import '../services/i18n_key_contract.dart';
 import '../services/nuance_receipts.dart';
 import '../services/profile_preflight.dart';
 import '../services/scenario_example.dart';
-import '../services/spec_parser.dart';
-import '../services/vacuous_guard.dart';
 import '../services/tdd_generation_receipt.dart';
 import '../services/declared_routing.dart';
 import '../services/golden_harness_writer.dart';
 import '../services/platform_harness_context.dart';
-import '../services/platform_harness_subject_writer.dart';
-import '../services/platform_harness_test_writer.dart';
 import '../services/subject_writer.dart';
 import '../services/test_list_reader.dart';
-import '../services/theme_harness_subject_writer.dart';
-import '../services/theme_harness_test_writer.dart';
 import '../services/unit_contract_shape.dart';
 import '../tdd_plugin.dart';
 import '../services/tdd_timeout.dart';
 import '../services/verdict_emitter.dart';
 import '../services/widget_scaffold.dart';
-import '../../../config/zfa_config.dart';
 import '../../../core/project/project_root.dart';
+
+import 'gen_auditor.dart';
+import 'gen_behavior_resolver.dart';
+import 'gen_batch.dart';
+import 'gen_support.dart';
+import 'gen_validator.dart';
+import 'gen_verdict_printer.dart';
 
 class GenCommand extends Command<void> {
   GenCommand(this.plugin) {
@@ -266,6 +262,12 @@ class GenCommand extends Command<void> {
   /// batch verdict folds into it — ONE final envelope, never two).
   final VerdictContext _verdict = VerdictContext();
 
+  GenVerdictPrinter get _verdictPrinter => GenVerdictPrinter(
+    jsonMode: _jsonMode,
+    batchMode: argResults?['all'] as bool? ?? false,
+    context: _verdict,
+  );
+
   @override
   String get name => 'gen';
 
@@ -347,7 +349,10 @@ class GenCommand extends Command<void> {
     // unchanged (it runs after a row was found and never saw the
     // escape).
     if (featureFlag != null && featureFlag.isNotEmpty) {
-      final scopeRejection = testListScopeRejection(cwd, featureFlag);
+      final scopeRejection = GenSupport.testListScopeRejection(
+        cwd,
+        featureFlag,
+      );
       if (scopeRejection != null) {
         usageException('zfa tdd gen: $scopeRejection');
       }
@@ -355,10 +360,10 @@ class GenCommand extends Command<void> {
     // Issue #912 defect 2: the widget template's app shell — the explicit
     // flag wins over the `.zfa.json` `tdd.widgetShell` project default;
     // the default is ZuraffaApp (zuraffa apps are zuraffa_ui apps).
-    final widgetShell = _resolveWidgetShell(argResults, cwd);
+    final widgetShell = GenSupport.resolveWidgetShell(argResults, cwd);
     // Issue #965: the optional i18n expansion tier — the explicit flag
     // wins over the `.zfa.json` `tdd.i18nExpansion` project default.
-    final i18nExpansion = _resolveI18nExpansion(argResults, cwd);
+    final i18nExpansion = GenSupport.resolveI18nExpansion(argResults, cwd);
     // Bug #742 unit contract: one shared parser for every TDD --timeout
     // (minutes, fractions allowed). A bad value is a usage error, exactly
     // like the other flags.
@@ -380,10 +385,14 @@ class GenCommand extends Command<void> {
     // writes or the registry append after the timeout was reported.
     // (The `--all` batch builds one such deadline PER ROW from the same
     // budget — see _generateAll; the single-flow contract is unchanged.)
-    final deadline = _FlowDeadline(budget);
+    final deadline = FlowDeadline(budget);
     try {
       if (all) {
-        await _generateAll(
+        final batch = GenBatch(
+          generate: _generate,
+          verdictPrinter: _verdictPrinter,
+        );
+        await batch.generateAll(
           dryRun: dryRun,
           adopt: adopt,
           repair: repair,
@@ -395,6 +404,7 @@ class GenCommand extends Command<void> {
           i18nExpansion: i18nExpansion,
           budget: budget,
         );
+        if (batch.currentExitCode != 0) exitCode = batch.currentExitCode;
         return;
       }
       await _generate(
@@ -410,7 +420,7 @@ class GenCommand extends Command<void> {
         i18nExpansion: i18nExpansion,
         deadline: deadline,
       );
-    } on _GenFlowTimeout catch (e, st) {
+    } on GenFlowTimeout catch (e, st) {
       st.toString();
 
       // Misfire-stop, #742 house pattern (make_command): the
@@ -432,379 +442,6 @@ class GenCommand extends Command<void> {
     }
   }
 
-  /// Spec 069 T002: the batched generation flow — enumerate every row of
-  /// the target feature (or all features, alphabetical, when --feature
-  /// is omitted) and drive each through the SAME deadline-bounded
-  /// per-behavior flow, one deadline PER ROW built from the same
-  /// per-flow budget (a shared batch-wide deadline would cap the whole
-  /// batch at one flow's budget; the single-flow contract is unchanged).
-  /// One process; a refusing row stops the batch honestly AT that row
-  /// (its predecessors stay written + registered — a re-run is
-  /// idempotent). The batch verdict JSON is the FINAL stdout line.
-  Future<void> _generateAll({
-    required bool dryRun,
-    required bool adopt,
-    required bool repair,
-    required BehaviorKind? kindOverride,
-    required bool golden,
-    required String? featureFlag,
-    required String cwd,
-    required WidgetAppShell widgetShell,
-    required List<String> i18nExpansion,
-    required Duration budget,
-  }) async {
-    // Resolve the target rows: (featureDir, featureName, behaviorId) in
-    // list order (feature order alphabetical when unscoped).
-    final specsDir = Directory('$cwd/specs');
-    final targets = <(String, String, String)>[];
-
-    // Issue #1471: the --feature reference may name a bug directory
-    // (`.specify/bugs/<slug>`) — resolve it through the shared resolver so
-    // the scan below and the per-row `_generate` re-resolution (which
-    // receives the tuple's reference) agree on the same directory.
-    final scopedFeature = featureFlag != null && featureFlag.isNotEmpty
-        ? TddFeaturePaths.resolveWithPin(
-            projectRoot: cwd,
-            featureRef: featureFlag,
-          )
-        : null;
-    // Issue #1471: the batch verdict/messages label the canonical NAME — a
-    // bug reference labels as its slug, never the raw `.specify/bugs/...`.
-    final scopedFeatureName = scopedFeature?.name ?? featureFlag;
-    // Issue #1975: an UNSCOPED batch scans every feature, so a refusal
-    // inside it may belong to a feature the caller is not repairing. The
-    // refusing row then names the scoping lever (`--feature <feature>`)
-    // instead of a destructive `zfa tdd reset` of that feature. A scoped
-    // batch keeps the reset remedy — there the refusing feature IS the
-    // feature under repair.
-    final unscopedBatch = featureFlag == null || featureFlag.isEmpty;
-
-    var readable = true;
-    if (scopedFeature != null) {
-      readable = await _tryReadTestList(
-        scopedFeature.dir,
-        scopedFeature.ref,
-        targets,
-      );
-    } else {
-      final dirs = <Directory>[];
-      if (await specsDir.exists()) {
-        await for (final entity in specsDir.list()) {
-          if (entity is Directory) dirs.add(entity);
-        }
-      }
-      dirs.sort((a, b) => p.basename(a.path).compareTo(p.basename(b.path)));
-      for (final dir in dirs) {
-        final featureName = p.basename(dir.path);
-        final testList = File('${dir.path}/tdd/test-list.md');
-        if (!await testList.exists()) continue;
-        if (!await _tryReadTestList(dir.path, featureName, targets)) {
-          readable = false;
-          break;
-        }
-      }
-    }
-    if (!readable) {
-      _printBatchVerdict(
-        feature: scopedFeatureName,
-        behaviors: targets.length,
-        verdict: 'stopped',
-        stoppedAt: null,
-        counts: const {},
-      );
-      exitCode = 1;
-      return;
-    }
-
-    if (targets.isEmpty) {
-      print(
-        'zfa tdd gen --all: no behaviors found'
-        '${featureFlag != null && featureFlag.isNotEmpty ? " for feature $scopedFeatureName" : " in any test list"}'
-        ' — nothing to generate.',
-      );
-      _printBatchVerdict(
-        feature: scopedFeatureName,
-        behaviors: 0,
-        verdict: 'empty',
-        stoppedAt: null,
-        counts: const {},
-      );
-      return;
-    }
-
-    final featureCount = targets.map((t) => t.$2).toSet().length;
-    print(
-      'zfa tdd gen --all: ${targets.length} behavior(s) '
-      '${featureFlag != null && featureFlag.isNotEmpty ? "for feature $scopedFeatureName" : "across $featureCount feature(s)"} '
-      '(spec 069 T002 batch)',
-    );
-
-    final counts = <String, int>{};
-    String? stoppedAt;
-    var driven = 0;
-    // Issue #1975: a refusal is scoped to the FEATURE that owns the
-    // refused row. The batch skips that feature's remaining rows and
-    // keeps driving the other features — an unscoped `--all` batch
-    // scans EVERY feature, so one refusal in an unrelated, already-shipped
-    // feature must not starve the pending pairs of the feature the
-    // caller is repairing (the issue's `created=0`).
-    final refusedFeatures = <String>{};
-    final refusedRows = <String>[];
-    // Issue #1975: the rows the skip leaves undriven are a category of
-    // their own — the envelope must account for EVERY target of the
-    // batch (driven + refused + skipped), never silently drop one.
-    final skippedRows = <String>[];
-    for (final (_, featureRef, id) in targets) {
-      if (refusedFeatures.contains(featureRef)) {
-        // The refusing feature's remaining rows are skipped: this keeps
-        // the SCOPED batch's semantics (a refusal stops its feature at
-        // that row — the caller asked for that feature) and keeps a
-        // refused feature from being half-generated. It is a SCOPE
-        // choice, not a safety rule: the #1388 refusal is per-ROW (that
-        // row's owned pair drifted), so another row of the same feature
-        // may well generate cleanly (issue #1975).
-        skippedRows.add('$featureRef:$id');
-        continue;
-      }
-      final before = exitCode;
-      String? verdictToken;
-      // The deadline is PER ROW: the budget is one gen flow's budget, so
-      // every row gets its own fresh deadline from the same value
-      // instead of the rows sharing (and exhausting) one deadline.
-      final rowDeadline = _FlowDeadline(budget);
-      // The per-behavior flow re-resolves the row by id inside the
-      // feature's test list (featureDir resolved by _generate).
-      try {
-        verdictToken = await _generate(
-          id,
-          dryRun: dryRun,
-          adopt: adopt,
-          repair: repair,
-          kindOverride: kindOverride,
-          golden: golden,
-          featureFlag: featureRef,
-          unscopedBatch: unscopedBatch,
-          cwd: cwd,
-          widgetShell: widgetShell,
-          i18nExpansion: i18nExpansion,
-          deadline: rowDeadline,
-        );
-      } on StateError {
-        // A hard failure (a malformed test list, an ownership conflict)
-        // already printed its own verdict — stop the WHOLE batch here.
-        stoppedAt = id;
-        break;
-      } on TestListReadException catch (e) {
-        stderr.writeln('zfa tdd gen: ${e.message}');
-        stoppedAt = id;
-        break;
-      } on UsageException catch (e) {
-        // A usage error in one row (e.g. --golden on a non-widget row)
-        // must not escape the batch to CliRunner (exit 64) — the row is
-        // the honest stop point and the batch verdict JSON still prints.
-        stderr.writeln('zfa tdd gen: ${e.message}');
-        stoppedAt = id;
-        break;
-      } on _GenFlowTimeout {
-        print(
-          'zfa tdd gen: timeout after ${formatTddTimeout(budget)} — '
-          'batch stopped at behavior=$id',
-        );
-        stoppedAt = id;
-        break;
-      }
-      if (verdictToken == 'refused') {
-        // Issue #1975: the refusal belongs to ONE feature. Its remaining
-        // rows are skipped; the batch continues with the other features
-        // so the pending pairs of the feature under repair are still
-        // generated. The refusal stays a non-zero exit (the run was not
-        // clean) and the batch verdict stays honest about it.
-        refusedFeatures.add(featureRef);
-        refusedRows.add('$featureRef:$id');
-        counts['refused'] = (counts['refused'] ?? 0) + 1;
-        if (!unscopedBatch) {
-          // A SCOPED batch has nowhere else to go — the refusal ends it
-          // (that is the scoped semantics this PR keeps). An UNSCOPED
-          // batch keeps driving the other features, so the refusal is
-          // NOT a stop point: `stopped_at` must name a row the batch
-          // really halted at, never one it drove past (issue #1975).
-          stoppedAt = id;
-        }
-        print(
-          'zfa tdd gen --all: feature $featureRef refused at $id — its '
-          'remaining rows are skipped'
-          '${unscopedBatch ? '; the batch continues with the other features' : ''}'
-          ' (issue #1975).',
-        );
-        continue;
-      }
-      if (verdictToken == 'foreign-owned' || verdictToken == null) {
-        // A cross-feature ownership conflict (it names another feature's
-        // artifacts) and a bail-out without a verdict (the setup-error
-        // path) are hard stops — they are not one feature's refusal.
-        stoppedAt = id;
-        break;
-      }
-      if (exitCode != before) {
-        // A failing path that returned (not threw): stop at this row.
-        stoppedAt = id;
-        break;
-      }
-      driven++;
-      counts[verdictToken] = (counts[verdictToken] ?? 0) + 1;
-      if (rowDeadline.expired) {
-        stoppedAt = id;
-        print(
-          'zfa tdd gen: timeout after ${formatTddTimeout(budget)} — '
-          'batch stopped at behavior=$id',
-        );
-        break;
-      }
-    }
-
-    // Issue #1975: `stopped` means the batch HALTED — a hard failure, a
-    // timeout, or (in a scoped batch) the refusal that ends the batch.
-    // An unscoped batch that refused one row but drove every remaining
-    // row did NOT halt: it reports `refused`, and the refusal stays a
-    // non-zero exit (the run was not clean).
-    final batchVerdict = stoppedAt != null
-        ? 'stopped'
-        : (counts['refused'] ?? 0) > 0
-        ? 'refused'
-        : (counts['created'] ?? 0) > 0
-        ? 'created'
-        : (counts['adopted'] ?? 0) > 0
-        ? 'adopted'
-        : (counts['repaired'] ?? 0) > 0
-        ? 'repaired'
-        : (counts['regenerated'] ?? 0) > 0
-        ? 'regenerated'
-        : (counts['reused'] ?? 0) > 0
-        ? 'reused'
-        : (counts['planned'] ?? 0) > 0
-        ? 'planned'
-        : 'empty';
-    _printBatchVerdict(
-      feature: scopedFeatureName,
-      behaviors: driven,
-      verdict: batchVerdict,
-      stoppedAt: stoppedAt,
-      counts: counts,
-      refusedRows: refusedRows,
-      skippedRows: skippedRows,
-    );
-    if (stoppedAt != null || exitCode != 0) {
-      exitCode = 1;
-    }
-  }
-
-  /// Collect every test-list row of [featureDir] into [targets]
-  /// ((featureDir, featureRef, id) tuples). [featureRef] is the canonical
-  /// reference the per-row `_generate` re-resolves (issue #1471).
-  /// Returns false — the honest stop signal — when the list is
-  /// unreadable/malformed.
-  Future<bool> _tryReadTestList(
-    String featureDir,
-    String featureRef,
-    List<(String, String, String)> targets,
-  ) async {
-    final reader = TestListReader(featureDir);
-    try {
-      for (final row in await reader.read()) {
-        targets.add((featureDir, featureRef, row.id));
-      }
-      return true;
-    } on TestListReadException catch (e) {
-      // FR-011: a malformed list stops honestly naming the line —
-      // never silently skipped.
-      stderr.writeln('zfa tdd gen: ${e.message}');
-      return false;
-    }
-  }
-
-  /// The batch's machine-readable JSON verdict — the FINAL stdout line
-  /// (the per-behavior verdicts print above it).
-  ///
-  /// Issue #1979: without [--json] the batch prints the human-readable
-  /// `key=value` summary AND THEN the raw JSON verdict — the recovery
-  /// commands' contract (bug #840), the shape `zfa tdd doctor` emits.
-  void _printBatchVerdict({
-    required String? feature,
-    required int behaviors,
-    required String verdict,
-    required String? stoppedAt,
-    required Map<String, int> counts,
-    List<String> refusedRows = const [],
-    List<String> skippedRows = const [],
-  }) {
-    if (!_jsonMode) {
-      print(
-        'gen: feature=${feature ?? '-'} behaviors=$behaviors '
-        'verdict=$verdict created=${counts['created'] ?? 0} '
-        'reused=${counts['reused'] ?? 0} adopted=${counts['adopted'] ?? 0} '
-        'repaired=${counts['repaired'] ?? 0} '
-        'regenerated=${counts['regenerated'] ?? 0} '
-        'planned=${counts['planned'] ?? 0} '
-        'refused=${counts['refused'] ?? 0} '
-        'skipped=${skippedRows.length}'
-        '${stoppedAt != null ? ' stopped_at=$stoppedAt' : ''}',
-      );
-      // Issue #1979: the raw JSON verdict — the LAST stdout line (bug
-      // #840's recovery-tooling contract).
-      print(
-        jsonEncode({
-          'command': 'gen',
-          'feature': ?feature,
-          'verdict': verdict,
-          'behaviors': behaviors,
-          'created': counts['created'] ?? 0,
-          'reused': counts['reused'] ?? 0,
-          'adopted': counts['adopted'] ?? 0,
-          'repaired': counts['repaired'] ?? 0,
-          'regenerated': counts['regenerated'] ?? 0,
-          'planned': counts['planned'] ?? 0,
-          'stopped_at': ?stoppedAt,
-        }),
-      );
-      return;
-    }
-    // Issue #969: the batch verdict folds into the wrapper's context —
-    // the final envelope is emitted once, after the body returns.
-    // Issue #1975: `refused` is a FAILURE of the run (the exit code is
-    // non-zero) — it must never read as a `pass`.
-    _verdict
-      ..feature = feature
-      ..outcome = switch (verdict) {
-        'stopped' => VerdictOutcome.stopped,
-        'refused' => VerdictOutcome.fail,
-        _ => VerdictOutcome.pass,
-      };
-    _verdict.details
-      ..['verdict'] = verdict
-      ..['batch'] = true
-      ..['behaviors'] = behaviors
-      ..['created'] = counts['created'] ?? 0
-      ..['reused'] = counts['reused'] ?? 0
-      ..['adopted'] = counts['adopted'] ?? 0
-      ..['repaired'] = counts['repaired'] ?? 0
-      ..['regenerated'] = counts['regenerated'] ?? 0
-      ..['planned'] = counts['planned'] ?? 0
-      // Issue #1975: the refused rows are named — a refusal stops its
-      // FEATURE's rows, not the whole batch, so the envelope must say
-      // WHICH rows refused.
-      ..['refused'] = counts['refused'] ?? 0
-      // Issue #1975: the rows the skip left undriven are counted and
-      // named too — the envelope accounts for EVERY target of the batch.
-      ..['skipped'] = skippedRows.length;
-    if (refusedRows.isNotEmpty) {
-      _verdict.details['refused_rows'] = refusedRows.join(',');
-    }
-    if (skippedRows.isNotEmpty) {
-      _verdict.details['skipped_rows'] = skippedRows.join(',');
-    }
-    if (stoppedAt != null) _verdict.details['stopped_at'] = stoppedAt;
-  }
-
   /// The deadline-bounded flow body, verbatim the pre-#744 contract:
   /// resolve → preflight → write → register → (staleness check) → print.
   /// Every awaited stage is bounded by [deadline] — the single flow's
@@ -822,10 +459,10 @@ class GenCommand extends Command<void> {
     required String cwd,
     required WidgetAppShell widgetShell,
     required List<String> i18nExpansion,
-    required _FlowDeadline deadline,
+    required FlowDeadline deadline,
   }) async {
     // Every awaited stage runs under the shared deadline (bug #744). A
-    // fired deadline throws _GenFlowTimeout from INSIDE the flow so the
+    // fired deadline throws GenFlowTimeout from INSIDE the flow so the
     // transactional cleanup below runs before the classification
     // surfaces; an already-expired deadline aborts a stage BEFORE it
     // starts, which is what stops an abandoned continuation (the
@@ -833,11 +470,11 @@ class GenCommand extends Command<void> {
     // stages — notably the registry append — after the timeout was
     // reported.
     Future<T> bounded<T>(Future<T> stage, String stageName) async {
-      if (deadline.expired) throw _GenFlowTimeout(stageName);
+      if (deadline.expired) throw GenFlowTimeout(stageName);
       try {
         return await stage.timeout(deadline.remaining());
       } on TimeoutException {
-        throw _GenFlowTimeout(stageName);
+        throw GenFlowTimeout(stageName);
       }
     }
 
@@ -849,7 +486,7 @@ class GenCommand extends Command<void> {
     final (Behavior?, String, String) resolved;
     try {
       resolved = await bounded(
-        _resolveBehavior(cwd, behaviorId, featureFlag),
+        GenBehaviorResolver.resolveBehavior(cwd, behaviorId, featureFlag),
         'resolve test list',
       );
     } on TestListReadException catch (e) {
@@ -920,7 +557,7 @@ class GenCommand extends Command<void> {
       // machine-readable verdict is the FINAL stdout line on EVERY path,
       // the setup-error refusal included. Without it the recovery
       // tooling could not read this refusal (bug #840's contract).
-      _printVerdict(
+      _verdictPrinter.printVerdict(
         behaviorId: behavior.id,
         verdict: 'setup-error',
         reason:
@@ -992,7 +629,7 @@ class GenCommand extends Command<void> {
           );
 
     // Validate required fields up front (FR-002).
-    final missingFields = _missingRequiredFields(behavior);
+    final missingFields = GenBehaviorResolver.missingRequiredFields(behavior);
     if (missingFields.isNotEmpty) {
       stderr.writeln(
         'zfa tdd gen: behavior "$behaviorId" is missing required '
@@ -1086,7 +723,7 @@ class GenCommand extends Command<void> {
         // hand-delta seam). A decision WITH a signature (the contract
         // lane) keeps the exact legacy shape below — the synthesis never
         // fires there.
-        final declared = _declaredSignatureForGen(decision);
+        final declared = GenSupport.declaredSignatureForGen(decision);
         // SPEC 1489: the shape is resolved against the entity registry —
         // an entity phase-0 created before gen spawned (or a pre-existing
         // one) renders with its declared type, import included; entities
@@ -1116,7 +753,7 @@ class GenCommand extends Command<void> {
     // shape (the writer's fallback surface).
     ScenarioExample? scenarioExample;
     if (contractShape != null && declaredSignature != null) {
-      scenarioExample = _scenarioExampleFor(
+      scenarioExample = GenSupport.scenarioExampleFor(
         cwd: cwd,
         featureName: featureName,
         featureDir: featureDir,
@@ -1143,7 +780,7 @@ class GenCommand extends Command<void> {
       // by `zfa tdd run`'s step logs (the JSON verdict stays the final
       // stdout line).
       print(WidgetSkinPreflight.fixLine);
-      _printVerdict(
+      _verdictPrinter.printVerdict(
         behaviorId: behavior.id,
         verdict: 'refused',
         kind: 'widget',
@@ -1169,7 +806,7 @@ class GenCommand extends Command<void> {
     if (effectiveBehavior.kind == BehaviorKind.theme &&
         !WidgetSkinPreflight.projectDeclaresZuraffaUi(cwd)) {
       print(WidgetSkinPreflight.fixLine);
-      _printVerdict(
+      _verdictPrinter.printVerdict(
         behaviorId: behavior.id,
         verdict: 'refused',
         kind: 'theme',
@@ -1187,8 +824,8 @@ class GenCommand extends Command<void> {
     // so two features planning the same behavior id never collide on one
     // flat file (the registry is per-feature; the flat layout made feature
     // N+1's gen an FR-008 refusal against feature N's artifacts).
-    final snakeId = _toSnakeCase(behavior.id);
-    _validateFeatureSegment(featureName);
+    final snakeId = GenBehaviorResolver.toSnakeCase(behavior.id);
+    GenValidator.validateFeatureSegment(featureName);
     var testPath = '$cwd/test/tdd/$featureName/${snakeId}_test.dart';
     var subjectPath = '$cwd/lib/tdd/$featureName/${snakeId}_subject.dart';
     // Issue #1574: the RECORD carries the portable project-relative POSIX
@@ -1247,7 +884,7 @@ class GenCommand extends Command<void> {
         // stays the final stdout line (bug #840). The throw escaped the
         // recovery contract: the command died with NO verdict line at
         // all, so the recovery tooling could not read the refusal.
-        _printVerdict(
+        _verdictPrinter.printVerdict(
           behaviorId: behavior.id,
           verdict: 'refused',
           reason:
@@ -1296,7 +933,12 @@ class GenCommand extends Command<void> {
     final namespacedPairPresent =
         File(testPath).existsSync() && File(subjectPath).existsSync();
     if (prior != null &&
-        _recordsFlatLayout(prior, flatTestPath, flatSubjectPath, cwd)) {
+        GenValidator.recordsFlatLayout(
+          prior,
+          flatTestPath,
+          flatSubjectPath,
+          cwd,
+        )) {
       // The RECORD names the flat layout — honor it on EVERY later run,
       // adopted or not. The computed namespaced paths would otherwise
       // mismatch the recorded flat ones, and the ownership preflight
@@ -1315,7 +957,7 @@ class GenCommand extends Command<void> {
         // (the missing flat half would have to be generated beside it).
         // The orphan is surfaced instead of silently resolved — the
         // doctor keeps naming it until it is removed.
-        _printVerdict(
+        _verdictPrinter.printVerdict(
           behaviorId: behavior.id,
           verdict: 'flat-orphan',
           reason:
@@ -1371,7 +1013,7 @@ class GenCommand extends Command<void> {
     // with the exact remedy, never a half-written pair.
     PlatformHarnessContext? platformContext;
     if (effectiveBehavior.kind == BehaviorKind.platform) {
-      platformContext = _resolvePlatformContext(
+      platformContext = GenSupport.resolvePlatformContext(
         cwd: cwd,
         featureDir: featureDir,
         featureName: featureName,
@@ -1393,7 +1035,7 @@ class GenCommand extends Command<void> {
       i18nKeys = await I18nKeyTable.loadForFeature(featureDir);
     } on I18nKeyContractParseException catch (error) {
       print('zfa tdd gen: ${error.message}');
-      _printVerdict(
+      _verdictPrinter.printVerdict(
         behaviorId: behavior.id,
         verdict: 'refused',
         reason: 'malformed i18n key contract (issue #965)',
@@ -1504,7 +1146,7 @@ class GenCommand extends Command<void> {
               'repair: read $role',
             );
             if (!shaped(content, behavior.id)) {
-              _printVerdict(
+              _verdictPrinter.printVerdict(
                 behaviorId: behavior.id,
                 verdict: 'refused',
                 reason:
@@ -1522,7 +1164,7 @@ class GenCommand extends Command<void> {
               // which this early return never sets). `kept` = survivors
               // verified so far; nothing was regenerated.
               await bounded(
-                _auditRepair(
+                GenAuditor.auditRepair(
                   featureDir,
                   featureName,
                   behavior.id,
@@ -1560,7 +1202,7 @@ class GenCommand extends Command<void> {
           if (foreignOwner != null) {
             // Issue #1573: prescribe the flag form migrate-paths parses.
             final migrateFix = 'zfa tdd migrate-paths --feature $foreignOwner';
-            _printVerdict(
+            _verdictPrinter.printVerdict(
               behaviorId: behavior.id,
               verdict: 'foreign-owned',
               reason:
@@ -1592,7 +1234,7 @@ class GenCommand extends Command<void> {
             OwnershipConflictDirection.pathMismatch =>
               'zfa tdd doctor $featureRef',
           };
-          _printVerdict(
+          _verdictPrinter.printVerdict(
             behaviorId: behavior.id,
             verdict: 'refused',
             reason: 'ownership conflict: $e — resolving command: $remedyFix',
@@ -1620,7 +1262,7 @@ class GenCommand extends Command<void> {
         'adopt: registry lookup',
       );
       if (prior != null) {
-        _printVerdict(
+        _verdictPrinter.printVerdict(
           behaviorId: behavior.id,
           verdict: 'refused',
           reason:
@@ -1648,7 +1290,7 @@ class GenCommand extends Command<void> {
       if (adoptForeignOwner != null) {
         // Issue #1573: prescribe the flag form migrate-paths parses.
         final migrateFix = 'zfa tdd migrate-paths --feature $adoptForeignOwner';
-        _printVerdict(
+        _verdictPrinter.printVerdict(
           behaviorId: behavior.id,
           verdict: 'foreign-owned',
           reason:
@@ -1668,7 +1310,7 @@ class GenCommand extends Command<void> {
         if (!await bounded(file.exists(), 'adopt: stat $role')) continue;
         final content = await bounded(file.readAsString(), 'adopt: read $role');
         if (!shaped(content, behavior.id)) {
-          _printVerdict(
+          _verdictPrinter.printVerdict(
             behaviorId: behavior.id,
             verdict: 'refused',
             reason:
@@ -1698,11 +1340,11 @@ class GenCommand extends Command<void> {
     // Issue #1351: Flutter hosts get the flutter_test import surface in
     // the unit/acceptance templates (plain `package:test` does not
     // resolve under flutter_test).
-    final flutterTest = await _isFlutterProject(cwd);
+    final flutterTest = await GenSupport.isFlutterProject(cwd);
     if (record.testOwnership != Ownership.reused && !dryRun) {
       final adoptTest = adoptedPaths.contains(testPath);
       final adoptSubject = adoptedPaths.contains(subjectPath);
-      final writers = _writersFor(
+      final writers = GenSupport.writersFor(
         behavior,
         platformContext: platformContext,
         widgetShell: widgetShell,
@@ -1718,7 +1360,7 @@ class GenCommand extends Command<void> {
         featureDir: featureDir,
         // Issue #1920: the SKIN lane's adaptive slots drive the widget
         // harness (resolved from THIS feature's spec).
-        adaptiveSlots: await _adaptiveSlotsFor(
+        adaptiveSlots: await GenSupport.adaptiveSlotsFor(
           featureDir: featureDir,
           behaviorId: behavior.id,
         ),
@@ -1797,14 +1439,14 @@ class GenCommand extends Command<void> {
       } catch (error, stackTrace) {
         // Transactional cleanup: remove what THIS attempt created. The
         // timeout path is included by construction — the deadline fires
-        // inside the flow, so _GenFlowTimeout is caught here like any
+        // inside the flow, so GenFlowTimeout is caught here like any
         // other failure (the pre-hardening #748 wrapper-level .timeout()
         // bypassed this catch entirely and could leave an orphan file
         // that poisons the next run with an FR-008 ownership conflict).
         for (final path in createdPaths) {
-          await _deleteIfCreated(path);
+          await GenAuditor.deleteIfCreated(path);
         }
-        if (error is _GenFlowTimeout) {
+        if (error is GenFlowTimeout) {
           // The timed-out stage's underlying I/O cannot be cancelled and
           // may complete shortly after the deadline fired, re-creating an
           // orphan file AFTER the cleanup above. One grace pass
@@ -1816,14 +1458,14 @@ class GenCommand extends Command<void> {
           // at all.
           await Future<void>.delayed(const Duration(milliseconds: 100));
           for (final path in createdPaths) {
-            await _deleteIfCreated(path);
+            await GenAuditor.deleteIfCreated(path);
           }
         }
         Error.throwWithStackTrace(error, stackTrace);
       }
       if (repairConflict) {
         await bounded(
-          _auditRepair(
+          GenAuditor.auditRepair(
             featureDir,
             featureName,
             behavior.id,
@@ -1834,7 +1476,12 @@ class GenCommand extends Command<void> {
         );
       } else if (adoptedPaths.isNotEmpty) {
         await bounded(
-          _auditAdopt(featureDir, featureName, behavior.id, adoptedPaths),
+          GenAuditor.auditAdopt(
+            featureDir,
+            featureName,
+            behavior.id,
+            adoptedPaths,
+          ),
           'adopt: audit log',
         );
       }
@@ -1887,7 +1534,7 @@ class GenCommand extends Command<void> {
           record.genFingerprint != null &&
           record.genFingerprint != genFingerprint;
       if (fingerprintDrift) {
-        final forced = await _regenerateStaleStub(
+        final forced = await GenAuditor.regenerateStaleStub(
           behavior: effectiveBehavior,
           featureName: featureName,
           testPath: testPath,
@@ -1971,7 +1618,7 @@ class GenCommand extends Command<void> {
               'then re-apply the implementation.',
             );
           }
-          _printVerdict(
+          _verdictPrinter.printVerdict(
             behaviorId: behavior.id,
             verdict: 'refused',
             reason: reason,
@@ -1983,7 +1630,7 @@ class GenCommand extends Command<void> {
           return 'refused';
         }
       } else {
-        final checked = await _regenerateStaleStub(
+        final checked = await GenAuditor.regenerateStaleStub(
           behavior: effectiveBehavior,
           featureName: featureName,
           testPath: testPath,
@@ -2058,7 +1705,7 @@ class GenCommand extends Command<void> {
         : record.testOwnership == Ownership.reused
         ? 'reused'
         : 'created';
-    _printVerdict(
+    _verdictPrinter.printVerdict(
       behaviorId: record.behaviorId,
       kind: effectiveBehavior.kind.name,
       golden: goldenGate,
@@ -2085,1051 +1732,4 @@ class GenCommand extends Command<void> {
     // Spec 069 T002: the token feeds the batch's created/reused counts.
     return verdictToken;
   }
-
-  /// Whether [record] names the LEGACY FLAT layout — both recorded paths
-  /// resolve to the flat candidates. The recorded form may be
-  /// project-relative or machine-absolute; both resolve against the
-  /// project root (issue #1397's discipline), never the process CWD.
-  bool _recordsFlatLayout(
-    ArtifactRecord record,
-    String flatTestPath,
-    String flatSubjectPath,
-    String cwd,
-  ) =>
-      _sameResolvedPath(record.testPath, flatTestPath, cwd) &&
-      _sameResolvedPath(record.subjectPath, flatSubjectPath, cwd);
-
-  /// Whether the recorded path [recorded] resolves to [absolute].
-  bool _sameResolvedPath(String recorded, String absolute, String cwd) =>
-      p.equals(normalizeArtifactPath(cwd, recorded), p.normalize(absolute));
-
-  /// Emit the machine-readable JSON verdict (bug #840): the LAST stdout
-  /// line, parseable by the recovery tooling, with the adopted/created
-  /// split and the audit-log location for adopt runs.
-  ///
-  /// Issue #1979: without [--json] the command prints the human-readable
-  /// `key=value` summary AND THEN the raw JSON verdict — the recovery
-  /// commands' contract (bug #840's verification record: "every command's
-  /// final stdout line is a parseable JSON object"). `zfa tdd doctor`
-  /// already kept that shape; gen and reset had drifted to the text-only
-  /// summary, so the recovery tooling could not parse their verdict.
-  ///
-  /// Issue #969: under --json in SINGLE mode the verdict folds into the
-  /// wrapper's envelope context (ONE final machine line); in --all batch
-  /// mode each behavior keeps its own envelope line as mid-stream
-  /// progress above the final batch envelope.
-  void _printVerdict({
-    required String behaviorId,
-    required String verdict,
-    String? reason,
-    List<String> adopted = const [],
-    List<String> created = const [],
-    String? featureName,
-    // Issue #1471: the feature's display reference (the real directory,
-    // `specs/<name>` or `.specify/bugs/<slug>`) for the audit-log path —
-    // [featureName] stays the namespacing label.
-    String? featureDisplay,
-    // Bug #830: the effective subject kind and whether a golden baseline
-    // hook was requested — additive fields, the recovery tooling parses
-    // only the keys it knows.
-    String? kind,
-    bool golden = false,
-    // Issue #1495: a repair run — the audit_log detail is emitted for the
-    // repair (not only for adoptions).
-    bool repaired = false,
-    String? goldenTestPath,
-    String? goldenFixturesDir,
-  }) {
-    if (!_jsonMode) {
-      print(
-        'gen: behavior=$behaviorId verdict=$verdict'
-        '${kind != null ? ' kind=$kind' : ''}'
-        '${reason != null ? ' reason="$reason"' : ''}'
-        '${adopted.isNotEmpty ? ' adopted=${adopted.length}' : ''}'
-        '${created.isNotEmpty ? ' created=${created.length}' : ''}',
-      );
-      // Issue #1979: the raw JSON verdict — the LAST stdout line (bug
-      // #840's recovery-tooling contract, the shape `zfa tdd doctor`
-      // still emits). The text summary above stays for the human reader.
-      print(
-        jsonEncode({
-          'command': 'gen',
-          'feature': ?featureName,
-          'behavior': behaviorId,
-          'verdict': verdict,
-          'reason': ?reason,
-          'kind': ?kind,
-          if (golden) 'golden': true,
-          if (adopted.isNotEmpty) 'adopted': adopted,
-          if (created.isNotEmpty) 'created': created,
-          if ((adopted.isNotEmpty || repaired) && featureDisplay != null)
-            'audit_log': p.join(featureDisplay, 'tdd', 'audit.log'),
-          'golden_test': ?goldenTestPath,
-          'golden_fixtures': ?goldenFixturesDir,
-        }),
-      );
-      return;
-    }
-    final batchMode = argResults?['all'] as bool? ?? false;
-    if (!batchMode) {
-      _verdict
-        ..feature = featureName ?? _verdict.feature
-        ..details['behavior'] = behaviorId
-        ..details['verdict'] = verdict;
-      if (reason != null) _verdict.details['reason'] = reason;
-      if (kind != null) _verdict.details['kind'] = kind;
-      if (golden) _verdict.details['golden'] = true;
-      if (adopted.isNotEmpty) _verdict.details['adopted'] = adopted;
-      if (created.isNotEmpty) _verdict.details['created'] = created;
-      if ((adopted.isNotEmpty || repaired) && featureDisplay != null) {
-        _verdict.details['audit_log'] = p.join(
-          featureDisplay,
-          'tdd',
-          'audit.log',
-        );
-      }
-      if (goldenTestPath != null) {
-        _verdict.details['golden_test'] = goldenTestPath;
-      }
-      if (goldenFixturesDir != null) {
-        _verdict.details['golden_fixtures'] = goldenFixturesDir;
-      }
-      if (verdict == 'refused' || verdict == 'foreign-owned') {
-        _verdict.outcome = VerdictOutcome.fail;
-      }
-      return;
-    }
-    VerdictEnvelope.emit(
-      command: 'gen',
-      outcome: (verdict == 'refused' || verdict == 'foreign-owned')
-          ? VerdictOutcome.fail
-          : VerdictOutcome.pass,
-      details: <String, Object?>{
-        'behavior': behaviorId,
-        'verdict': verdict,
-        'reason': ?reason,
-        'kind': ?kind,
-        if (golden) 'golden': true,
-        if (adopted.isNotEmpty) 'adopted': adopted,
-        if (created.isNotEmpty) 'created': created,
-        if ((adopted.isNotEmpty || repaired) && featureDisplay != null)
-          'audit_log': p.join(featureDisplay, 'tdd', 'audit.log'),
-        'golden_test': ?goldenTestPath,
-        'golden_fixtures': ?goldenFixturesDir,
-      },
-    );
-  }
-
-  /// Writer selection by behavior kind (issue #841, issue #831, issue
-  /// #1007): theme-kind behaviors get the theme-harness pair
-  /// (`ThemeHarnessTestWriter` emitting the four-proof widget test —
-  /// ZfaTheme assertions under both ThemeModes, hardcoded-color audit,
-  /// golden baselines, switch latency — and `ThemeHarnessSubjectWriter`
-  /// emitting the subject contract); platform-kind behaviors (issue
-  /// #831) get the platform-harness pair (certified-fake channel test +
-  /// platform-channel subject stub) built from the resolved
-  /// [PlatformHarnessContext]; contract-kind behaviors (issue #1007) get
-  /// the CONTRACT pair — `ContractTestWriter` emitting the contract test
-  /// scaffold that enumerates the contract's cases and
-  /// `ContractSubjectWriter` emitting the contract seam (NOT an
-  /// implementation test); every other kind gets the plain-function pair
-  /// (spec 044). All pairs share the same `write` signatures so the
-  /// transactional flow and the staleness re-render treat them
-  /// identically.
-  static _GenWriterPair _writersFor(
-    Behavior behavior, {
-    PlatformHarnessContext? platformContext,
-    WidgetAppShell widgetShell = WidgetAppShell.zuraffaapp,
-    I18nKeyTable i18nKeys = I18nKeyTable.empty,
-    String? i18nImport,
-    List<String> i18nExpansion = const [],
-    UnitContractShape? contractShape,
-    ScenarioExample? scenarioExample,
-    bool flutterTest = false,
-    String? projectRoot,
-    String? featureDir,
-    bool omitVacuousMarker = false,
-    List<String> adaptiveSlots = const <String>[],
-  }) {
-    if (behavior.kind == BehaviorKind.theme) {
-      return (
-        writeTest: const ThemeHarnessTestWriter().write,
-        writeSubject: const ThemeHarnessSubjectWriter().write,
-      );
-    }
-    if (behavior.kind == BehaviorKind.platform && platformContext != null) {
-      return (
-        writeTest: PlatformHarnessTestWriter(context: platformContext).write,
-        writeSubject: PlatformHarnessSubjectWriter(
-          context: platformContext,
-        ).write,
-      );
-    }
-    if (behavior.kind == BehaviorKind.contract) {
-      // Issue #1513: the contract lane honors the host runner like the
-      // unit/acceptance lanes do (#1351) — a `const ContractTestWriter()`
-      // here hardcoded `package:test`, dead at `verify-red` on Flutter
-      // hosts (`Couldn't resolve the package 'test'`). The stale-stub
-      // re-render path inherits the fix: it threads the same flag into
-      // this dispatch.
-      //
-      // Issue #1751: both contract writers resolve the declared entity
-      // return against the registry at `projectRoot` — the SAME lift the
-      // unit lane's `UnitContractShape.ofResolved` applies — so a
-      // declared entity/collection return renders verbatim (import
-      // included) and the paired test asserts it, instead of the pair
-      // asserting nothing about the declared outcome.
-      return (
-        writeTest: ContractTestWriter(
-          flutterTest: flutterTest,
-          cwd: projectRoot,
-        ).write,
-        writeSubject: ContractSubjectWriter(cwd: projectRoot).write,
-      );
-    }
-    return (
-      writeTest: BehaviorTestWriter(
-        widgetShell: widgetShell,
-        i18nKeys: i18nKeys,
-        i18nImport: i18nImport,
-        i18nExpansion: i18nExpansion,
-        flutterTest: flutterTest,
-        // Issue #1259: the contract-derived shape rides ONLY the
-        // plain-function pair (unit lane); every other lane keeps its
-        // own subject contract.
-        contractShape: contractShape,
-        // Issue #1651: the scenario-derived assertions ride the same
-        // unit-lane surface — every other kind ignores the example.
-        scenarioExample: behavior.kind == BehaviorKind.unit
-            ? scenarioExample
-            : null,
-        // Issue #1518: the seam context the gen-time guard-only
-        // warning's branched remedy resolves the hand-delta seam from
-        // (the real write AND the staleness mirror print the SAME
-        // wording).
-        projectRoot: projectRoot,
-        featureDir: featureDir,
-        omitVacuousMarker: omitVacuousMarker,
-        // Issue #1920: a SKIN lane declaring adaptive_slots gives the
-        // widget template its per-slot harness (foundation import,
-        // skin-event print, in-body release).
-        adaptiveSlots: adaptiveSlots,
-      ).write,
-      writeSubject: SubjectWriter(contractShape: contractShape).write,
-    );
-  }
-
-  /// Issue #1920: the SKIN lane's declared `adaptive_slots` for
-  /// [behaviorId], resolved from the feature's `spec.md`.
-  ///
-  /// Only a SKIN lane that lists the behavior contributes — a slot
-  /// declaration on some other lane's row never leaks into this pair.
-  /// Fail-open (empty list) on a missing/unreadable/malformed spec: the
-  /// conformance gate re-surfaces the real declaration problem, and gen
-  /// keeps emitting the legacy template exactly as before (the same
-  /// best-effort posture `run_command.dart` applies to conformance-mode
-  /// detection).
-  static Future<List<String>> _adaptiveSlotsFor({
-    required String featureDir,
-    required String behaviorId,
-  }) async {
-    try {
-      final specFile = File(p.join(featureDir, 'spec.md'));
-      if (!await specFile.exists()) return const <String>[];
-      final lanes = SpecParser().parseLanes(await specFile.readAsString());
-      final slots = <String>[];
-      for (final lane in lanes) {
-        if (lane.lane.trim().toUpperCase() != 'SKIN') continue;
-        if (!lane.behaviorIds.contains(behaviorId)) continue;
-        for (final slot in lane.adaptiveSlots) {
-          if (!slots.contains(slot)) slots.add(slot);
-        }
-      }
-      return slots;
-    } catch (_) {
-      return const <String>[];
-    }
-  }
-
-  /// The acceptance scenario example the declared unit contract's test
-  /// derives its assertions from (issue #1651): the FIRST scenario in
-  /// the feature's spec whose prose names the declared method. Fail-open
-  /// — an unreadable spec or an unparsable shape keeps the legacy
-  /// declared surface (the typed `isA<T>()` fallback); the read rides
-  /// the shared [DeclaredRouting.scenariosFailOpen] shim (review fix:
-  /// one fail-open posture for gen, make, and the driver).
-  static ScenarioExample? _scenarioExampleFor({
-    required String cwd,
-    required String featureName,
-    required String? featureDir,
-    required Signature signature,
-  }) {
-    final dir = featureDir ?? p.join(cwd, 'specs', featureName);
-    return ScenarioResolver.firstForTarget(
-      DeclaredRouting.scenariosFailOpen(dir),
-      target: signature.name,
-    );
-  }
-
-  /// Whether the host project runs on the Flutter test runner (issue
-  /// #1351): a pubspec with a `flutter:` dependency means the plain
-  /// `test` package is not resolvable and generated tests must import
-  /// `flutter_test`. Parses the pubspec YAML and checks the
-  /// `dependencies: flutter:` key directly instead of substring-matching,
-  /// which avoids false positives from "flutter" appearing in comments
-  /// (issue #1458) while still surfacing malformed pubspecs to the caller.
-  static Future<bool> _isFlutterProject(String cwd) async {
-    final pubspec = File(p.join(cwd, 'pubspec.yaml'));
-    if (!await pubspec.exists()) return false;
-    dynamic doc;
-    try {
-      doc = loadYaml(await pubspec.readAsString());
-    } on YamlException catch (e) {
-      throw FormatException(
-        'pubspec.yaml at ${pubspec.path} is not valid YAML: $e',
-      );
-    }
-    if (doc is! YamlMap) {
-      throw FormatException(
-        'pubspec.yaml at ${pubspec.path} did not parse to a Map',
-      );
-    }
-    final dependencies = doc['dependencies'];
-    if (dependencies == null) return false;
-    if (dependencies is! YamlMap) {
-      throw FormatException(
-        'pubspec.yaml at ${pubspec.path} has a non-map dependencies value',
-      );
-    }
-    return dependencies.containsKey('flutter');
-  }
-
-  /// The enclosing project's `pubspec.yaml` for [fromPath], or null when no
-  /// ancestor carries one (fixture trees). The stale-stub mirror seeds its
-  /// root with this file so the render there resolves the same `package:`
-  /// subject import the real `gen` writes (issue #1513 follow-up).
-  static File? _enclosingPubspec(String fromPath) {
-    var dir = p.dirname(fromPath);
-    for (var i = 0; i < 24; i++) {
-      final candidate = File(p.join(dir, 'pubspec.yaml'));
-      if (candidate.existsSync()) return candidate;
-      final parent = p.dirname(dir);
-      if (parent == dir) break;
-      dir = parent;
-    }
-    return null;
-  }
-
-  /// Resolves the widget template's app shell (issue #912 defect 2):
-  /// the explicit `--widget-shell` flag wins over the `.zfa.json`
-  /// `tdd.widgetShell` project default; the fallback is ZuraffaApp.
-  static WidgetAppShell _resolveWidgetShell(dynamic args, String cwd) {
-    final flag = args?['widget-shell'] as String?;
-    if (flag != null && flag.isNotEmpty) {
-      return WidgetAppShell.parse(flag);
-    }
-    final config = ZfaConfig.load(projectRoot: cwd);
-    final configured = config?.tddWidgetShell;
-    if (configured != null) return WidgetAppShell.parse(configured);
-    return WidgetAppShell.zuraffaapp;
-  }
-
-  /// Resolves the expansion locales for the optional i18n tier (issue
-  /// #965): the explicit `--i18n-expansion` flag wins over the `.zfa.json`
-  /// `tdd.i18nExpansion` project default; the fallback is no tier.
-  static List<String> _resolveI18nExpansion(dynamic args, String cwd) {
-    final flag = args?['i18n-expansion'] as String?;
-    final raw = (flag != null && flag.isNotEmpty)
-        ? flag
-        : ZfaConfig.load(projectRoot: cwd)?.tddI18nExpansion;
-    if (raw == null || raw.trim().isEmpty) return const [];
-    return raw
-        .split(',')
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList(growable: false);
-  }
-
-  /// Resolve the platform-harness context for a platform-kind behavior
-  /// (issue #831): the committed scenario + certified fake written by
-  /// `zfa tdd fake <channel> --behavior <id>` must BOTH exist. A missing
-  /// artifact or a schema violation is an honest refusal BEFORE any gen
-  /// artifact is written, naming the exact remedy command.
-  PlatformHarnessContext _resolvePlatformContext({
-    required String cwd,
-    required String featureDir,
-    required String featureName,
-    required String featureRef,
-    required String snakeId,
-    required String behaviorId,
-  }) {
-    // Issue #1471: the REAL relative location of the feature directory —
-    // the runtime path the generated test loads the scenario from, and
-    // the location the refusal messages must name.
-    final featureDisplay = TddFeaturePaths.displayDir(
-      cwd: cwd,
-      dir: featureDir,
-    );
-    final scenarioDisplay = p.join(
-      featureDisplay,
-      'tdd',
-      'scenarios',
-      '$snakeId.json',
-    );
-    final scenarioPath = p.join(
-      featureDir,
-      'tdd',
-      'scenarios',
-      '$snakeId.json',
-    );
-    final scenarioFile = File(scenarioPath);
-    if (!scenarioFile.existsSync()) {
-      stderr.writeln(
-        'zfa tdd gen: platform behavior "$behaviorId" has no committed '
-        'scenario at $scenarioDisplay. Generate the scenario + certified fake '
-        'with `zfa tdd fake <channel> --behavior $behaviorId --feature '
-        '$featureRef`, commit the scenario as intent, then re-run gen '
-        '(issue #831 — fakes replay committed intent, they are not '
-        'agent-written).',
-      );
-      throw StateError(
-        'zfa tdd gen: platform behavior "$behaviorId" has no committed '
-        'scenario — run `zfa tdd fake <channel> --behavior $behaviorId '
-        '--feature $featureRef` first (issue #831)',
-      );
-    }
-    final ChannelScenario scenario;
-    try {
-      final decoded =
-          jsonDecode(scenarioFile.readAsStringSync()) as Map<String, Object?>;
-      scenario = ChannelScenario.fromJson(decoded);
-    } on ChannelScenarioException catch (e) {
-      stderr.writeln(
-        'zfa tdd gen: scenario at $scenarioPath violates the schema: $e '
-        '(issue #831).',
-      );
-      throw StateError('zfa tdd gen: scenario schema violation — $e');
-    } on FormatException catch (e) {
-      stderr.writeln(
-        'zfa tdd gen: scenario at $scenarioPath is not valid JSON: $e',
-      );
-      throw StateError('zfa tdd gen: scenario is not valid JSON — $e');
-    }
-    final fakePath = '$cwd/test/tdd/$featureName/fakes/${snakeId}_fake.dart';
-    if (!File(fakePath).existsSync()) {
-      stderr.writeln(
-        'zfa tdd gen: platform behavior "$behaviorId" has a committed '
-        'scenario but no certified fake at test/tdd/$featureName/fakes/'
-        '${snakeId}_fake.dart. Re-run `zfa tdd fake <channel> --behavior '
-        '$behaviorId --feature $featureRef` to regenerate it (issue '
-        '#831).',
-      );
-      throw StateError(
-        'zfa tdd gen: platform behavior "$behaviorId" has no certified '
-        'fake — run `zfa tdd fake <channel> --behavior $behaviorId '
-        '--feature $featureRef` first (issue #831)',
-      );
-    }
-    return PlatformHarnessContext(
-      scenario: scenario,
-      slug: snakeId,
-      fakeImport: 'fakes/${snakeId}_fake.dart',
-      scenarioRef: scenarioDisplay,
-    );
-  }
-
-  /// Append the adoption audit record (bug #840): one JSONL line per
-  /// adoption in `specs/<feature>/tdd/audit.log`.
-  Future<void> _auditAdopt(
-    String featureDir,
-    String featureName,
-    String behaviorId,
-    List<String> adoptedPaths,
-  ) async {
-    final auditFile = File(p.join(featureDir, 'tdd', 'audit.log'));
-    await auditFile.parent.create(recursive: true);
-    final line = jsonEncode({
-      'at': DateTime.now().toUtc().toIso8601String(),
-      'action': 'adopt',
-      'feature': featureName,
-      'behavior': behaviorId,
-      'paths': adoptedPaths,
-    });
-    final sink = auditFile.openWrite(mode: FileMode.append);
-    sink.writeln(line);
-    await sink.flush();
-    await sink.close();
-  }
-
-  /// Append the repair audit record (issue #1495): one JSONL line per
-  /// repair in `specs/<feature>/tdd/audit.log` — the same discipline as
-  /// the #840 adoption line. Records what was dropped and how the pair
-  /// was re-materialized (kept surviving halves vs regenerated halves).
-  Future<void> _auditRepair(
-    String featureDir,
-    String featureName,
-    String behaviorId,
-    List<String> keptPaths,
-    List<String> createdPaths,
-  ) async {
-    final auditFile = File(p.join(featureDir, 'tdd', 'audit.log'));
-    await auditFile.parent.create(recursive: true);
-    final line = jsonEncode({
-      'at': DateTime.now().toUtc().toIso8601String(),
-      'action': 'repair',
-      'feature': featureName,
-      'behavior': behaviorId,
-      'dropped_record': true,
-      'kept': keptPaths,
-      'created': createdPaths,
-    });
-    final sink = auditFile.openWrite(mode: FileMode.append);
-    sink.writeln(line);
-    await sink.flush();
-    await sink.close();
-  }
-
-  /// Detect a stub written by an OLDER binary (bug #683) and regenerate
-  /// the pair when the current binary would render different content.
-  /// Every awaited stage runs under the caller's shared [bounded]
-  /// deadline (bug #744) — the staleness re-render is part of the bounded
-  /// flow, not an unbounded tail.
-  ///
-  /// Option B (lenient):
-  /// - the subject on disk no longer contains `UnimplementedError` → it
-  ///   progressed past the stub stage (func scaffolding / implementation);
-  ///   return false without touching anything;
-  /// - the on-disk pair matches what the current binary would render →
-  ///   return false and stay silent (FR-006 idempotency preserved);
-  /// - otherwise the stub is stale → rewrite the pair with the current
-  ///   writers, returning true so the caller prints the
-  ///   `binary updated, stub regenerated` note. Ownership stays
-  ///   `reused/reused`: the registry record is unchanged.
-  ///
-  /// Byte-comparison covers BOTH test and subject files (the writers are
-  /// both a function of the generating binary — bug #683 covers a test
-  /// half drift too). The current render is produced into a temp mirror
-  /// under `<tmp>/test/tdd/<feature-slug>` + `<tmp>/lib/tdd/<feature-slug>`
-  /// (the same namespaced structure as the real pair, bug #827) so the
-  /// test's relative subject import resolves to a sibling on disk,
-  /// byte-identical to a real `gen`. If the partial rewrite fails after
-  /// touching one file, both files are restored to their pre-attempt bytes
-  /// so a failed
-  /// regeneration never leaves less on disk than before.
-  ///
-  /// Issue #1320: the second field distinguishes the regeneration CAUSE.
-  /// `contractDrift` is true when the current render resolves a declared
-  /// signature ([contractShape] non-null) while the owned test on disk is
-  /// still the guard-only pair — the traces cell gained a contract token
-  /// since generation — so the caller reports `verdict=regenerated` and
-  /// prints the #1320 note instead of the binary-drift wording.
-  Future<({bool regenerated, bool contractDrift})> _regenerateStaleStub({
-    required Behavior behavior,
-    required String featureName,
-    required String testPath,
-    required String subjectPath,
-    required bool golden,
-    required Future<T> Function<T>(Future<T> stage, String stageName) bounded,
-    PlatformHarnessContext? platformContext,
-    WidgetAppShell widgetShell = WidgetAppShell.zuraffaapp,
-    I18nKeyTable i18nKeys = I18nKeyTable.empty,
-    String? i18nImport,
-    List<String> i18nExpansion = const [],
-    UnitContractShape? contractShape,
-    ScenarioExample? scenarioExample,
-    bool flutterTest = false,
-    String? projectRoot,
-    String? featureDir,
-
-    /// Issue #1388: the reuse fingerprint drifted — the declared routing
-    /// changed since the owned pair was generated. The byte-equality
-    /// short-circuit must NOT keep the on-disk pair in that case: the
-    /// pair is re-rendered and rewritten even when the current binary
-    /// would produce identical bytes (the drift is the ROUTING's, not
-    /// the render's — a no-signature contract row, or a declaration
-    /// added to the spec's Layer Contracts surface that no behavior's
-    /// traces cell resolves, changes nothing the writers can see), so
-    /// the verdict honestly reports `regenerated` and the stored
-    /// fingerprint refreshes. Every other guard stays: ffi harnesses are
-    /// never auto-regenerated, progressed subjects are never clobbered,
-    /// and a failed rewrite still rolls back.
-    bool forceRebuild = false,
-  }) async {
-    // Bug #835: an ffi harness is NEVER auto-regenerated. Its contract
-    // seams are the implementer's wiring point — partial wiring (the
-    // constants edited, a seam implemented) still contains
-    // UnimplementedError, so the byte-compare below would clobber real
-    // work (the same shape as the entity overwrite hazard). A stale
-    // harness is self-consistent with its contract test (both generated
-    // together), so the honest-red semantics survive untouched.
-    if (behavior.kind == BehaviorKind.ffi) {
-      return (regenerated: false, contractDrift: false);
-    }
-    final subjectFile = File(subjectPath);
-    if (!await subjectFile.exists()) {
-      return (regenerated: false, contractDrift: false);
-    }
-    final onDiskSubject = await bounded(
-      subjectFile.readAsString(),
-      'staleness: read on-disk subject',
-    );
-    // A progressed artifact is never clobbered by the staleness check.
-    if (!onDiskSubject.contains('UnimplementedError')) {
-      return (regenerated: false, contractDrift: false);
-    }
-
-    // Render the expected pair into a temp mirror (no real paths touched).
-    // Bug #827: the mirror must reproduce the REAL relative test→subject
-    // structure, not a hardcoded flat `test/tdd` + `lib/tdd` layout — the
-    // rendered test imports its subject through a relative path computed
-    // from the two paths, and a depth mismatch would make the byte
-    // comparison report a false staleness (or mask a real one) for every
-    // namespaced artifact.
-    //
-    // Writer dispatch by kind (issue #841): the mirror must render what
-    // THIS binary would really write for the behavior's kind.
-    final mirror = await Directory.systemTemp.createTemp('zfa_gen_stale_');
-    try {
-      // Issue #1513 follow-up: the mirror needs the target project's
-      // package identity, or `packageSubjectImportFor` returns null inside
-      // it (no pubspec in any ancestor) and every stale re-render downgrades
-      // a `package:` subject import back to the lint-hostile relative shape
-      // — permanently, since the reverted file then matches the mirror.
-      // The mirror reproduces the real `test/tdd/<feature>/` +
-      // `lib/tdd/<feature>/` layout, so seeding its root with the enclosing
-      // pubspec makes the byte-compare context-consistent.
-      final enclosingPubspec = _enclosingPubspec(testPath);
-      if (enclosingPubspec != null) {
-        await bounded(
-          enclosingPubspec.copy(p.join(mirror.path, 'pubspec.yaml')),
-          'staleness: seed mirror pubspec',
-        );
-      }
-      // Issue #1920: the feature dir the SKIN lane's adaptive slots are
-      // resolved from. Every current caller passes it; a direct library
-      // caller without it falls back to the canonical specs path (and the
-      // resolver fails open when the spec is not there).
-      final slotFeatureDir =
-          featureDir ??
-          (projectRoot == null
-              ? null
-              : p.join(projectRoot, 'specs', featureName));
-      final writers = _writersFor(
-        behavior,
-        platformContext: platformContext,
-        widgetShell: widgetShell,
-        i18nKeys: i18nKeys,
-        i18nImport: i18nImport,
-        i18nExpansion: i18nExpansion,
-        contractShape: contractShape,
-        scenarioExample: scenarioExample,
-        flutterTest: flutterTest,
-        // Issue #1518: the mirror's warning prints the SAME branched
-        // remedy as the real write (one wording per gen output).
-        projectRoot: projectRoot,
-        featureDir: featureDir,
-        omitVacuousMarker: true,
-        // Issue #1920: the mirror must render the SAME slot-aware harness
-        // as the real write, or every slot-declaring pair reports false
-        // staleness forever.
-        adaptiveSlots: slotFeatureDir == null
-            ? const <String>[]
-            : await _adaptiveSlotsFor(
-                featureDir: slotFeatureDir,
-                behaviorId: behavior.id,
-              ),
-      );
-      final mirroredTest = p.join(
-        mirror.path,
-        'test',
-        'tdd',
-        featureName,
-        p.basename(testPath),
-      );
-      final mirroredSubject = p.join(
-        mirror.path,
-        'lib',
-        'tdd',
-        featureName,
-        p.basename(subjectPath),
-      );
-      await bounded(
-        writers.writeTest(
-          behavior: behavior,
-          testPath: mirroredTest,
-          subjectPath: mirroredSubject,
-          golden: golden,
-        ),
-        'staleness: render current pair (test)',
-      );
-      await bounded(
-        writers.writeSubject(behavior: behavior, subjectPath: mirroredSubject),
-        'staleness: render current pair (subject)',
-      );
-      final expectedTest = await bounded(
-        File(mirroredTest).readAsString(),
-        'staleness: read rendered test',
-      );
-      final expectedSubject = await bounded(
-        File(mirroredSubject).readAsString(),
-        'staleness: read rendered subject',
-      );
-      final onDiskTest = await bounded(
-        File(testPath).readAsString(),
-        'staleness: read on-disk test',
-      );
-      if (!forceRebuild &&
-          expectedSubject == onDiskSubject &&
-          expectedTest == onDiskTest) {
-        return (regenerated: false, contractDrift: false);
-      }
-      // Issue #1320: the drift cause — the cell gained a contract token
-      // (a declared shape resolves now) while the owned test is still the
-      // guard-only pair.
-      final contractDrift =
-          contractShape != null && contentIsVacuousGreen(onDiskTest);
-
-      // Rewrite the real pair; roll back if either write fails so the
-      // on-disk state is exactly what it was before this attempt.
-      try {
-        await bounded(
-          File(testPath).writeAsString(expectedTest),
-          'staleness: rewrite test file',
-        );
-        await bounded(
-          File(subjectPath).writeAsString(expectedSubject),
-          'staleness: rewrite subject file',
-        );
-      } catch (error) {
-        // Best-effort rollback: restore the pre-attempt bytes. If even
-        // the rollback fails (e.g. permissions flipped mid-flight), let
-        // the original error propagate so the caller sees a real failure.
-        // A bounded rollback past an expired deadline aborts before the
-        // write starts (the flow is dead anyway; no unbounded I/O).
-        try {
-          await bounded(
-            File(testPath).writeAsString(onDiskTest),
-            'staleness: roll back test file',
-          );
-          await bounded(
-            File(subjectPath).writeAsString(onDiskSubject),
-            'staleness: roll back subject file',
-          );
-        } catch (_) {
-          // Ignore rollback errors; surface the original failure.
-        }
-        rethrow;
-      }
-      return (regenerated: true, contractDrift: contractDrift);
-    } finally {
-      if (await mirror.exists()) await mirror.delete(recursive: true);
-    }
-  }
-
-  Future<void> _deleteIfCreated(String path) async {
-    final file = File(path);
-    if (await file.exists()) {
-      await file.delete();
-    }
-  }
-
-  /// Resolve a behavior id (e.g. `A1`, `B-003` or `U1`) by scanning feature
-  /// `test-list.md` files through the shared [TestListReader] — the single
-  /// format contract (bug #617). If [featureFlag] is set, only that feature
-  /// is scanned. Otherwise, all features are scanned and the first match in
-  /// alphabetical order wins, with a preference for
-  /// `044-test-tdd-generation` (the feature this command lives under).
-  ///
-  /// Returns a null behavior when no row matches; a malformed list surfaces
-  /// as a [TestListReadException] (honest stop naming the line, FR-011).
-  Future<(Behavior?, String, String)> _resolveBehavior(
-    String cwd,
-    String behaviorId,
-    String? featureFlag,
-  ) async {
-    if (featureFlag != null && featureFlag.isNotEmpty) {
-      // Issue #1471: the reference may name a bug directory
-      // (`.specify/bugs/<slug>`) that lives OUTSIDE `specs/`, so resolve it
-      // through the shared resolver (pin included) instead of hardcoding
-      // `<cwd>/specs/<ref>`. The returned featureName is the resolved NAME
-      // (a plain basename) — artifact namespacing stays single-segment.
-      final resolved = TddFeaturePaths.resolveWithPin(
-        projectRoot: cwd,
-        featureRef: featureFlag,
-      );
-      final featureDir = resolved.dir;
-      final testListFile = File('$featureDir/tdd/test-list.md');
-      if (await testListFile.exists()) {
-        final behavior = await _findRow(featureDir, resolved.name, behaviorId);
-        if (behavior != null) return (behavior, featureDir, resolved.name);
-      }
-      return (null, '', '');
-    }
-
-    final specsDir = Directory('$cwd/specs');
-    if (!await specsDir.exists()) return (null, '', '');
-
-    // No --feature given: scan all feature dirs and reject ambiguous IDs.
-    final matches = <(Behavior, String, String)>[];
-    final dirs = <Directory>[];
-    await for (final entity in specsDir.list()) {
-      if (entity is Directory) dirs.add(entity);
-    }
-    dirs.sort((a, b) => p.basename(a.path).compareTo(p.basename(b.path)));
-    for (final entity in dirs) {
-      final featureName = p.basename(entity.path);
-      final testListFile = File('${entity.path}/tdd/test-list.md');
-      if (!await testListFile.exists()) continue;
-      final behavior = await _findRow(entity.path, featureName, behaviorId);
-      if (behavior != null) {
-        matches.add((behavior, entity.path, featureName));
-      }
-    }
-    if (matches.isEmpty) return (null, '', '');
-    if (matches.length > 1) {
-      final features = matches.map((m) => m.$3).join(', ');
-      stderr.writeln(
-        'zfa tdd gen: ambiguous behavior id "$behaviorId" found in '
-        'multiple features: $features. Use --feature to disambiguate.',
-      );
-      throw StateError(
-        'zfa tdd gen: ambiguous behavior id "$behaviorId" in $features',
-      );
-    }
-    return matches.first;
-  }
-
-  /// First row with [behaviorId] in the feature's test list, mapped onto
-  /// [Behavior] via the shared reader's contract.
-  Future<Behavior?> _findRow(
-    String featureDir,
-    String featureName,
-    String behaviorId,
-  ) async {
-    final rows = await TestListReader(featureDir).read();
-    for (final row in rows) {
-      if (row.id != behaviorId) continue;
-      return Behavior(
-        id: row.id,
-        feature: featureName,
-        kind: row.kind,
-        description: row.description,
-        sourceCriterion: row.traces,
-        target: row.target,
-        persistence: row.persistence,
-        golden: row.golden,
-        finderKinds: row.finderKinds,
-      );
-    }
-    return null;
-  }
-
-  /// Validate the required fields (FR-002).
-  List<String> _missingRequiredFields(Behavior b) {
-    final missing = <String>[];
-    if (b.id.isEmpty) missing.add('behavior id');
-    if (b.description.isEmpty) missing.add('description');
-    if (b.sourceCriterion.isEmpty) missing.add('source criterion');
-    if (b.target.isEmpty) missing.add('target');
-    return missing;
-  }
-
-  /// Issue #1420: the signature gen derives from the declared routing
-  /// decision — the resolved signature verbatim when the decision carries
-  /// one (the contract lane, byte-identical to the pre-#1420 seam), or the
-  /// synthesized declared ENTITY-surface signature `<Entity>() -> <Entity>`
-  /// when the decision is the row-only entity class: surface
-  /// `entityPipeline`, an entity name, no signature (a Key Entities trace —
-  /// entity rows declare no methods, `_qualifiedTraces` passes them through
-  /// row-only by design). Null for every other decision (undeclared rows,
-  /// storage/dependency surfaces): the legacy prose fallback keeps them.
-  ///
-  /// The synthesized signature is a DECLARATION, not an invention (#920):
-  /// the spec declares the entity as the behavior's surface, and the
-  /// contract-shape machinery (SPEC 1489) serves the mechanically
-  /// assertable declared surface — `isA<Entity>()` when the entity exists
-  /// on disk, the traced `zfa:tdd: vacuous-guard` hand-delta seam (the
-  /// #1308/#1320 entity path) when it does not. Richer entity-VALUE
-  /// assertions are the author's hand step; gen never invents them.
-  static Signature? _declaredSignatureForGen(RoutingDecision? decision) {
-    if (decision == null) return null;
-    final signature = decision.signature;
-    if (signature != null) return signature;
-    final entity = decision.entityName;
-    if (decision.surface == GenerationSurface.entityPipeline &&
-        entity != null &&
-        entity.isNotEmpty &&
-        // The spec's Key Entities name must be a Dart identifier for the
-        // synthesized `<Entity>() -> <Entity>` to be well-formed (`Share
-        // Attachment`, `Shared-Attachment` are not) — [Signature._shape]
-        // requires the identifier grammar for parsed rows, which this
-        // direct construction would otherwise bypass. A non-identifier
-        // name returns null: the legacy prose fallback keeps the row
-        // (same degradation class as an entity absent from disk) instead
-        // of a silently malformed signature.
-        Signature.isValidIdentifierName(entity)) {
-      return Signature(name: entity, parameters: const [], returnType: entity);
-    }
-    return null;
-  }
-
-  String _toSnakeCase(String s) {
-    final out = StringBuffer();
-    var lastWasSeparator = false;
-    for (var i = 0; i < s.length; i++) {
-      final c = s[i];
-      if (c == '-' || c == ' ' || c == '_' || c == ':') {
-        // Issue #1007: `:` folds too — the `contract:A1` ids plan writes
-        // must map to portable file names (`contract_a1_test.dart`, never
-        // `contract:a1_test.dart` — a Windows-illegal path). Consecutive
-        // separators collapse to ONE underscore (the run driver's
-        // disk-layout check `_snakeCase` already folds runs — this aligns
-        // gen with it; every canonical id shape `[A|U]\d+` is unchanged).
-        if (!lastWasSeparator) out.write('_');
-        lastWasSeparator = true;
-      } else if (c.toUpperCase() == c && c.toLowerCase() != c && i > 0) {
-        if (!lastWasSeparator) out.write('_');
-        out.write(c.toLowerCase());
-        lastWasSeparator = false;
-      } else {
-        out.write(c.toLowerCase());
-        lastWasSeparator = false;
-      }
-    }
-    return out.toString();
-  }
-
-  /// The feature name lands inside the artifact path (bug #827): keep it a
-  /// single plain directory segment (mirrors compose/make/verify-red's
-  /// `--feature` validation) so a hostile or malformed feature name cannot
-  /// escape the `test/tdd/<feature-slug>/` namespace. Issue #1471: the gate
-  /// is the shared resolver's supported-shape check, so the check stays in
-  /// lockstep with `TddFeaturePaths` — the name handed here is always the
-  /// resolver's plain basename, so the message below is reachable only for
-  /// a truly unsupported reference.
-  void _validateFeatureSegment(String feature) {
-    if (!TddFeaturePaths.isSupportedRef(feature)) {
-      throw StateError(
-        'zfa tdd gen: invalid feature "$feature": expected a single spec '
-        'directory name such as 044-test-tdd-generation, not a path.',
-      );
-    }
-  }
-
-  /// Bug #1272 — the test-list resolution contract: [featureRef] must
-  /// resolve to `<projectRoot>/specs/<feature>/tdd/test-list.md` INSIDE
-  /// the resolved project root. Returns the rejection message, or null
-  /// when the reference is acceptable.
-  ///
-  /// Two rejections, both BEFORE any test-list read:
-  ///
-  /// 1. CONTAINMENT (the remediation's letter): the reference's
-  ///    normalization must stay inside `<projectRoot>/specs` — the
-  ///    parser never walks above the project root and never reads a
-  ///    sibling directory (`example/specs/`, `.worktrees/`, `corpus/`).
-  ///    Issue #1471: the bug extension's `.specify/bugs/<slug>` pin is the
-  ///    exception — its test list lives OUTSIDE `specs/`, so containment is
-  ///    checked against the PROJECT ROOT instead.
-  /// 2. SEGMENT SHAPE (the house contract): a path-shaped reference that
-  ///    stays inside the root (`specs/001-login-ui`) is still rejected —
-  ///    a feature reference is ONE spec directory name, the same
-  ///    contract verify/make/refactor/compose/verify-red and the run
-  ///    driver already enforce. The bug pin shape above is the sole
-  ///    exemption.
-  static String? testListScopeRejection(String projectRoot, String featureRef) {
-    // Issue #1471: a bug feature's canonical reference is its REAL
-    // directory (`.specify/bugs/<slug>`), which the shared resolver maps to
-    // that same directory. Only this pin shape is exempt from the
-    // single-segment contract, and its containment is checked against the
-    // PROJECT ROOT (the bug tree), not `<root>/specs`.
-    final isBugRef =
-        featureRef.startsWith('.specify/bugs/') &&
-        TddFeaturePaths.isSupportedRef(featureRef);
-    final boundary = isBugRef
-        ? p.normalize(projectRoot)
-        : p.normalize(p.join(projectRoot, 'specs'));
-    final resolved = isBugRef
-        ? p.normalize(
-            TddFeaturePaths.resolve(
-              projectRoot: projectRoot,
-              featureRef: featureRef,
-            ).dir,
-          )
-        : p.normalize(p.join(projectRoot, 'specs', featureRef));
-    if (resolved != boundary && !resolved.startsWith('$boundary/')) {
-      return '--feature "$featureRef" resolves outside the project root '
-          '($projectRoot): $resolved — the test list is read strictly '
-          'from <project>/specs/<feature>/tdd/test-list.md, never a '
-          'test-list.md outside the project root.';
-    }
-    final pathShaped =
-        featureRef.contains('/') ||
-        featureRef.contains(r'\') ||
-        featureRef == '.' ||
-        featureRef == '..' ||
-        featureRef.isEmpty;
-    if (!isBugRef && pathShaped) {
-      return 'invalid --feature "$featureRef": expected a single spec '
-          'directory name such as 001-login-ui, not a path.';
-    }
-    return null;
-  }
 }
-
-/// The wall-clock deadline shared by every awaited stage of one gen flow
-/// (bug #744 — the budget, enforced INSIDE the flow so the transactional
-/// cleanup and the stage-boundary aborts work as designed).
-class _FlowDeadline {
-  _FlowDeadline(this.budget) : _startedAt = DateTime.now();
-
-  /// The total budget the flow was given.
-  final Duration budget;
-
-  final DateTime _startedAt;
-
-  /// Time left before the budget expires (never negative). A zero
-  /// remaining budget makes [Future.timeout] fire immediately, so an
-  /// abandoned continuation aborts at its next stage boundary.
-  Duration remaining() {
-    final left = budget - DateTime.now().difference(_startedAt);
-    return left.isNegative ? Duration.zero : left;
-  }
-
-  /// Whether the budget has already been exhausted.
-  bool get expired => remaining() == Duration.zero;
-}
-
-/// Thrown from INSIDE the gen flow when a stage outlives the shared
-/// deadline (bug #744 hardening). Throwing inside — not from a wrapper —
-/// is the point: the flow's transactional cleanup (remove what this
-/// attempt created) runs before the classification surfaces, so a
-/// timed-out gen cannot leave an orphan artifact that would poison the
-/// next run with an FR-008 ownership conflict.
-class _GenFlowTimeout implements Exception {
-  _GenFlowTimeout(this.stage);
-
-  /// The flow stage that outlived the budget.
-  final String stage;
-
-  @override
-  String toString() => 'gen flow timed out at the "$stage" stage';
-}
-
-/// The kind-selected writer pair for one gen flow (issue #841): the two
-/// writer tear-offs, so the write path and the staleness re-render share
-/// one dispatch decision. Both theme-harness writers expose the same
-/// `write` signatures as the plain-function pair.
-typedef _GenWriterPair = ({
-  Future<void> Function({
-    required Behavior behavior,
-    required String testPath,
-    required String subjectPath,
-    bool golden,
-  })
-  writeTest,
-  Future<void> Function({
-    required Behavior behavior,
-    required String subjectPath,
-  })
-  writeSubject,
-});
