@@ -305,5 +305,158 @@ void main() {
 
       uiState.dispose();
     });
+
+    test(
+      'disposal during commit does not report the applied write as failure',
+      () {
+        // A key watcher disposes the state while applyPatch runs. The write
+        // still lands, and commit() must not throw a StateError from the
+        // disposed post-write signals (issue #2242 review).
+        final uiState = ZfaUiState<FeatureContract>(
+          store: store,
+          activeQuery: ZfaQuery<FeatureContract>(),
+          activeKey: 'feat-1',
+        );
+
+        final patch = FeatureContract.descriptor.diff(
+          initialEntity,
+          initialEntity.copyWith(displayName: 'Beta'),
+        );
+        uiState.preview(patch);
+
+        late ZfaStoreSubscription sub;
+        sub = store.watch<FeatureContract>('feat-1', () {
+          sub.cancel();
+          uiState.dispose();
+        });
+
+        // Must not throw even though dispose() ran mid-write.
+        uiState.commit();
+        expect(uiState.isDisposed, isTrue);
+        expect(store.get<FeatureContract>('feat-1')?.value.displayName, 'Beta');
+      },
+    );
+
+    test('re-entrant commit during a store notification is rejected', () {
+      // A watcher re-enters commit() while the outer commit's applyPatch is
+      // still in flight. The inner call is rejected with a StateError and
+      // records no history, so the outer commit leaves exactly one inverse
+      // and undo restores the pre-commit value (issue #2242 review).
+      final uiState = ZfaUiState<FeatureContract>(
+        store: store,
+        activeQuery: ZfaQuery<FeatureContract>(),
+        activeKey: 'feat-1',
+      );
+
+      final patch = FeatureContract.descriptor.diff(
+        initialEntity,
+        initialEntity.copyWith(displayName: 'Beta'),
+      );
+      uiState.preview(patch);
+
+      var innerRejected = false;
+      late ZfaStoreSubscription sub;
+      sub = store.watch<FeatureContract>('feat-1', () {
+        sub.cancel();
+        try {
+          uiState.commit();
+        } on StateError {
+          innerRejected = true;
+        }
+      });
+
+      uiState.commit();
+      expect(innerRejected, isTrue);
+      expect(store.get<FeatureContract>('feat-1')?.value.displayName, 'Beta');
+
+      // Exactly one inverse was recorded: undo restores Alpha, then the
+      // stack is empty.
+      uiState.undo();
+      expect(store.get<FeatureContract>('feat-1')?.value.displayName, 'Alpha');
+      expect(() => uiState.undo(), throwsA(isA<AssertionError>()));
+
+      uiState.dispose();
+    });
+
+    test(
+      'a draft installed during a commit notification survives the commit',
+      () {
+        // During A's commit notification a watcher selects B and previews a
+        // draft for B. The outer commit must not clear B's newer draft
+        // (issue #2242 review).
+        store.upsert(
+          FeatureContract.fromTrusted(id: 'feat-2', displayName: 'Bravo'),
+        );
+        final uiState = ZfaUiState<FeatureContract>(
+          store: store,
+          activeQuery: ZfaQuery<FeatureContract>(),
+          activeKey: 'feat-1',
+        );
+
+        final aPatch = FeatureContract.descriptor.diff(
+          initialEntity,
+          initialEntity.copyWith(displayName: 'Beta'),
+        );
+        uiState.preview(aPatch);
+
+        final feat2 = store.get<FeatureContract>('feat-2')!.value;
+        final bPatch = FeatureContract.descriptor.diff(
+          feat2,
+          feat2.copyWith(displayName: 'Charlie'),
+        );
+
+        late ZfaStoreSubscription sub;
+        sub = store.watch<FeatureContract>('feat-1', () {
+          sub.cancel();
+          uiState.activeKey = 'feat-2';
+          uiState.preview(bPatch);
+        });
+
+        uiState.commit();
+
+        // B is active and its draft survived the outer commit's cleanup.
+        expect(uiState.activeKey, 'feat-2');
+        expect(uiState.editDraft, isNotNull);
+        expect(uiState.previewValue.displayName, 'Charlie');
+        // A's committed value still landed.
+        expect(store.get<FeatureContract>('feat-1')?.value.displayName, 'Beta');
+
+        uiState.dispose();
+      },
+    );
+
+    test('undo survives a key change during its store notification', () {
+      // A watcher changes activeKey while undo's applyPatch runs, clearing
+      // the undo stack. undo() must not throw removing an entry that is
+      // already gone, and the inverse must still apply (issue #2242 review).
+      store.upsert(
+        FeatureContract.fromTrusted(id: 'feat-2', displayName: 'Bravo'),
+      );
+      final uiState = ZfaUiState<FeatureContract>(
+        store: store,
+        activeQuery: ZfaQuery<FeatureContract>(),
+        activeKey: 'feat-1',
+      );
+
+      final patch = FeatureContract.descriptor.diff(
+        initialEntity,
+        initialEntity.copyWith(displayName: 'Beta'),
+      );
+      uiState.preview(patch);
+      uiState.commit(); // 'feat-1' is Beta; the inverse is recorded
+
+      late ZfaStoreSubscription sub;
+      sub = store.watch<FeatureContract>('feat-1', () {
+        sub.cancel();
+        uiState.activeKey = 'feat-2';
+      });
+
+      // Must not throw even though the stack was cleared mid-undo.
+      uiState.undo();
+      expect(store.get<FeatureContract>('feat-1')?.value.displayName, 'Alpha');
+      expect(uiState.activeKey, 'feat-2');
+
+      uiState.dispose();
+    });
   });
 }
