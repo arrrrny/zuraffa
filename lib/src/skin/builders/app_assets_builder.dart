@@ -64,13 +64,16 @@ class AppAssetsBuilder {
 
   /// Derives the de-duplicated, deterministically ordered constants.
   List<AppAssetConstant> _constantsFor(List<String> assets) {
-    final seen = <String>{};
     final usedIdentifiers = <String>{};
     final result = <AppAssetConstant>[];
 
-    for (final raw in assets) {
-      final path = raw.trim();
-      if (path.isEmpty || !seen.add(path)) continue;
+    // De-duplicate and sort BEFORE deriving identifiers so a colliding
+    // identifier's numeric suffix follows path order, not input order —
+    // a reordering of the pubspec `assets:` block never changes the output.
+    final paths =
+        assets.map((r) => r.trim()).where((p) => p.isNotEmpty).toSet().toList()
+          ..sort();
+    for (final path in paths) {
       result.add(
         AppAssetConstant(
           identifier: _identifierFor(path, usedIdentifiers),
@@ -79,7 +82,6 @@ class AppAssetsBuilder {
       );
     }
 
-    result.sort((a, b) => a.path.compareTo(b.path));
     return result;
   }
 

@@ -454,10 +454,6 @@ class _SkinAssetsSubcommand extends Command<void> {
         if (isDir) {
           if (target.existsSync()) {
             existing.add(asset);
-          } else {
-            // Record any file under the directory that does exist.
-            final dir = Directory(p.join(projectRoot, asset));
-            if (dir.existsSync()) existing.add(asset);
           }
         } else if (target.existsSync()) {
           existing.add(asset);

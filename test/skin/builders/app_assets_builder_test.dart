@@ -57,6 +57,20 @@ void main() {
       final b = const AppAssetsBuilder().build(assets: assets);
       expect(a, equals(b));
     });
+
+    test(
+      'is deterministic under reorder — colliding identifiers are stable',
+      () {
+        // Two assets derive the same identifier (`logoPng`); the numeric
+        // suffix must follow path order, not input order, so a reordering
+        // of the pubspec `assets:` block never changes the emitted bytes.
+        const forward = ['assets/a/logo.png', 'assets/b/logo.png'];
+        const reversed = ['assets/b/logo.png', 'assets/a/logo.png'];
+        final a = const AppAssetsBuilder().build(assets: forward);
+        final b = const AppAssetsBuilder().build(assets: reversed);
+        expect(a, equals(b));
+      },
+    );
   });
 
   group('issue #2315 — AppAssets.verifyMissing', () {
