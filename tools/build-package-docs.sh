@@ -23,6 +23,7 @@ trap 'rm -rf "$work"' EXIT
 # owner/repo  — add one line per public package that ships a Starlight site.
 PACKAGES=(
   "arrrrny/zikzak_inappwebview"
+  "arrrrny/zorphy"
 )
 
 for entry in "${PACKAGES[@]}"; do
