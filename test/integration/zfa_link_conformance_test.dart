@@ -219,6 +219,10 @@ abstract class _ConformanceHarness {
 
   /// Whether the transport carries typed (isolate fast-path) envelopes.
   bool get carriesTyped;
+
+  /// The receiver-side link that counts envelopes as they are pulled from the
+  /// transport — the non-vacuity seam for "the frame was received" assertions.
+  _CountingLink get received;
 }
 
 /// The isolate transport: two loopback `ReceivePort`/`SendPort` pairs.
@@ -227,17 +231,22 @@ final class _IsolateHarness extends _ConformanceHarness {
     this._binding,
     this.store,
     this._sender,
+    this._received,
     this._mainToBg,
     this._bgToMain,
   );
 
   final ZfaLinkBinding<_Product> _binding;
   final IsolateZfaLink _sender;
+  final _CountingLink _received;
   final ReceivePort _mainToBg;
   final ReceivePort _bgToMain;
 
   @override
   ZfaLinkBinding<_Product> get binding => _binding;
+
+  @override
+  _CountingLink get received => _received;
 
   @override
   ZfaStore store;
@@ -270,14 +279,22 @@ final class _IsolateHarness extends _ConformanceHarness {
     final bgToMain = ReceivePort();
     final receiver = IsolateZfaLink(receive: bgToMain, send: mainToBg.sendPort);
     final sender = IsolateZfaLink(receive: mainToBg, send: bgToMain.sendPort);
+    final received = _CountingLink(receiver);
     final registry = _registry();
     final store = ZfaStore(registry: registry);
     final binding = ZfaLinkBinding<_Product>(
-      link: receiver,
+      link: received,
       registry: registry,
       store: store,
     )..start();
-    return _IsolateHarness._(binding, store, sender, mainToBg, bgToMain);
+    return _IsolateHarness._(
+      binding,
+      store,
+      sender,
+      received,
+      mainToBg,
+      bgToMain,
+    );
   }
 }
 
@@ -287,17 +304,22 @@ final class _VmServiceHarness extends _ConformanceHarness {
     this._binding,
     this.store,
     this._sender,
+    this._received,
     this._main,
     this._bg,
   );
 
   final ZfaLinkBinding<_Product> _binding;
   final VmServiceZfaLink _sender;
+  final _CountingLink _received;
   final StreamController<Map<String, Object?>> _main;
   final StreamController<Map<String, Object?>> _bg;
 
   @override
   ZfaLinkBinding<_Product> get binding => _binding;
+
+  @override
+  _CountingLink get received => _received;
 
   @override
   ZfaStore store;
@@ -328,14 +350,15 @@ final class _VmServiceHarness extends _ConformanceHarness {
     final bg = StreamController<Map<String, Object?>>.broadcast();
     final receiver = VmServiceZfaLink(incoming: main.stream, outgoing: bg.sink);
     final sender = VmServiceZfaLink(incoming: bg.stream, outgoing: main.sink);
+    final received = _CountingLink(receiver);
     final registry = _registry();
     final store = ZfaStore(registry: registry);
     final binding = ZfaLinkBinding<_Product>(
-      link: receiver,
+      link: received,
       registry: registry,
       store: store,
     )..start();
-    return _VmServiceHarness._(binding, store, sender, main, bg);
+    return _VmServiceHarness._(binding, store, sender, received, main, bg);
   }
 }
 
@@ -345,17 +368,22 @@ final class _SocketHarness extends _ConformanceHarness {
     this._binding,
     this.store,
     this._sender,
+    this._received,
     this._client,
     this._server,
   );
 
   final ZfaLinkBinding<_Product> _binding;
   final SocketZfaLink _sender;
+  final _CountingLink _received;
   final Socket _client;
   final ServerSocket _server;
 
   @override
   ZfaLinkBinding<_Product> get binding => _binding;
+
+  @override
+  _CountingLink get received => _received;
 
   @override
   ZfaStore store;
@@ -390,14 +418,15 @@ final class _SocketHarness extends _ConformanceHarness {
     final serverSide = await accepted;
     final sender = SocketZfaLink(socket: client);
     final receiver = SocketZfaLink(socket: serverSide);
+    final received = _CountingLink(receiver);
     final registry = _registry();
     final store = ZfaStore(registry: registry);
     final binding = ZfaLinkBinding<_Product>(
-      link: receiver,
+      link: received,
       registry: registry,
       store: store,
     )..start();
-    return _SocketHarness._(binding, store, sender, client, server);
+    return _SocketHarness._(binding, store, sender, received, client, server);
   }
 }
 
@@ -421,6 +450,42 @@ Future<void> _pumpUntil(
   }
   expect(condition(), isTrue, reason: 'condition not met within $timeout');
 }
+
+/// A [ZfaLink] wrapper that counts the envelopes the receiver has actually
+/// *pulled off* the transport and walked past its type filter.
+///
+/// The count increments inside the stream's `map` — after the previous
+/// envelope has been handed to [ZfaLinkBinding]'s listener, before the next one
+/// is — so `count == n` proves every earlier frame was delivered AND processed,
+/// not merely sent. A fixed `_pump()` proves neither: on the socket
+/// transport the frame is an I/O event that may still be in flight (a vacuous
+/// pass), and on the in-process transports it proves only that some turns ran.
+final class _CountingLink implements ZfaLink {
+  _CountingLink(this._inner);
+
+  final ZfaLink _inner;
+
+  /// How many envelopes the receiver has pulled from the transport so far.
+  int count = 0;
+
+  @override
+  Stream<ZfaLinkEnvelope> get incoming => _inner.incoming.map((envelope) {
+    count++;
+    return envelope;
+  });
+
+  @override
+  void send(ZfaLinkEnvelope envelope) => _inner.send(envelope);
+
+  @override
+  Future<void> close() => _inner.close();
+}
+
+/// Waits until the receiver has pulled and settled [n] envelopes — the
+/// condition-based wait that makes a "nothing happened" assertion unreachable
+/// before the frame was actually received and ignored.
+Future<void> _awaitReceived(_CountingLink link, int n) =>
+    _pumpUntil(() => link.count >= n);
 
 ZfaLinkEnvelope _snapshot(String id, int revision, {double price = 9.99}) =>
     ZfaLinkEnvelope(
@@ -497,9 +562,11 @@ void _runMatrix(String label, Future<_ConformanceHarness> Function() make) {
       final gapsBefore = h.binding.gaps;
 
       // An at-least-once redelivery of the SAME revision must be ignored: no
-      // re-apply, no new gap, no rejection, frontier unchanged.
+      // re-apply, no new gap, no rejection, frontier unchanged. Wait on the
+      // receiver's pull count — a fixed turn count cannot prove the socket's
+      // I/O event landed, which would make every assertion below vacuous.
       h.deliver(_snapshot('sku-1', 1, price: 1.0));
-      await _pump();
+      await _awaitReceived(h.received, 2);
       expect(h.store.get<_Product>('sku-1')!.value.price, 9.99);
       expect(h.binding.tracker.lastApplied('sku-1'), 1);
       expect(h.binding.rejected, rejectedBefore);
@@ -546,7 +613,10 @@ void _runMatrix(String label, Future<_ConformanceHarness> Function() make) {
           ).toWire(),
         ),
       );
-      await _pump();
+      // The frame is counted as it is pulled off the transport, BEFORE the
+      // binding's type filter drops it — so waiting on the count keeps the two
+      // "nothing happened" assertions from passing while the frame is in flight.
+      await _awaitReceived(h.received, 1);
       expect(h.store.get<_Product>('sku-1'), isNull);
       expect(h.binding.rejected, 0);
     });
@@ -556,10 +626,21 @@ void _runMatrix(String label, Future<_ConformanceHarness> Function() make) {
 
       h.deliver(_snapshot('sku-1', 1));
       await _pumpUntil(() => h.store.get<_Product>('sku-1') != null);
+      final receivedBefore = h.received.count;
       await h.binding.close();
 
-      h.deliver(_snapshot('sku-2', 1));
+      // The binding's subscription is cancelled, so a frame sent now must never
+      // be applied. It is deliberately NOT sent on the socket transport: a
+      // write into the closed receiver's socket fails asynchronously and
+      // surfaces as an uncaught SocketException (the peer's read side is gone),
+      // which is a property of writing to a reset socket, not of cancellation.
+      // The pull count is the non-vacuity signal everywhere else in this file;
+      // here the assertion is that closing the binding left it unchanged.
+      if (h.carriesTyped) {
+        h.deliver(_snapshot('sku-2', 1));
+      }
       await _pump();
+      expect(h.received.count, receivedBefore);
       expect(h.store.get<_Product>('sku-2'), isNull);
 
       await h.close();
@@ -648,8 +729,9 @@ void main() {
           receive: mainToBg,
           send: bgToMain.sendPort,
         );
+        final received = _CountingLink(mainLink);
         final mainBinding = ZfaLinkBinding<_Product>(
-          link: mainLink,
+          link: received,
           registry: registry,
           store: mainStore,
         )..start();
@@ -668,7 +750,7 @@ void main() {
           typeName: '_Product',
         );
         backgroundBinding.sendSnapshot(doc, revision: 1);
-        await _pump(1);
+        await _awaitReceived(received, 1);
         expect(mainStore.get<_Product>('sku-1')!.value.price, 9.99);
 
         // A typed patch delta (the live ZorphyPatch object).
@@ -677,7 +759,7 @@ void main() {
           const _ProductPatch(price: PatchSet<double>(19.99)),
           revision: 2,
         );
-        await _pump(1);
+        await _awaitReceived(received, 2);
         expect(mainStore.get<_Product>('sku-1')!.value.price, 19.99);
         expect(mainBinding.tracker.lastApplied('sku-1'), 2);
 
