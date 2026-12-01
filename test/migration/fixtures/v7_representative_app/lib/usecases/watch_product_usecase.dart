@@ -13,10 +13,7 @@ class WatchProductIntent {
 
 class WatchProductUseCase extends StreamUseCase<Product, WatchProductIntent> {
   @override
-  Stream<Product> execute(
-    WatchProductIntent intent,
-    CancelToken? cancelToken,
-  ) {
+  Stream<Product> execute(WatchProductIntent intent, CancelToken? cancelToken) {
     return _repo.watch(intent.id);
   }
 }
