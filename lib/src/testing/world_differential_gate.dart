@@ -127,12 +127,11 @@ class WorldDifferentialGate<T> {
     Result<T, AppFailure> a,
     Result<T, AppFailure> b,
   ) {
-    if (a.isSuccess == b.isSuccess) return false;
+    if (a.isSuccess != b.isSuccess) return false;
     if (a.isSuccess) return a.getOrNull() == b.getOrNull();
-    return _failureKey(a.getFailureOrNull()!) ==
-        _failureKey(b.getFailureOrNull()!);
+    final af = a.getFailureOrNull()!;
+    final bf = b.getFailureOrNull()!;
+    return (af.runtimeType, af.code, af.message) ==
+        (bf.runtimeType, bf.code, bf.message);
   }
-
-  static String _failureKey(AppFailure failure) =>
-      '${failure.runtimeType}|${failure.code}|${failure.message}';
 }
