@@ -115,6 +115,11 @@ class _ProductFixtureDescriptor
 
   @override
   String get typeName => 'ProductFixture';
+  @override
+  int get schemaVersion => 1;
+  @override
+  Map<String, Object?> Function(Map<String, Object?> raw, int fromVersion)?
+  get migrateWire => null;
 
   @override
   Field<ProductFixture, Object?> get principalKeyField =>
@@ -213,6 +218,11 @@ class _ReviewFixtureDescriptor
 
   @override
   String get typeName => 'ReviewFixture';
+  @override
+  int get schemaVersion => 1;
+  @override
+  Map<String, Object?> Function(Map<String, Object?> raw, int fromVersion)?
+  get migrateWire => null;
 
   @override
   Field<ReviewFixture, Object?> get principalKeyField =>

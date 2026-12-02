@@ -46,13 +46,66 @@ class ProductLookupIntent implements ZorphyIntentBase {
   final int? limit;
 
   static ZorphyBoundaryResult<ProductLookupIntent> fromWire(
-    Map<String, Object?> raw,
-  ) {
+    Map<String, Object?> raw, {
+    ZorphyWireMode mode = ZorphyWireMode.tolerant,
+    int depth = 0,
+    int maxDepth = 64,
+  }) {
     final violations = <FieldViolation>[];
-    final Object? raw_id = raw['id'];
-    String? _id;
-    _id = _boundaryAs<String>(raw_id, '/id', violations);
-    final Object? raw_limit = raw['limit'];
+    var rawMap = raw;
+    final persistedVersion = rawMap['schemaVersion'] ?? 1;
+    if (persistedVersion is! int) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion > 1) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int <= 1',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion < 1) {
+      rawMap = rawMap;
+    }
+    if (rawMap.containsKey('schemaVersion')) {
+      rawMap = Map<String, Object?>.of(rawMap)..remove('schemaVersion');
+    }
+    if (depth > maxDepth) {
+      return BoundaryErr<ProductLookupIntent>(
+        targetType: 'ProductLookupIntent',
+        violations: <FieldViolation>[
+          FieldViolation(
+            path: '',
+            expected: 'depth <= $maxDepth',
+            actual: 'depth $depth',
+            code: 'max_depth_exceeded',
+          ),
+        ],
+      );
+    }
+    if (mode == ZorphyWireMode.strict) {
+      for (final key in rawMap.keys) {
+        if (!<String>{'id', 'limit'}.contains(key)) {
+          violations.add(
+            FieldViolation(
+              path: '/${ZorphyPatchWire.pointerToken(key)}',
+              expected: 'a declared field',
+              actual: 'unknown key',
+              code: 'unknown_field',
+            ),
+          );
+        }
+      }
+    }
+    final Object? raw_id = rawMap['id'];
+    final String? _id = _boundaryAs<String>(raw_id, '/id', violations);
+    final Object? raw_limit = rawMap['limit'];
     int? _limit;
     if (raw_limit != null) {
       _limit = _boundaryAs<int>(raw_limit, '/limit', violations);
@@ -72,14 +125,21 @@ class ProductLookupIntent implements ZorphyIntentBase {
 
   bool get replaySafe => true;
 
-  Map<String, Object?> toWire() => {
-    'kind': intentName,
-    'id': this.id,
-    'limit': (() {
-      final _limit = this.limit;
-      return _limit == null ? null : _limit;
-    })(),
-  };
+  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) {
+    if (depth > maxDepth) {
+      throw StateError(
+        'max_depth_exceeded: depth $depth > maxDepth $maxDepth while encoding $intentName',
+      );
+    }
+    return <String, Object?>{
+      'kind': intentName,
+      'id': this.id,
+      'limit': (() {
+        final _limit = this.limit;
+        return _limit == null ? null : _limit;
+      })(),
+    };
+  }
 
   String intentDigest() => ZorphyIntentDigest.compute(intentName, {
     'id': this.id,
@@ -96,12 +156,65 @@ class ReviewsLookupIntent implements ZorphyIntentBase {
   final String id;
 
   static ZorphyBoundaryResult<ReviewsLookupIntent> fromWire(
-    Map<String, Object?> raw,
-  ) {
+    Map<String, Object?> raw, {
+    ZorphyWireMode mode = ZorphyWireMode.tolerant,
+    int depth = 0,
+    int maxDepth = 64,
+  }) {
     final violations = <FieldViolation>[];
-    final Object? raw_id = raw['id'];
-    String? _id;
-    _id = _boundaryAs<String>(raw_id, '/id', violations);
+    var rawMap = raw;
+    final persistedVersion = rawMap['schemaVersion'] ?? 1;
+    if (persistedVersion is! int) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion > 1) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int <= 1',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion < 1) {
+      rawMap = rawMap;
+    }
+    if (rawMap.containsKey('schemaVersion')) {
+      rawMap = Map<String, Object?>.of(rawMap)..remove('schemaVersion');
+    }
+    if (depth > maxDepth) {
+      return BoundaryErr<ReviewsLookupIntent>(
+        targetType: 'ReviewsLookupIntent',
+        violations: <FieldViolation>[
+          FieldViolation(
+            path: '',
+            expected: 'depth <= $maxDepth',
+            actual: 'depth $depth',
+            code: 'max_depth_exceeded',
+          ),
+        ],
+      );
+    }
+    if (mode == ZorphyWireMode.strict) {
+      for (final key in rawMap.keys) {
+        if (!<String>{'id'}.contains(key)) {
+          violations.add(
+            FieldViolation(
+              path: '/${ZorphyPatchWire.pointerToken(key)}',
+              expected: 'a declared field',
+              actual: 'unknown key',
+              code: 'unknown_field',
+            ),
+          );
+        }
+      }
+    }
+    final Object? raw_id = rawMap['id'];
+    final String? _id = _boundaryAs<String>(raw_id, '/id', violations);
     if (violations.isNotEmpty) {
       return BoundaryErr<ReviewsLookupIntent>(
         targetType: 'ReviewsLookupIntent',
@@ -115,7 +228,14 @@ class ReviewsLookupIntent implements ZorphyIntentBase {
 
   bool get replaySafe => true;
 
-  Map<String, Object?> toWire() => {'kind': intentName, 'id': this.id};
+  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) {
+    if (depth > maxDepth) {
+      throw StateError(
+        'max_depth_exceeded: depth $depth > maxDepth $maxDepth while encoding $intentName',
+      );
+    }
+    return <String, Object?>{'kind': intentName, 'id': this.id};
+  }
 
   String intentDigest() =>
       ZorphyIntentDigest.compute(intentName, {'id': this.id});
@@ -129,15 +249,69 @@ class AlternativesLookupIntent implements ZorphyIntentBase {
   final int? limit;
 
   static ZorphyBoundaryResult<AlternativesLookupIntent> fromWire(
-    Map<String, Object?> raw,
-  ) {
+    Map<String, Object?> raw, {
+    ZorphyWireMode mode = ZorphyWireMode.tolerant,
+    int depth = 0,
+    int maxDepth = 64,
+  }) {
     final violations = <FieldViolation>[];
-    final Object? raw_maxPrice = raw['maxPrice'];
+    var rawMap = raw;
+    final persistedVersion = rawMap['schemaVersion'] ?? 1;
+    if (persistedVersion is! int) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion > 1) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int <= 1',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion < 1) {
+      rawMap = rawMap;
+    }
+    if (rawMap.containsKey('schemaVersion')) {
+      rawMap = Map<String, Object?>.of(rawMap)..remove('schemaVersion');
+    }
+    if (depth > maxDepth) {
+      return BoundaryErr<AlternativesLookupIntent>(
+        targetType: 'AlternativesLookupIntent',
+        violations: <FieldViolation>[
+          FieldViolation(
+            path: '',
+            expected: 'depth <= $maxDepth',
+            actual: 'depth $depth',
+            code: 'max_depth_exceeded',
+          ),
+        ],
+      );
+    }
+    if (mode == ZorphyWireMode.strict) {
+      for (final key in rawMap.keys) {
+        if (!<String>{'maxPrice', 'limit'}.contains(key)) {
+          violations.add(
+            FieldViolation(
+              path: '/${ZorphyPatchWire.pointerToken(key)}',
+              expected: 'a declared field',
+              actual: 'unknown key',
+              code: 'unknown_field',
+            ),
+          );
+        }
+      }
+    }
+    final Object? raw_maxPrice = rawMap['maxPrice'];
     double? _maxPrice;
     if (raw_maxPrice != null) {
       _maxPrice = _boundaryDouble(raw_maxPrice, '/maxPrice', violations);
     }
-    final Object? raw_limit = raw['limit'];
+    final Object? raw_limit = rawMap['limit'];
     int? _limit;
     if (raw_limit != null) {
       _limit = _boundaryAs<int>(raw_limit, '/limit', violations);
@@ -157,17 +331,24 @@ class AlternativesLookupIntent implements ZorphyIntentBase {
 
   bool get replaySafe => true;
 
-  Map<String, Object?> toWire() => {
-    'kind': intentName,
-    'maxPrice': (() {
-      final _maxPrice = this.maxPrice;
-      return _maxPrice == null ? null : _maxPrice;
-    })(),
-    'limit': (() {
-      final _limit = this.limit;
-      return _limit == null ? null : _limit;
-    })(),
-  };
+  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) {
+    if (depth > maxDepth) {
+      throw StateError(
+        'max_depth_exceeded: depth $depth > maxDepth $maxDepth while encoding $intentName',
+      );
+    }
+    return <String, Object?>{
+      'kind': intentName,
+      'maxPrice': (() {
+        final _maxPrice = this.maxPrice;
+        return _maxPrice == null ? null : _maxPrice;
+      })(),
+      'limit': (() {
+        final _limit = this.limit;
+        return _limit == null ? null : _limit;
+      })(),
+    };
+  }
 
   String intentDigest() => ZorphyIntentDigest.compute(intentName, {
     'maxPrice': (() {
@@ -187,12 +368,69 @@ class AgentPromptIntent implements ZorphyIntentBase {
   final String prompt;
 
   static ZorphyBoundaryResult<AgentPromptIntent> fromWire(
-    Map<String, Object?> raw,
-  ) {
+    Map<String, Object?> raw, {
+    ZorphyWireMode mode = ZorphyWireMode.tolerant,
+    int depth = 0,
+    int maxDepth = 64,
+  }) {
     final violations = <FieldViolation>[];
-    final Object? raw_prompt = raw['prompt'];
-    String? _prompt;
-    _prompt = _boundaryAs<String>(raw_prompt, '/prompt', violations);
+    var rawMap = raw;
+    final persistedVersion = rawMap['schemaVersion'] ?? 1;
+    if (persistedVersion is! int) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion > 1) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int <= 1',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion < 1) {
+      rawMap = rawMap;
+    }
+    if (rawMap.containsKey('schemaVersion')) {
+      rawMap = Map<String, Object?>.of(rawMap)..remove('schemaVersion');
+    }
+    if (depth > maxDepth) {
+      return BoundaryErr<AgentPromptIntent>(
+        targetType: 'AgentPromptIntent',
+        violations: <FieldViolation>[
+          FieldViolation(
+            path: '',
+            expected: 'depth <= $maxDepth',
+            actual: 'depth $depth',
+            code: 'max_depth_exceeded',
+          ),
+        ],
+      );
+    }
+    if (mode == ZorphyWireMode.strict) {
+      for (final key in rawMap.keys) {
+        if (!<String>{'prompt'}.contains(key)) {
+          violations.add(
+            FieldViolation(
+              path: '/${ZorphyPatchWire.pointerToken(key)}',
+              expected: 'a declared field',
+              actual: 'unknown key',
+              code: 'unknown_field',
+            ),
+          );
+        }
+      }
+    }
+    final Object? raw_prompt = rawMap['prompt'];
+    final String? _prompt = _boundaryAs<String>(
+      raw_prompt,
+      '/prompt',
+      violations,
+    );
     if (violations.isNotEmpty) {
       return BoundaryErr<AgentPromptIntent>(
         targetType: 'AgentPromptIntent',
@@ -206,7 +444,14 @@ class AgentPromptIntent implements ZorphyIntentBase {
 
   bool get replaySafe => true;
 
-  Map<String, Object?> toWire() => {'kind': intentName, 'prompt': this.prompt};
+  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) {
+    if (depth > maxDepth) {
+      throw StateError(
+        'max_depth_exceeded: depth $depth > maxDepth $maxDepth while encoding $intentName',
+      );
+    }
+    return <String, Object?>{'kind': intentName, 'prompt': this.prompt};
+  }
 
   String intentDigest() =>
       ZorphyIntentDigest.compute(intentName, {'prompt': this.prompt});

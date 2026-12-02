@@ -544,6 +544,11 @@ final class _DocDescriptor implements ZorphyEntityDescriptor<_Doc> {
 
   @override
   String get typeName => '_Doc';
+  @override
+  int get schemaVersion => 1;
+  @override
+  Map<String, Object?> Function(Map<String, Object?> raw, int fromVersion)?
+  get migrateWire => null;
 
   @override
   Field<_Doc, Object?> get principalKeyField => Field<_Doc, Object?>(

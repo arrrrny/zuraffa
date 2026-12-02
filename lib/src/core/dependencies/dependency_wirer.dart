@@ -111,9 +111,7 @@ class DependencyWirer {
   /// resolve, and a pinned tripwire test (`dependency_wirer_test.dart`)
   /// keeps the two from drifting apart.
   ///
-  /// Capped below `3.0.1` while the committed `*.zorphy.dart` is older than
-  /// the 3.0.1 generation (issue #2322).
-  static const zorphyAnnotationConstraint = '>=3.0.0-dev.10 <3.0.1';
+  static const zorphyAnnotationConstraint = '^3.0.1';
 
   /// Flutter apps need both `analyzer` and `meta` overlays: the Flutter
   /// SDK pins `meta 1.18.0` while analyzer >=13.1.0 requires

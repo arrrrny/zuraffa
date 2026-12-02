@@ -7,6 +7,9 @@ final class _ZorphyCopyWithSentinel {
 }
 
 const Object _sentinel = _ZorphyCopyWithSentinel();
+bool _zorphyCopyWithIdentical(Object? a, Object? b) {
+  return identical(a, b);
+}
 
 final class FeatureContract implements ZorphyEntityBase<String> {
   FeatureContract.fromTrusted({
@@ -42,35 +45,7 @@ final class FeatureContract implements ZorphyEntityBase<String> {
   static const ZorphyEntityDescriptor<FeatureContract> descriptor =
       _FeatureContractDescriptor._();
 
-  FeatureContract copyWith({
-    String? id,
-    String? displayName,
-    Object? entities = _sentinel,
-    Object? boundary = _sentinel,
-    Object? routes = _sentinel,
-    Object? xrayLayer = _sentinel,
-    Object? argSchema = _sentinel,
-  }) {
-    return FeatureContract.fromTrusted(
-      id: id ?? this.id,
-      displayName: displayName ?? this.displayName,
-      entities: identical(entities, _sentinel)
-          ? this.entities
-          : entities as List<String>?,
-      boundary: identical(boundary, _sentinel)
-          ? this.boundary
-          : boundary as SliceBoundary?,
-      routes: identical(routes, _sentinel)
-          ? this.routes
-          : routes as Set<String>?,
-      xrayLayer: identical(xrayLayer, _sentinel)
-          ? this.xrayLayer
-          : xrayLayer as XRayLayer?,
-      argSchema: identical(argSchema, _sentinel)
-          ? this.argSchema
-          : argSchema as Map<String, dynamic>?,
-    );
-  }
+  FeatureContractCopyWith get copyWith => _FeatureContractCopyWith(this);
 
   @override
   bool operator ==(Object other) {
@@ -98,25 +73,85 @@ final class FeatureContract implements ZorphyEntityBase<String> {
 
   @override
   String toString() =>
-      'FeatureContract(id: $id, displayName: $displayName, entities: $entities, boundary: $boundary, routes: $routes, xrayLayer: $xrayLayer, argSchema: $argSchema)';
+      'FeatureContract(id: ${id}, displayName: ${displayName}, entities: ${entities}, boundary: ${boundary}, routes: ${routes}, xrayLayer: ${xrayLayer}, argSchema: ${argSchema})';
 
   String get principalKey => id;
 
   static ZorphyBoundaryResult<FeatureContract> fromWire(
-    Map<String, Object?> raw,
-  ) {
+    Map<String, Object?> raw, {
+    ZorphyWireMode mode = ZorphyWireMode.tolerant,
+    int depth = 0,
+    int maxDepth = 64,
+  }) {
     final violations = <FieldViolation>[];
-    final Object? raw_id = raw['id'];
-    String? _id;
-    _id = _boundaryAs<String>(raw_id, '/id', violations);
-    final Object? raw_displayName = raw['displayName'];
-    String? _displayName;
-    _displayName = _boundaryAs<String>(
+    var rawMap = raw;
+    final persistedVersion = rawMap['schemaVersion'] ?? 1;
+    if (persistedVersion is! int) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion > 1) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int <= 1',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion < 1) {
+      rawMap = rawMap;
+    }
+    if (rawMap.containsKey('schemaVersion')) {
+      rawMap = Map<String, Object?>.of(rawMap)..remove('schemaVersion');
+    }
+    if (depth > maxDepth) {
+      return BoundaryErr<FeatureContract>(
+        targetType: 'FeatureContract',
+        violations: <FieldViolation>[
+          FieldViolation(
+            path: '',
+            expected: 'depth <= $maxDepth',
+            actual: 'depth $depth',
+            code: 'max_depth_exceeded',
+          ),
+        ],
+      );
+    }
+    if (mode == ZorphyWireMode.strict) {
+      for (final key in rawMap.keys) {
+        if (!<String>{
+          'id',
+          'displayName',
+          'entities',
+          'boundary',
+          'routes',
+          'xrayLayer',
+          'argSchema',
+        }.contains(key)) {
+          violations.add(
+            FieldViolation(
+              path: '/${ZorphyPatchWire.pointerToken(key)}',
+              expected: 'a declared field',
+              actual: 'unknown key',
+              code: 'unknown_field',
+            ),
+          );
+        }
+      }
+    }
+    final Object? raw_id = rawMap['id'];
+    final String? _id = _boundaryAs<String>(raw_id, '/id', violations);
+    final Object? raw_displayName = rawMap['displayName'];
+    final String? _displayName = _boundaryAs<String>(
       raw_displayName,
       '/displayName',
       violations,
     );
-    final Object? raw_entities = raw['entities'];
+    final Object? raw_entities = rawMap['entities'];
     List<String>? _entities;
     if (raw_entities != null) {
       final list_entities = _boundaryList(
@@ -140,7 +175,7 @@ final class FeatureContract implements ZorphyEntityBase<String> {
         _entities = decoded_entities;
       }
     }
-    final Object? raw_boundary = raw['boundary'];
+    final Object? raw_boundary = rawMap['boundary'];
     SliceBoundary? _boundary;
     if (raw_boundary != null) {
       _boundary = _boundaryAs<SliceBoundary>(
@@ -149,12 +184,12 @@ final class FeatureContract implements ZorphyEntityBase<String> {
         violations,
       );
     }
-    final Object? raw_routes = raw['routes'];
+    final Object? raw_routes = rawMap['routes'];
     Set<String>? _routes;
     if (raw_routes != null) {
       _routes = _boundaryAs<Set<String>>(raw_routes, '/routes', violations);
     }
-    final Object? raw_xrayLayer = raw['xrayLayer'];
+    final Object? raw_xrayLayer = rawMap['xrayLayer'];
     XRayLayer? _xrayLayer;
     if (raw_xrayLayer != null) {
       _xrayLayer = ZorphyPatchWire.enumByName<XRayLayer>(
@@ -164,7 +199,7 @@ final class FeatureContract implements ZorphyEntityBase<String> {
         violations,
       );
     }
-    final Object? raw_argSchema = raw['argSchema'];
+    final Object? raw_argSchema = rawMap['argSchema'];
     Map<String, dynamic>? _argSchema;
     if (raw_argSchema != null) {
       final map_argSchema = _boundaryObject(
@@ -175,7 +210,8 @@ final class FeatureContract implements ZorphyEntityBase<String> {
       if (map_argSchema != null) {
         final decoded_argSchema = <String, dynamic>{};
         for (final entry in map_argSchema.entries) {
-          final path_argSchema = '/argSchema' + '/' + entry.key;
+          final path_argSchema =
+              '/argSchema' + '/' + ZorphyPatchWire.pointerToken(entry.key);
           if (map_argSchema[entry.key] == null) {
             decoded_argSchema[entry.key] = null;
           } else {
@@ -211,7 +247,12 @@ final class FeatureContract implements ZorphyEntityBase<String> {
     );
   }
 
-  Map<String, Object?> toWire() {
+  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) {
+    if (depth > maxDepth) {
+      throw StateError(
+        'max_depth_exceeded: depth $depth > maxDepth 64 while encoding FeatureContract',
+      );
+    }
     final map = <String, Object?>{};
     map['id'] = this.id;
     map['displayName'] = this.displayName;
@@ -294,6 +335,58 @@ final class FeatureContract implements ZorphyEntityBase<String> {
       ),
       _ => null,
     };
+  }
+}
+
+abstract interface class FeatureContractCopyWith {
+  FeatureContract call({
+    String? id,
+    String? displayName,
+    List<String>? entities,
+    SliceBoundary? boundary,
+    Set<String>? routes,
+    XRayLayer? xrayLayer,
+    Map<String, dynamic>? argSchema,
+  });
+}
+
+final class _FeatureContractCopyWith implements FeatureContractCopyWith {
+  const _FeatureContractCopyWith(this._value);
+
+  final FeatureContract _value;
+
+  @override
+  FeatureContract call({
+    Object? id,
+    Object? displayName,
+    Object? entities = _sentinel,
+    Object? boundary = _sentinel,
+    Object? routes = _sentinel,
+    Object? xrayLayer = _sentinel,
+    Object? argSchema = _sentinel,
+  }) {
+    _value;
+    return FeatureContract.fromTrusted(
+      id: id == null ? _value.id : id as String,
+      displayName: displayName == null
+          ? _value.displayName
+          : displayName as String,
+      entities: _zorphyCopyWithIdentical(entities, _sentinel)
+          ? _value.entities
+          : entities as List<String>?,
+      boundary: _zorphyCopyWithIdentical(boundary, _sentinel)
+          ? _value.boundary
+          : boundary as SliceBoundary?,
+      routes: _zorphyCopyWithIdentical(routes, _sentinel)
+          ? _value.routes
+          : routes as Set<String>?,
+      xrayLayer: _zorphyCopyWithIdentical(xrayLayer, _sentinel)
+          ? _value.xrayLayer
+          : xrayLayer as XRayLayer?,
+      argSchema: _zorphyCopyWithIdentical(argSchema, _sentinel)
+          ? _value.argSchema
+          : argSchema as Map<String, dynamic>?,
+    );
   }
 }
 
@@ -689,7 +782,12 @@ final class FeatureContractPatch implements ZorphyPatch<FeatureContract> {
           decodeKey: (key, keyPath, violations) =>
               ZorphyPatchWire.as<String>(key, keyPath, violations),
           decodeValue: (entry, entryPath, violations) =>
-              ZorphyPatchWire.as<dynamic>(entry, entryPath, violations),
+              ZorphyPatchWire.as<dynamic>(
+                entry,
+                entryPath,
+                violations,
+                nullable: true,
+              ),
         );
         return argSchemaDecoded == null
             ? null
@@ -1059,6 +1157,15 @@ final class _FeatureContractDescriptor
 
   String get typeName {
     return 'FeatureContract';
+  }
+
+  int get schemaVersion {
+    return 1;
+  }
+
+  Map<String, Object?> Function(Map<String, Object?> raw, int fromVersion)?
+  get migrateWire {
+    return null;
   }
 
   Field<FeatureContract, Object?> get principalKeyField {
