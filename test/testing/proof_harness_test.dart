@@ -66,6 +66,11 @@ class _WidgetDescriptor implements ZorphyEntityDescriptor<_Widget> {
 
   @override
   String get typeName => '_Widget';
+  @override
+  int get schemaVersion => 1;
+  @override
+  Map<String, Object?> Function(Map<String, Object?> raw, int fromVersion)?
+  get migrateWire => null;
 
   @override
   Field<_Widget, Object?> get principalKeyField => _Widget.idField;
