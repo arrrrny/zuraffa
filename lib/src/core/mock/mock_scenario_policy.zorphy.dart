@@ -18,14 +18,20 @@ sealed class MockScenarioPolicy implements ZorphyUnionBase {
       MockCrashAfterScenario.fromTrusted(callsBeforeCrash: callsBeforeCrash);
 
   static ZorphyBoundaryResult<MockScenarioPolicy> fromWire(
-    Map<String, Object?> raw,
-  ) {
+    Map<String, Object?> raw, {
+    ZorphyWireMode mode = ZorphyWireMode.tolerant,
+    int depth = 0,
+    int maxDepth = 64,
+  }) {
     final Object? tag = raw['kind'];
     if (tag is String) {
       switch (tag) {
         case 'mock_nominal_scenario':
           return MockNominalScenario.fromWire(
             raw,
+            mode: mode,
+            depth: depth,
+            maxDepth: maxDepth,
           ).fold<ZorphyBoundaryResult<MockScenarioPolicy>>(
             (value) => BoundaryOk<MockScenarioPolicy>(value),
             (error) => BoundaryErr<MockScenarioPolicy>(
@@ -36,6 +42,9 @@ sealed class MockScenarioPolicy implements ZorphyUnionBase {
         case 'mock_failing_scenario':
           return MockFailingScenario.fromWire(
             raw,
+            mode: mode,
+            depth: depth,
+            maxDepth: maxDepth,
           ).fold<ZorphyBoundaryResult<MockScenarioPolicy>>(
             (value) => BoundaryOk<MockScenarioPolicy>(value),
             (error) => BoundaryErr<MockScenarioPolicy>(
@@ -46,6 +55,9 @@ sealed class MockScenarioPolicy implements ZorphyUnionBase {
         case 'mock_corrupt_boundary_scenario':
           return MockCorruptBoundaryScenario.fromWire(
             raw,
+            mode: mode,
+            depth: depth,
+            maxDepth: maxDepth,
           ).fold<ZorphyBoundaryResult<MockScenarioPolicy>>(
             (value) => BoundaryOk<MockScenarioPolicy>(value),
             (error) => BoundaryErr<MockScenarioPolicy>(
@@ -56,6 +68,9 @@ sealed class MockScenarioPolicy implements ZorphyUnionBase {
         case 'mock_crash_after_scenario':
           return MockCrashAfterScenario.fromWire(
             raw,
+            mode: mode,
+            depth: depth,
+            maxDepth: maxDepth,
           ).fold<ZorphyBoundaryResult<MockScenarioPolicy>>(
             (value) => BoundaryOk<MockScenarioPolicy>(value),
             (error) => BoundaryErr<MockScenarioPolicy>(
@@ -78,12 +93,16 @@ sealed class MockScenarioPolicy implements ZorphyUnionBase {
     );
   }
 
-  Map<String, Object?> toWire() {
+  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) {
     final value = this;
-    if (value is MockNominalScenario) return value.toWire();
-    if (value is MockFailingScenario) return value.toWire();
-    if (value is MockCorruptBoundaryScenario) return value.toWire();
-    if (value is MockCrashAfterScenario) return value.toWire();
+    if (value is MockNominalScenario)
+      return value.toWire(depth: depth, maxDepth: maxDepth);
+    if (value is MockFailingScenario)
+      return value.toWire(depth: depth, maxDepth: maxDepth);
+    if (value is MockCorruptBoundaryScenario)
+      return value.toWire(depth: depth, maxDepth: maxDepth);
+    if (value is MockCrashAfterScenario)
+      return value.toWire(depth: depth, maxDepth: maxDepth);
     return <String, Object?>{'kind': '$runtimeType'};
   }
 
@@ -129,9 +148,8 @@ final class MockNominalScenario extends MockScenarioPolicy
 
   const MockNominalScenario();
 
-  MockNominalScenario copyWith() {
-    return MockNominalScenario.fromTrusted();
-  }
+  MockNominalScenarioCopyWith get copyWith =>
+      _MockNominalScenarioCopyWith(this);
 
   @override
   bool operator ==(Object other) {
@@ -146,9 +164,63 @@ final class MockNominalScenario extends MockScenarioPolicy
   String toString() => 'MockNominalScenario';
 
   static ZorphyBoundaryResult<MockNominalScenario> fromWire(
-    Map<String, Object?> raw,
-  ) {
+    Map<String, Object?> raw, {
+    ZorphyWireMode mode = ZorphyWireMode.tolerant,
+    int depth = 0,
+    int maxDepth = 64,
+  }) {
     final violations = <FieldViolation>[];
+    var rawMap = raw;
+    final persistedVersion = rawMap['schemaVersion'] ?? 1;
+    if (persistedVersion is! int) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion > 1) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int <= 1',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion < 1) {
+      rawMap = rawMap;
+    }
+    if (rawMap.containsKey('schemaVersion')) {
+      rawMap = Map<String, Object?>.of(rawMap)..remove('schemaVersion');
+    }
+    if (depth > maxDepth) {
+      return BoundaryErr<MockNominalScenario>(
+        targetType: 'MockNominalScenario',
+        violations: <FieldViolation>[
+          FieldViolation(
+            path: '',
+            expected: 'depth <= $maxDepth',
+            actual: 'depth $depth',
+            code: 'max_depth_exceeded',
+          ),
+        ],
+      );
+    }
+    if (mode == ZorphyWireMode.strict) {
+      for (final key in rawMap.keys) {
+        if (!<String>{'kind'}.contains(key)) {
+          violations.add(
+            FieldViolation(
+              path: '/${ZorphyPatchWire.pointerToken(key)}',
+              expected: 'a declared field',
+              actual: 'unknown key',
+              code: 'unknown_field',
+            ),
+          );
+        }
+      }
+    }
     if (violations.isNotEmpty) {
       return BoundaryErr<MockNominalScenario>(
         targetType: 'MockNominalScenario',
@@ -158,7 +230,12 @@ final class MockNominalScenario extends MockScenarioPolicy
     return BoundaryOk<MockNominalScenario>(MockNominalScenario.fromTrusted());
   }
 
-  Map<String, Object?> toWire() {
+  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) {
+    if (depth > maxDepth) {
+      throw StateError(
+        'max_depth_exceeded: depth $depth > maxDepth 64 while encoding MockNominalScenario',
+      );
+    }
     final map = <String, Object?>{'kind': 'mock_nominal_scenario'};
     return map;
   }
@@ -186,15 +263,31 @@ final class MockNominalScenario extends MockScenarioPolicy
   }
 }
 
+abstract interface class MockNominalScenarioCopyWith {
+  MockNominalScenario call();
+}
+
+final class _MockNominalScenarioCopyWith
+    implements MockNominalScenarioCopyWith {
+  const _MockNominalScenarioCopyWith(this._value);
+
+  final MockNominalScenario _value;
+
+  @override
+  MockNominalScenario call() {
+    _value;
+    return MockNominalScenario.fromTrusted();
+  }
+}
+
 final class MockFailingScenario extends MockScenarioPolicy
     implements ZorphyValueBase {
   const MockFailingScenario.fromTrusted();
 
   const MockFailingScenario();
 
-  MockFailingScenario copyWith() {
-    return MockFailingScenario.fromTrusted();
-  }
+  MockFailingScenarioCopyWith get copyWith =>
+      _MockFailingScenarioCopyWith(this);
 
   @override
   bool operator ==(Object other) {
@@ -209,9 +302,63 @@ final class MockFailingScenario extends MockScenarioPolicy
   String toString() => 'MockFailingScenario';
 
   static ZorphyBoundaryResult<MockFailingScenario> fromWire(
-    Map<String, Object?> raw,
-  ) {
+    Map<String, Object?> raw, {
+    ZorphyWireMode mode = ZorphyWireMode.tolerant,
+    int depth = 0,
+    int maxDepth = 64,
+  }) {
     final violations = <FieldViolation>[];
+    var rawMap = raw;
+    final persistedVersion = rawMap['schemaVersion'] ?? 1;
+    if (persistedVersion is! int) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion > 1) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int <= 1',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion < 1) {
+      rawMap = rawMap;
+    }
+    if (rawMap.containsKey('schemaVersion')) {
+      rawMap = Map<String, Object?>.of(rawMap)..remove('schemaVersion');
+    }
+    if (depth > maxDepth) {
+      return BoundaryErr<MockFailingScenario>(
+        targetType: 'MockFailingScenario',
+        violations: <FieldViolation>[
+          FieldViolation(
+            path: '',
+            expected: 'depth <= $maxDepth',
+            actual: 'depth $depth',
+            code: 'max_depth_exceeded',
+          ),
+        ],
+      );
+    }
+    if (mode == ZorphyWireMode.strict) {
+      for (final key in rawMap.keys) {
+        if (!<String>{'kind'}.contains(key)) {
+          violations.add(
+            FieldViolation(
+              path: '/${ZorphyPatchWire.pointerToken(key)}',
+              expected: 'a declared field',
+              actual: 'unknown key',
+              code: 'unknown_field',
+            ),
+          );
+        }
+      }
+    }
     if (violations.isNotEmpty) {
       return BoundaryErr<MockFailingScenario>(
         targetType: 'MockFailingScenario',
@@ -221,7 +368,12 @@ final class MockFailingScenario extends MockScenarioPolicy
     return BoundaryOk<MockFailingScenario>(MockFailingScenario.fromTrusted());
   }
 
-  Map<String, Object?> toWire() {
+  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) {
+    if (depth > maxDepth) {
+      throw StateError(
+        'max_depth_exceeded: depth $depth > maxDepth 64 while encoding MockFailingScenario',
+      );
+    }
     final map = <String, Object?>{'kind': 'mock_failing_scenario'};
     return map;
   }
@@ -249,15 +401,31 @@ final class MockFailingScenario extends MockScenarioPolicy
   }
 }
 
+abstract interface class MockFailingScenarioCopyWith {
+  MockFailingScenario call();
+}
+
+final class _MockFailingScenarioCopyWith
+    implements MockFailingScenarioCopyWith {
+  const _MockFailingScenarioCopyWith(this._value);
+
+  final MockFailingScenario _value;
+
+  @override
+  MockFailingScenario call() {
+    _value;
+    return MockFailingScenario.fromTrusted();
+  }
+}
+
 final class MockCorruptBoundaryScenario extends MockScenarioPolicy
     implements ZorphyValueBase {
   const MockCorruptBoundaryScenario.fromTrusted();
 
   const MockCorruptBoundaryScenario();
 
-  MockCorruptBoundaryScenario copyWith() {
-    return MockCorruptBoundaryScenario.fromTrusted();
-  }
+  MockCorruptBoundaryScenarioCopyWith get copyWith =>
+      _MockCorruptBoundaryScenarioCopyWith(this);
 
   @override
   bool operator ==(Object other) {
@@ -272,9 +440,63 @@ final class MockCorruptBoundaryScenario extends MockScenarioPolicy
   String toString() => 'MockCorruptBoundaryScenario';
 
   static ZorphyBoundaryResult<MockCorruptBoundaryScenario> fromWire(
-    Map<String, Object?> raw,
-  ) {
+    Map<String, Object?> raw, {
+    ZorphyWireMode mode = ZorphyWireMode.tolerant,
+    int depth = 0,
+    int maxDepth = 64,
+  }) {
     final violations = <FieldViolation>[];
+    var rawMap = raw;
+    final persistedVersion = rawMap['schemaVersion'] ?? 1;
+    if (persistedVersion is! int) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion > 1) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int <= 1',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion < 1) {
+      rawMap = rawMap;
+    }
+    if (rawMap.containsKey('schemaVersion')) {
+      rawMap = Map<String, Object?>.of(rawMap)..remove('schemaVersion');
+    }
+    if (depth > maxDepth) {
+      return BoundaryErr<MockCorruptBoundaryScenario>(
+        targetType: 'MockCorruptBoundaryScenario',
+        violations: <FieldViolation>[
+          FieldViolation(
+            path: '',
+            expected: 'depth <= $maxDepth',
+            actual: 'depth $depth',
+            code: 'max_depth_exceeded',
+          ),
+        ],
+      );
+    }
+    if (mode == ZorphyWireMode.strict) {
+      for (final key in rawMap.keys) {
+        if (!<String>{'kind'}.contains(key)) {
+          violations.add(
+            FieldViolation(
+              path: '/${ZorphyPatchWire.pointerToken(key)}',
+              expected: 'a declared field',
+              actual: 'unknown key',
+              code: 'unknown_field',
+            ),
+          );
+        }
+      }
+    }
     if (violations.isNotEmpty) {
       return BoundaryErr<MockCorruptBoundaryScenario>(
         targetType: 'MockCorruptBoundaryScenario',
@@ -286,7 +508,12 @@ final class MockCorruptBoundaryScenario extends MockScenarioPolicy
     );
   }
 
-  Map<String, Object?> toWire() {
+  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) {
+    if (depth > maxDepth) {
+      throw StateError(
+        'max_depth_exceeded: depth $depth > maxDepth 64 while encoding MockCorruptBoundaryScenario',
+      );
+    }
     final map = <String, Object?>{'kind': 'mock_corrupt_boundary_scenario'};
     return map;
   }
@@ -316,6 +543,23 @@ final class MockCorruptBoundaryScenario extends MockScenarioPolicy
   }
 }
 
+abstract interface class MockCorruptBoundaryScenarioCopyWith {
+  MockCorruptBoundaryScenario call();
+}
+
+final class _MockCorruptBoundaryScenarioCopyWith
+    implements MockCorruptBoundaryScenarioCopyWith {
+  const _MockCorruptBoundaryScenarioCopyWith(this._value);
+
+  final MockCorruptBoundaryScenario _value;
+
+  @override
+  MockCorruptBoundaryScenario call() {
+    _value;
+    return MockCorruptBoundaryScenario.fromTrusted();
+  }
+}
+
 final class MockCrashAfterScenario extends MockScenarioPolicy
     implements ZorphyValueBase {
   const MockCrashAfterScenario.fromTrusted({required this.callsBeforeCrash});
@@ -325,11 +569,8 @@ final class MockCrashAfterScenario extends MockScenarioPolicy
   static const MockCrashAfterScenarioLenses lenses =
       MockCrashAfterScenarioLenses();
 
-  MockCrashAfterScenario copyWith({int? callsBeforeCrash}) {
-    return MockCrashAfterScenario.fromTrusted(
-      callsBeforeCrash: callsBeforeCrash ?? this.callsBeforeCrash,
-    );
-  }
+  MockCrashAfterScenarioCopyWith get copyWith =>
+      _MockCrashAfterScenarioCopyWith(this);
 
   @override
   bool operator ==(Object other) {
@@ -343,15 +584,68 @@ final class MockCrashAfterScenario extends MockScenarioPolicy
 
   @override
   String toString() =>
-      'MockCrashAfterScenario(callsBeforeCrash: $callsBeforeCrash)';
+      'MockCrashAfterScenario(callsBeforeCrash: ${callsBeforeCrash})';
 
   static ZorphyBoundaryResult<MockCrashAfterScenario> fromWire(
-    Map<String, Object?> raw,
-  ) {
+    Map<String, Object?> raw, {
+    ZorphyWireMode mode = ZorphyWireMode.tolerant,
+    int depth = 0,
+    int maxDepth = 64,
+  }) {
     final violations = <FieldViolation>[];
-    final Object? raw_callsBeforeCrash = raw['callsBeforeCrash'];
-    int? _callsBeforeCrash;
-    _callsBeforeCrash = _boundaryAs<int>(
+    var rawMap = raw;
+    final persistedVersion = rawMap['schemaVersion'] ?? 1;
+    if (persistedVersion is! int) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion > 1) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int <= 1',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion < 1) {
+      rawMap = rawMap;
+    }
+    if (rawMap.containsKey('schemaVersion')) {
+      rawMap = Map<String, Object?>.of(rawMap)..remove('schemaVersion');
+    }
+    if (depth > maxDepth) {
+      return BoundaryErr<MockCrashAfterScenario>(
+        targetType: 'MockCrashAfterScenario',
+        violations: <FieldViolation>[
+          FieldViolation(
+            path: '',
+            expected: 'depth <= $maxDepth',
+            actual: 'depth $depth',
+            code: 'max_depth_exceeded',
+          ),
+        ],
+      );
+    }
+    if (mode == ZorphyWireMode.strict) {
+      for (final key in rawMap.keys) {
+        if (!<String>{'callsBeforeCrash', 'kind'}.contains(key)) {
+          violations.add(
+            FieldViolation(
+              path: '/${ZorphyPatchWire.pointerToken(key)}',
+              expected: 'a declared field',
+              actual: 'unknown key',
+              code: 'unknown_field',
+            ),
+          );
+        }
+      }
+    }
+    final Object? raw_callsBeforeCrash = rawMap['callsBeforeCrash'];
+    final int? _callsBeforeCrash = _boundaryAs<int>(
       raw_callsBeforeCrash,
       '/callsBeforeCrash',
       violations,
@@ -367,7 +661,12 @@ final class MockCrashAfterScenario extends MockScenarioPolicy
     );
   }
 
-  Map<String, Object?> toWire() {
+  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) {
+    if (depth > maxDepth) {
+      throw StateError(
+        'max_depth_exceeded: depth $depth > maxDepth 64 while encoding MockCrashAfterScenario',
+      );
+    }
     final map = <String, Object?>{'kind': 'mock_crash_after_scenario'};
     map['callsBeforeCrash'] = this.callsBeforeCrash;
     return map;
@@ -400,6 +699,27 @@ final class MockCrashAfterScenario extends MockScenarioPolicy
       ),
       _ => null,
     };
+  }
+}
+
+abstract interface class MockCrashAfterScenarioCopyWith {
+  MockCrashAfterScenario call({int? callsBeforeCrash});
+}
+
+final class _MockCrashAfterScenarioCopyWith
+    implements MockCrashAfterScenarioCopyWith {
+  const _MockCrashAfterScenarioCopyWith(this._value);
+
+  final MockCrashAfterScenario _value;
+
+  @override
+  MockCrashAfterScenario call({Object? callsBeforeCrash}) {
+    _value;
+    return MockCrashAfterScenario.fromTrusted(
+      callsBeforeCrash: callsBeforeCrash == null
+          ? _value.callsBeforeCrash
+          : callsBeforeCrash as int,
+    );
   }
 }
 

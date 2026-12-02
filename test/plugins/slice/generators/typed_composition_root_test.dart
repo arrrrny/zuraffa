@@ -333,6 +333,10 @@ final class _${entity}DescriptorImpl
 
   @override
   String get typeName => '$entity';
+  @override
+  int get schemaVersion => 1;
+  @override
+  Map<String, Object?> Function(Map<String, Object?> raw, int fromVersion)? get migrateWire => null;
 
   @override
   Field<$entity, Object?> get principalKeyField =>

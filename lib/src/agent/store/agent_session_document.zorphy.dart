@@ -7,6 +7,9 @@ final class _ZorphyCopyWithSentinel {
 }
 
 const Object _sentinel = _ZorphyCopyWithSentinel();
+bool _zorphyCopyWithIdentical(Object? a, Object? b) {
+  return identical(a, b);
+}
 
 final class AgentMessage implements ZorphyValueBase {
   const AgentMessage.fromTrusted({
@@ -23,13 +26,7 @@ final class AgentMessage implements ZorphyValueBase {
 
   static const AgentMessageLenses lenses = AgentMessageLenses();
 
-  AgentMessage copyWith({AgentMessageRole? role, String? text, int? turn}) {
-    return AgentMessage.fromTrusted(
-      role: role ?? this.role,
-      text: text ?? this.text,
-      turn: turn ?? this.turn,
-    );
-  }
+  AgentMessageCopyWith get copyWith => _AgentMessageCopyWith(this);
 
   @override
   bool operator ==(Object other) {
@@ -44,24 +41,79 @@ final class AgentMessage implements ZorphyValueBase {
   int get hashCode => Object.hashAll([role, text, turn]);
 
   @override
-  String toString() => 'AgentMessage(role: $role, text: $text, turn: $turn)';
+  String toString() =>
+      'AgentMessage(role: ${role}, text: ${text}, turn: ${turn})';
 
-  static ZorphyBoundaryResult<AgentMessage> fromWire(Map<String, Object?> raw) {
+  static ZorphyBoundaryResult<AgentMessage> fromWire(
+    Map<String, Object?> raw, {
+    ZorphyWireMode mode = ZorphyWireMode.tolerant,
+    int depth = 0,
+    int maxDepth = 64,
+  }) {
     final violations = <FieldViolation>[];
-    final Object? raw_role = raw['role'];
-    AgentMessageRole? _role;
-    _role = ZorphyPatchWire.enumByName<AgentMessageRole>(
-      AgentMessageRole.values,
-      raw_role,
-      '/role',
-      violations,
-    );
-    final Object? raw_text = raw['text'];
-    String? _text;
-    _text = _boundaryAs<String>(raw_text, '/text', violations);
-    final Object? raw_turn = raw['turn'];
-    int? _turn;
-    _turn = _boundaryAs<int>(raw_turn, '/turn', violations);
+    var rawMap = raw;
+    final persistedVersion = rawMap['schemaVersion'] ?? 1;
+    if (persistedVersion is! int) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion > 1) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int <= 1',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion < 1) {
+      rawMap = rawMap;
+    }
+    if (rawMap.containsKey('schemaVersion')) {
+      rawMap = Map<String, Object?>.of(rawMap)..remove('schemaVersion');
+    }
+    if (depth > maxDepth) {
+      return BoundaryErr<AgentMessage>(
+        targetType: 'AgentMessage',
+        violations: <FieldViolation>[
+          FieldViolation(
+            path: '',
+            expected: 'depth <= $maxDepth',
+            actual: 'depth $depth',
+            code: 'max_depth_exceeded',
+          ),
+        ],
+      );
+    }
+    if (mode == ZorphyWireMode.strict) {
+      for (final key in rawMap.keys) {
+        if (!<String>{'role', 'text', 'turn'}.contains(key)) {
+          violations.add(
+            FieldViolation(
+              path: '/${ZorphyPatchWire.pointerToken(key)}',
+              expected: 'a declared field',
+              actual: 'unknown key',
+              code: 'unknown_field',
+            ),
+          );
+        }
+      }
+    }
+    final Object? raw_role = rawMap['role'];
+    final AgentMessageRole? _role =
+        ZorphyPatchWire.enumByName<AgentMessageRole>(
+          AgentMessageRole.values,
+          raw_role,
+          '/role',
+          violations,
+        );
+    final Object? raw_text = rawMap['text'];
+    final String? _text = _boundaryAs<String>(raw_text, '/text', violations);
+    final Object? raw_turn = rawMap['turn'];
+    final int? _turn = _boundaryAs<int>(raw_turn, '/turn', violations);
     if (violations.isNotEmpty) {
       return BoundaryErr<AgentMessage>(
         targetType: 'AgentMessage',
@@ -73,7 +125,12 @@ final class AgentMessage implements ZorphyValueBase {
     );
   }
 
-  Map<String, Object?> toWire() {
+  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) {
+    if (depth > maxDepth) {
+      throw StateError(
+        'max_depth_exceeded: depth $depth > maxDepth 64 while encoding AgentMessage',
+      );
+    }
     final map = <String, Object?>{};
     map['role'] = this.role.name;
     map['text'] = this.text;
@@ -119,6 +176,26 @@ final class AgentMessage implements ZorphyValueBase {
   }
 }
 
+abstract interface class AgentMessageCopyWith {
+  AgentMessage call({AgentMessageRole? role, String? text, int? turn});
+}
+
+final class _AgentMessageCopyWith implements AgentMessageCopyWith {
+  const _AgentMessageCopyWith(this._value);
+
+  final AgentMessage _value;
+
+  @override
+  AgentMessage call({Object? role, Object? text, Object? turn}) {
+    _value;
+    return AgentMessage.fromTrusted(
+      role: role == null ? _value.role : role as AgentMessageRole,
+      text: text == null ? _value.text : text as String,
+      turn: turn == null ? _value.turn : turn as int,
+    );
+  }
+}
+
 class AgentMessageMockData {
   AgentMessageMockData._();
 
@@ -144,12 +221,7 @@ final class ToolCallOutcome implements ZorphyValueBase {
 
   static const ToolCallOutcomeLenses lenses = ToolCallOutcomeLenses();
 
-  ToolCallOutcome copyWith({bool? ok, String? summary}) {
-    return ToolCallOutcome.fromTrusted(
-      ok: ok ?? this.ok,
-      summary: summary ?? this.summary,
-    );
-  }
+  ToolCallOutcomeCopyWith get copyWith => _ToolCallOutcomeCopyWith(this);
 
   @override
   bool operator ==(Object other) {
@@ -163,18 +235,74 @@ final class ToolCallOutcome implements ZorphyValueBase {
   int get hashCode => Object.hashAll([ok, summary]);
 
   @override
-  String toString() => 'ToolCallOutcome(ok: $ok, summary: $summary)';
+  String toString() => 'ToolCallOutcome(ok: ${ok}, summary: ${summary})';
 
   static ZorphyBoundaryResult<ToolCallOutcome> fromWire(
-    Map<String, Object?> raw,
-  ) {
+    Map<String, Object?> raw, {
+    ZorphyWireMode mode = ZorphyWireMode.tolerant,
+    int depth = 0,
+    int maxDepth = 64,
+  }) {
     final violations = <FieldViolation>[];
-    final Object? raw_ok = raw['ok'];
-    bool? _ok;
-    _ok = _boundaryAs<bool>(raw_ok, '/ok', violations);
-    final Object? raw_summary = raw['summary'];
-    String? _summary;
-    _summary = _boundaryAs<String>(raw_summary, '/summary', violations);
+    var rawMap = raw;
+    final persistedVersion = rawMap['schemaVersion'] ?? 1;
+    if (persistedVersion is! int) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion > 1) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int <= 1',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion < 1) {
+      rawMap = rawMap;
+    }
+    if (rawMap.containsKey('schemaVersion')) {
+      rawMap = Map<String, Object?>.of(rawMap)..remove('schemaVersion');
+    }
+    if (depth > maxDepth) {
+      return BoundaryErr<ToolCallOutcome>(
+        targetType: 'ToolCallOutcome',
+        violations: <FieldViolation>[
+          FieldViolation(
+            path: '',
+            expected: 'depth <= $maxDepth',
+            actual: 'depth $depth',
+            code: 'max_depth_exceeded',
+          ),
+        ],
+      );
+    }
+    if (mode == ZorphyWireMode.strict) {
+      for (final key in rawMap.keys) {
+        if (!<String>{'ok', 'summary'}.contains(key)) {
+          violations.add(
+            FieldViolation(
+              path: '/${ZorphyPatchWire.pointerToken(key)}',
+              expected: 'a declared field',
+              actual: 'unknown key',
+              code: 'unknown_field',
+            ),
+          );
+        }
+      }
+    }
+    final Object? raw_ok = rawMap['ok'];
+    final bool? _ok = _boundaryAs<bool>(raw_ok, '/ok', violations);
+    final Object? raw_summary = rawMap['summary'];
+    final String? _summary = _boundaryAs<String>(
+      raw_summary,
+      '/summary',
+      violations,
+    );
     if (violations.isNotEmpty) {
       return BoundaryErr<ToolCallOutcome>(
         targetType: 'ToolCallOutcome',
@@ -186,7 +314,12 @@ final class ToolCallOutcome implements ZorphyValueBase {
     );
   }
 
-  Map<String, Object?> toWire() {
+  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) {
+    if (depth > maxDepth) {
+      throw StateError(
+        'max_depth_exceeded: depth $depth > maxDepth 64 while encoding ToolCallOutcome',
+      );
+    }
     final map = <String, Object?>{};
     map['ok'] = this.ok;
     map['summary'] = this.summary;
@@ -226,6 +359,25 @@ final class ToolCallOutcome implements ZorphyValueBase {
   }
 }
 
+abstract interface class ToolCallOutcomeCopyWith {
+  ToolCallOutcome call({bool? ok, String? summary});
+}
+
+final class _ToolCallOutcomeCopyWith implements ToolCallOutcomeCopyWith {
+  const _ToolCallOutcomeCopyWith(this._value);
+
+  final ToolCallOutcome _value;
+
+  @override
+  ToolCallOutcome call({Object? ok, Object? summary}) {
+    _value;
+    return ToolCallOutcome.fromTrusted(
+      ok: ok == null ? _value.ok : ok as bool,
+      summary: summary == null ? _value.summary : summary as String,
+    );
+  }
+}
+
 class ToolCallOutcomeMockData {
   ToolCallOutcomeMockData._();
 
@@ -262,23 +414,7 @@ final class AgentToolCall implements ZorphyValueBase {
 
   static const AgentToolCallLenses lenses = AgentToolCallLenses();
 
-  AgentToolCall copyWith({
-    String? name,
-    int? turn,
-    Object? outcome = _sentinel,
-    Object? summary = _sentinel,
-  }) {
-    return AgentToolCall.fromTrusted(
-      name: name ?? this.name,
-      turn: turn ?? this.turn,
-      outcome: identical(outcome, _sentinel)
-          ? this.outcome
-          : outcome as ToolCallOutcome?,
-      summary: identical(summary, _sentinel)
-          ? this.summary
-          : summary as String?,
-    );
-  }
+  AgentToolCallCopyWith get copyWith => _AgentToolCallCopyWith(this);
 
   @override
   bool operator ==(Object other) {
@@ -295,24 +431,81 @@ final class AgentToolCall implements ZorphyValueBase {
 
   @override
   String toString() =>
-      'AgentToolCall(name: $name, turn: $turn, outcome: $outcome, summary: $summary)';
+      'AgentToolCall(name: ${name}, turn: ${turn}, outcome: ${outcome}, summary: ${summary})';
 
   static ZorphyBoundaryResult<AgentToolCall> fromWire(
-    Map<String, Object?> raw,
-  ) {
+    Map<String, Object?> raw, {
+    ZorphyWireMode mode = ZorphyWireMode.tolerant,
+    int depth = 0,
+    int maxDepth = 64,
+  }) {
     final violations = <FieldViolation>[];
-    final Object? raw_name = raw['name'];
-    String? _name;
-    _name = _boundaryAs<String>(raw_name, '/name', violations);
-    final Object? raw_turn = raw['turn'];
-    int? _turn;
-    _turn = _boundaryAs<int>(raw_turn, '/turn', violations);
-    final Object? raw_outcome = raw['outcome'];
+    var rawMap = raw;
+    final persistedVersion = rawMap['schemaVersion'] ?? 1;
+    if (persistedVersion is! int) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion > 1) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int <= 1',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion < 1) {
+      rawMap = rawMap;
+    }
+    if (rawMap.containsKey('schemaVersion')) {
+      rawMap = Map<String, Object?>.of(rawMap)..remove('schemaVersion');
+    }
+    if (depth > maxDepth) {
+      return BoundaryErr<AgentToolCall>(
+        targetType: 'AgentToolCall',
+        violations: <FieldViolation>[
+          FieldViolation(
+            path: '',
+            expected: 'depth <= $maxDepth',
+            actual: 'depth $depth',
+            code: 'max_depth_exceeded',
+          ),
+        ],
+      );
+    }
+    if (mode == ZorphyWireMode.strict) {
+      for (final key in rawMap.keys) {
+        if (!<String>{'name', 'turn', 'outcome', 'summary'}.contains(key)) {
+          violations.add(
+            FieldViolation(
+              path: '/${ZorphyPatchWire.pointerToken(key)}',
+              expected: 'a declared field',
+              actual: 'unknown key',
+              code: 'unknown_field',
+            ),
+          );
+        }
+      }
+    }
+    final Object? raw_name = rawMap['name'];
+    final String? _name = _boundaryAs<String>(raw_name, '/name', violations);
+    final Object? raw_turn = rawMap['turn'];
+    final int? _turn = _boundaryAs<int>(raw_turn, '/turn', violations);
+    final Object? raw_outcome = rawMap['outcome'];
     ToolCallOutcome? _outcome;
     if (raw_outcome != null) {
       final map_outcome = _boundaryObject(raw_outcome, '/outcome', violations);
       if (map_outcome != null) {
-        ToolCallOutcome.fromWire(map_outcome).fold(
+        ToolCallOutcome.fromWire(
+          map_outcome,
+          mode: mode,
+          depth: depth + 1,
+          maxDepth: maxDepth,
+        ).fold(
           (value) {
             _outcome = value;
           },
@@ -321,7 +514,7 @@ final class AgentToolCall implements ZorphyValueBase {
         );
       }
     }
-    final Object? raw_summary = raw['summary'];
+    final Object? raw_summary = rawMap['summary'];
     String? _summary;
     if (raw_summary != null) {
       _summary = _boundaryAs<String>(raw_summary, '/summary', violations);
@@ -342,13 +535,18 @@ final class AgentToolCall implements ZorphyValueBase {
     );
   }
 
-  Map<String, Object?> toWire() {
+  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) {
+    if (depth > maxDepth) {
+      throw StateError(
+        'max_depth_exceeded: depth $depth > maxDepth 64 while encoding AgentToolCall',
+      );
+    }
     final map = <String, Object?>{};
     map['name'] = this.name;
     map['turn'] = this.turn;
     final _outcome = this.outcome;
     if (_outcome != null) {
-      map['outcome'] = _outcome.toWire();
+      map['outcome'] = _outcome.toWire(depth: depth + 1, maxDepth: maxDepth);
     }
     final _summary = this.summary;
     if (_summary != null) {
@@ -400,6 +598,41 @@ final class AgentToolCall implements ZorphyValueBase {
   }
 }
 
+abstract interface class AgentToolCallCopyWith {
+  AgentToolCall call({
+    String? name,
+    int? turn,
+    ToolCallOutcome? outcome,
+    String? summary,
+  });
+}
+
+final class _AgentToolCallCopyWith implements AgentToolCallCopyWith {
+  const _AgentToolCallCopyWith(this._value);
+
+  final AgentToolCall _value;
+
+  @override
+  AgentToolCall call({
+    Object? name,
+    Object? turn,
+    Object? outcome = _sentinel,
+    Object? summary = _sentinel,
+  }) {
+    _value;
+    return AgentToolCall.fromTrusted(
+      name: name == null ? _value.name : name as String,
+      turn: turn == null ? _value.turn : turn as int,
+      outcome: _zorphyCopyWithIdentical(outcome, _sentinel)
+          ? _value.outcome
+          : outcome as ToolCallOutcome?,
+      summary: _zorphyCopyWithIdentical(summary, _sentinel)
+          ? _value.summary
+          : summary as String?,
+    );
+  }
+}
+
 class AgentToolCallMockData {
   AgentToolCallMockData._();
 
@@ -444,29 +677,8 @@ final class AgentSessionDocument implements ZorphyEntityBase<String> {
   static const ZorphyEntityDescriptor<AgentSessionDocument> descriptor =
       _AgentSessionDocumentDescriptor._();
 
-  AgentSessionDocument copyWith({
-    String? id,
-    AgentSessionStatus? status,
-    Object? messages = _sentinel,
-    Object? toolCalls = _sentinel,
-    Object? activeTool = _sentinel,
-    Object? turns = _sentinel,
-  }) {
-    return AgentSessionDocument.fromTrusted(
-      id: id ?? this.id,
-      status: status ?? this.status,
-      messages: identical(messages, _sentinel)
-          ? this.messages
-          : messages as List<AgentMessage>?,
-      toolCalls: identical(toolCalls, _sentinel)
-          ? this.toolCalls
-          : toolCalls as List<AgentToolCall>?,
-      activeTool: identical(activeTool, _sentinel)
-          ? this.activeTool
-          : activeTool as String?,
-      turns: identical(turns, _sentinel) ? this.turns : turns as int?,
-    );
-  }
+  AgentSessionDocumentCopyWith get copyWith =>
+      _AgentSessionDocumentCopyWith(this);
 
   @override
   bool operator ==(Object other) {
@@ -492,26 +704,86 @@ final class AgentSessionDocument implements ZorphyEntityBase<String> {
 
   @override
   String toString() =>
-      'AgentSessionDocument(id: $id, status: $status, messages: $messages, toolCalls: $toolCalls, activeTool: $activeTool, turns: $turns)';
+      'AgentSessionDocument(id: ${id}, status: ${status}, messages: ${messages}, toolCalls: ${toolCalls}, activeTool: ${activeTool}, turns: ${turns})';
 
   String get principalKey => id;
 
   static ZorphyBoundaryResult<AgentSessionDocument> fromWire(
-    Map<String, Object?> raw,
-  ) {
+    Map<String, Object?> raw, {
+    ZorphyWireMode mode = ZorphyWireMode.tolerant,
+    int depth = 0,
+    int maxDepth = 64,
+  }) {
     final violations = <FieldViolation>[];
-    final Object? raw_id = raw['id'];
-    String? _id;
-    _id = _boundaryAs<String>(raw_id, '/id', violations);
-    final Object? raw_status = raw['status'];
-    AgentSessionStatus? _status;
-    _status = ZorphyPatchWire.enumByName<AgentSessionStatus>(
-      AgentSessionStatus.values,
-      raw_status,
-      '/status',
-      violations,
-    );
-    final Object? raw_messages = raw['messages'];
+    var rawMap = raw;
+    final persistedVersion = rawMap['schemaVersion'] ?? 1;
+    if (persistedVersion is! int) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion > 1) {
+      violations.add(
+        FieldViolation(
+          path: '/schemaVersion',
+          expected: 'int <= 1',
+          actual: _boundaryDescribe(persistedVersion),
+        ),
+      );
+    } else if (persistedVersion < 1) {
+      rawMap = rawMap;
+    }
+    if (rawMap.containsKey('schemaVersion')) {
+      rawMap = Map<String, Object?>.of(rawMap)..remove('schemaVersion');
+    }
+    if (depth > maxDepth) {
+      return BoundaryErr<AgentSessionDocument>(
+        targetType: 'AgentSessionDocument',
+        violations: <FieldViolation>[
+          FieldViolation(
+            path: '',
+            expected: 'depth <= $maxDepth',
+            actual: 'depth $depth',
+            code: 'max_depth_exceeded',
+          ),
+        ],
+      );
+    }
+    if (mode == ZorphyWireMode.strict) {
+      for (final key in rawMap.keys) {
+        if (!<String>{
+          'id',
+          'status',
+          'messages',
+          'toolCalls',
+          'activeTool',
+          'turns',
+        }.contains(key)) {
+          violations.add(
+            FieldViolation(
+              path: '/${ZorphyPatchWire.pointerToken(key)}',
+              expected: 'a declared field',
+              actual: 'unknown key',
+              code: 'unknown_field',
+            ),
+          );
+        }
+      }
+    }
+    final Object? raw_id = rawMap['id'];
+    final String? _id = _boundaryAs<String>(raw_id, '/id', violations);
+    final Object? raw_status = rawMap['status'];
+    final AgentSessionStatus? _status =
+        ZorphyPatchWire.enumByName<AgentSessionStatus>(
+          AgentSessionStatus.values,
+          raw_status,
+          '/status',
+          violations,
+        );
+    final Object? raw_messages = rawMap['messages'];
     List<AgentMessage>? _messages;
     if (raw_messages != null) {
       final list_messages = _boundaryList(
@@ -529,7 +801,12 @@ final class AgentSessionDocument implements ZorphyEntityBase<String> {
             violations,
           );
           if (element_messages != null) {
-            AgentMessage.fromWire(element_messages).fold(
+            AgentMessage.fromWire(
+              element_messages,
+              mode: mode,
+              depth: depth + 1,
+              maxDepth: maxDepth,
+            ).fold(
               (value) => decoded_messages.add(value),
               (error) => violations.addAll(
                 _boundaryPrefix(error.violations, path_messages),
@@ -540,7 +817,7 @@ final class AgentSessionDocument implements ZorphyEntityBase<String> {
         _messages = decoded_messages;
       }
     }
-    final Object? raw_toolCalls = raw['toolCalls'];
+    final Object? raw_toolCalls = rawMap['toolCalls'];
     List<AgentToolCall>? _toolCalls;
     if (raw_toolCalls != null) {
       final list_toolCalls = _boundaryList(
@@ -558,7 +835,12 @@ final class AgentSessionDocument implements ZorphyEntityBase<String> {
             violations,
           );
           if (element_toolCalls != null) {
-            AgentToolCall.fromWire(element_toolCalls).fold(
+            AgentToolCall.fromWire(
+              element_toolCalls,
+              mode: mode,
+              depth: depth + 1,
+              maxDepth: maxDepth,
+            ).fold(
               (value) => decoded_toolCalls.add(value),
               (error) => violations.addAll(
                 _boundaryPrefix(error.violations, path_toolCalls),
@@ -569,7 +851,7 @@ final class AgentSessionDocument implements ZorphyEntityBase<String> {
         _toolCalls = decoded_toolCalls;
       }
     }
-    final Object? raw_activeTool = raw['activeTool'];
+    final Object? raw_activeTool = rawMap['activeTool'];
     String? _activeTool;
     if (raw_activeTool != null) {
       _activeTool = _boundaryAs<String>(
@@ -578,7 +860,7 @@ final class AgentSessionDocument implements ZorphyEntityBase<String> {
         violations,
       );
     }
-    final Object? raw_turns = raw['turns'];
+    final Object? raw_turns = rawMap['turns'];
     int? _turns;
     if (raw_turns != null) {
       _turns = _boundaryAs<int>(raw_turns, '/turns', violations);
@@ -601,17 +883,26 @@ final class AgentSessionDocument implements ZorphyEntityBase<String> {
     );
   }
 
-  Map<String, Object?> toWire() {
+  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) {
+    if (depth > maxDepth) {
+      throw StateError(
+        'max_depth_exceeded: depth $depth > maxDepth 64 while encoding AgentSessionDocument',
+      );
+    }
     final map = <String, Object?>{};
     map['id'] = this.id;
     map['status'] = this.status.name;
     final _messages = this.messages;
     if (_messages != null) {
-      map['messages'] = _messages.map((e) => e.toWire()).toList();
+      map['messages'] = _messages
+          .map((e) => e.toWire(depth: depth + 1, maxDepth: maxDepth))
+          .toList();
     }
     final _toolCalls = this.toolCalls;
     if (_toolCalls != null) {
-      map['toolCalls'] = _toolCalls.map((e) => e.toWire()).toList();
+      map['toolCalls'] = _toolCalls
+          .map((e) => e.toWire(depth: depth + 1, maxDepth: maxDepth))
+          .toList();
     }
     final _activeTool = this.activeTool;
     if (_activeTool != null) {
@@ -679,6 +970,52 @@ final class AgentSessionDocument implements ZorphyEntityBase<String> {
       ),
       _ => null,
     };
+  }
+}
+
+abstract interface class AgentSessionDocumentCopyWith {
+  AgentSessionDocument call({
+    String? id,
+    AgentSessionStatus? status,
+    List<AgentMessage>? messages,
+    List<AgentToolCall>? toolCalls,
+    String? activeTool,
+    int? turns,
+  });
+}
+
+final class _AgentSessionDocumentCopyWith
+    implements AgentSessionDocumentCopyWith {
+  const _AgentSessionDocumentCopyWith(this._value);
+
+  final AgentSessionDocument _value;
+
+  @override
+  AgentSessionDocument call({
+    Object? id,
+    Object? status,
+    Object? messages = _sentinel,
+    Object? toolCalls = _sentinel,
+    Object? activeTool = _sentinel,
+    Object? turns = _sentinel,
+  }) {
+    _value;
+    return AgentSessionDocument.fromTrusted(
+      id: id == null ? _value.id : id as String,
+      status: status == null ? _value.status : status as AgentSessionStatus,
+      messages: _zorphyCopyWithIdentical(messages, _sentinel)
+          ? _value.messages
+          : messages as List<AgentMessage>?,
+      toolCalls: _zorphyCopyWithIdentical(toolCalls, _sentinel)
+          ? _value.toolCalls
+          : toolCalls as List<AgentToolCall>?,
+      activeTool: _zorphyCopyWithIdentical(activeTool, _sentinel)
+          ? _value.activeTool
+          : activeTool as String?,
+      turns: _zorphyCopyWithIdentical(turns, _sentinel)
+          ? _value.turns
+          : turns as int?,
+    );
   }
 }
 
@@ -1123,6 +1460,7 @@ List<FieldViolation> _boundaryPrefix(
           path: path + violation.path,
           expected: violation.expected,
           actual: violation.actual,
+          code: violation.code,
         ),
       )
       .toList();
@@ -1692,6 +2030,15 @@ final class _AgentSessionDocumentDescriptor
 
   String get typeName {
     return 'AgentSessionDocument';
+  }
+
+  int get schemaVersion {
+    return 1;
+  }
+
+  Map<String, Object?> Function(Map<String, Object?> raw, int fromVersion)?
+  get migrateWire {
+    return null;
   }
 
   Field<AgentSessionDocument, Object?> get principalKeyField {

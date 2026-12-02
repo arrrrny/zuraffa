@@ -897,25 +897,32 @@ packages:
     dependency: transitive
     description:
       name: zorphy
-      sha256: "2001a3af58746e52a7f26c51855707c94e3500ab636108724ea1658147d21ced"
+      sha256: "65e073215e2af583a255fe000cbf217ebf12d5d79b2eae11f767b35621de86c8"
       url: "https://pub.dev"
     source: hosted
-    version: "3.0.0-dev.6"
+    version: "3.0.1"
   zorphy_annotation:
     dependency: "direct main"
     description:
       name: zorphy_annotation
-      sha256: f46470723e53ee1c0e4fb06390d94808e931528eacd99f98acc963154077fef6
+      sha256: "181e524adf2fb1bb4256791e5f2605e764c3b99966609b35bbc27aeea877bb58"
       url: "https://pub.dev"
     source: hosted
-    version: "3.0.0-dev.6"
+    version: "3.0.1"
   zuraffa:
     dependency: "direct main"
     description:
       path: ".."
       relative: true
     source: path
-    version: "8.0.0-dev.1"
+    version: "8.0.0-dev.2"
+  zuraffa_core:
+    dependency: transitive
+    description:
+      path: "../zuraffa_core"
+      relative: true
+    source: path
+    version: "8.0.0-dev.2"
 sdks:
   dart: ">=3.13.0 <4.0.0"
   flutter: ">=3.47.0"

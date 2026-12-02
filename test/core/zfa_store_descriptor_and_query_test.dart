@@ -46,6 +46,11 @@ final class _ProductDescriptor implements ZorphyEntityDescriptor<_Product> {
 
   @override
   String get typeName => '_Product';
+  @override
+  int get schemaVersion => 1;
+  @override
+  Map<String, Object?> Function(Map<String, Object?> raw, int fromVersion)?
+  get migrateWire => null;
 
   @override
   Field<_Product, Object?> get principalKeyField => Field<_Product, Object?>(
@@ -208,6 +213,11 @@ final class _OtherProductDescriptor
 
   @override
   String get typeName => '_Product';
+  @override
+  int get schemaVersion => 1;
+  @override
+  Map<String, Object?> Function(Map<String, Object?> raw, int fromVersion)?
+  get migrateWire => null;
 
   @override
   Field<_OtherProduct, Object?> get principalKeyField =>
@@ -337,6 +347,11 @@ final class _ArbitraryKeyedDescriptor
 
   @override
   String get typeName => '_ArbitraryKeyed';
+  @override
+  int get schemaVersion => 1;
+  @override
+  Map<String, Object?> Function(Map<String, Object?> raw, int fromVersion)?
+  get migrateWire => null;
 
   @override
   Field<_ArbitraryKeyed, Object?> get principalKeyField =>
