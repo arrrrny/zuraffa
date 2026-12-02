@@ -52,29 +52,47 @@ final class MapI18nProvider implements I18nService {
           final enMessages = _table['en'];
           final languageMessages = _table[_locale.language];
           final tagMessages = _table[_locale.tag];
-          final candidates = <Map<String, String>>[];
+          final candidates =
+              <({AppLocale locale, Map<String, String> messages})>[];
           if (tagMessages != null && tagMessages != languageMessages) {
-            candidates.add(tagMessages);
+            candidates.add((locale: _locale, messages: tagMessages));
           }
-          if (languageMessages != null) candidates.add(languageMessages);
+          if (languageMessages != null) {
+            candidates.add((
+              locale: AppLocale(_locale.language),
+              messages: languageMessages,
+            ));
+          }
           if (enMessages != null && enMessages != languageMessages) {
-            candidates.add(enMessages);
+            candidates.add((
+              locale: const AppLocale('en'),
+              messages: enMessages,
+            ));
           }
 
           String? lookup(String lookupKey) {
-            for (final messages in candidates) {
-              final value = messages[lookupKey];
+            for (final candidate in candidates) {
+              final value = candidate.messages[lookupKey];
               if (value != null) return value;
             }
             return null;
           }
 
-          final primary = pluralCount != null
-              ? (lookup(
-                      '$key.${pluralCategoryFor(pluralCount, _locale).name}',
-                    ) ??
-                    lookup('$key.other'))
-              : lookup(key);
+          String? lookupPlural(String baseKey) {
+            for (final candidate in candidates) {
+              final category = pluralCategoryFor(
+                pluralCount!,
+                candidate.locale,
+              );
+              final value =
+                  candidate.messages['$baseKey.${category.name}'] ??
+                  candidate.messages['$baseKey.other'];
+              if (value != null) return value;
+            }
+            return null;
+          }
+
+          final primary = pluralCount != null ? lookupPlural(key) : lookup(key);
           var resolved = primary ?? key;
           if (pluralCount != null) {
             resolved = resolved.replaceAll('{count}', '$pluralCount');

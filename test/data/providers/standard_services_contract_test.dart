@@ -131,31 +131,37 @@ void main() {
     });
 
     test('sync guard rejects cancelled context with and without reason', () {
-      try {
-        runGuarded<int>(_cancelledCtx('user-stop'), () => 1);
-      } on AppFailure catch (f) {
-        expect(f, isA<CancelledFailure>());
-        expect(f.message, 'user-stop');
-        expect(f.code, 'CANCELLED');
-      }
+      expect(
+        () => runGuarded<int>(_cancelledCtx('user-stop'), () => 1),
+        throwsA(
+          isA<CancelledFailure>()
+              .having((f) => f.message, 'message', 'user-stop')
+              .having((f) => f.code, 'code', 'CANCELLED'),
+        ),
+      );
 
-      try {
-        runGuarded<int>(_cancelledCtx(), () => 1);
-      } on AppFailure catch (f) {
-        expect(f, isA<CancelledFailure>());
-        expect(f.message, 'Operation cancelled');
-      }
+      expect(
+        () => runGuarded<int>(_cancelledCtx(), () => 1),
+        throwsA(
+          isA<CancelledFailure>().having(
+            (f) => f.message,
+            'message',
+            'Operation cancelled',
+          ),
+        ),
+      );
     });
 
     test('sync guard rejects expired deadline and allows live deadline', () {
       expect(runGuarded<int>(_liveDeadlineCtx(), () => 7), 7);
-      try {
-        runGuarded<int>(_expiredDeadlineCtx(), () => 7);
-      } on AppFailure catch (f) {
-        expect(f, isA<TimeoutFailure>());
-        expect((f as TimeoutFailure).timeout?.isNegative, isFalse);
-        expect(f.code, 'TIMEOUT');
-      }
+      expect(
+        () => runGuarded<int>(_expiredDeadlineCtx(), () => 7),
+        throwsA(
+          isA<TimeoutFailure>()
+              .having((f) => f.timeout?.isNegative, 'neg', isFalse)
+              .having((f) => f.code, 'code', 'TIMEOUT'),
+        ),
+      );
     });
 
     test(
@@ -384,10 +390,14 @@ void main() {
       () {
         final fixed = DateTime.utc(2026, 5, 1, 12, 0, 0);
         var current = fixed;
-        final provider = SystemClockProvider(nowSource: () => current);
+        var elapsed = Duration.zero;
+        final provider = SystemClockProvider(
+          nowSource: () => current,
+          elapsedSource: () => elapsed,
+        );
         final ctx = ZfaContext.root();
 
-        // First reading captures the start instant.
+        // now/nowMs read the wall clock.
         final startRes = provider.now(ctx);
         expect(startRes.isSuccess, isTrue);
         expect(startRes.getOrNull(), fixed);
@@ -404,8 +414,14 @@ void main() {
           fixed.add(const Duration(seconds: 3)).millisecondsSinceEpoch,
         );
 
+        // elapsed reads the monotonic source, independent of the wall clock.
+        elapsed = const Duration(seconds: 3);
         final elapsedRes = provider.elapsed(ctx);
         expect(elapsedRes.getOrNull(), const Duration(seconds: 3));
+
+        // A backward wall-clock move cannot make elapsed negative.
+        current = fixed.subtract(const Duration(seconds: 30));
+        expect(provider.elapsed(ctx).getOrNull(), const Duration(seconds: 3));
 
         final defaultProvider = SystemClockProvider();
         expect(defaultProvider.now(ctx).getOrNull(), isNotNull);
@@ -435,6 +451,7 @@ void main() {
 
         final denied = SystemClockProvider(
           nowSource: () => throw StateError('forbidden-clock'),
+          elapsedSource: () => throw StateError('forbidden-clock'),
         );
         expect(
           denied.now(ZfaContext.root()).getFailureOrNull(),
@@ -451,9 +468,14 @@ void main() {
 
         final timedOut = SystemClockProvider(
           nowSource: () => throw TimeoutException('clock-timeout'),
+          elapsedSource: () => throw TimeoutException('clock-timeout'),
         );
         expect(
           timedOut.now(ZfaContext.root()).getFailureOrNull(),
+          isA<TimeoutFailure>(),
+        );
+        expect(
+          timedOut.elapsed(ZfaContext.root()).getFailureOrNull(),
           isA<TimeoutFailure>(),
         );
       },
@@ -727,7 +749,13 @@ void main() {
 
         final defaultInfo = (await defaultProvider.info(ctx)).getOrNull()!;
         expect(defaultInfo.platform, isNotEmpty);
-        expect((await defaultProvider.status(ctx)).getOrNull(), isNotNull);
+        // No live connectivity/power source: status is a typed failure, not a
+        // fixed value presented as live.
+        final defaultStatus = (await defaultProvider.status(
+          ctx,
+        )).getFailureOrNull();
+        expect(defaultStatus, isA<UnexpectedFailure>());
+        expect((defaultStatus! as UnexpectedFailure).code, 'unsupported');
 
         expect((await customProvider.info(ctx)).getOrNull(), customInfo);
         expect((await customProvider.status(ctx)).getOrNull(), customStatus);
@@ -741,6 +769,11 @@ void main() {
             _expiredDeadlineCtx(),
           )).getFailureOrNull(),
           isA<TimeoutFailure>(),
+        );
+        // The default (no-source) status still honors cancellation/deadline.
+        expect(
+          (await defaultProvider.status(_cancelledCtx())).getFailureOrNull(),
+          isA<CancelledFailure>(),
         );
       },
     );
@@ -787,7 +820,9 @@ void main() {
           isFalse,
         );
 
-        // No-persistence branch
+        // No-persistence branch: `persistence: null` truly skips persistence
+        // (no in-memory default), so create/get operate on the live container
+        // only and nothing is written to a backend.
         expect(
           (await noPersistProvider.create(
             'anonymous',
