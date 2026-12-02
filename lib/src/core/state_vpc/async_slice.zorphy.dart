@@ -7,6 +7,9 @@ final class _ZorphyCopyWithSentinel {
 }
 
 const Object _sentinel = _ZorphyCopyWithSentinel();
+bool _zorphyCopyWithIdentical(Object? a, Object? b) {
+  return identical(a, b);
+}
 
 sealed class AsyncSlice<T> implements ZorphyUnionBase {
   const AsyncSlice();
@@ -27,9 +30,7 @@ final class AsyncSliceIdle<T> extends AsyncSlice<T> implements ZorphyValueBase {
 
   const AsyncSliceIdle();
 
-  AsyncSliceIdle<T> copyWith() {
-    return AsyncSliceIdle<T>.fromTrusted();
-  }
+  AsyncSliceIdleCopyWith<T> get copyWith => _AsyncSliceIdleCopyWith<T>(this);
 
   @override
   bool operator ==(Object other) {
@@ -38,10 +39,26 @@ final class AsyncSliceIdle<T> extends AsyncSlice<T> implements ZorphyValueBase {
   }
 
   @override
-  int get hashCode => runtimeType.hashCode;
+  int get hashCode => 'AsyncSliceIdle'.hashCode;
 
   @override
   String toString() => 'AsyncSliceIdle';
+}
+
+abstract interface class AsyncSliceIdleCopyWith<T> {
+  AsyncSliceIdle<T> call();
+}
+
+final class _AsyncSliceIdleCopyWith<T> implements AsyncSliceIdleCopyWith<T> {
+  const _AsyncSliceIdleCopyWith(this._value);
+
+  final AsyncSliceIdle<T> _value;
+
+  @override
+  AsyncSliceIdle<T> call() {
+    _value;
+    return AsyncSliceIdle<T>.fromTrusted();
+  }
 }
 
 final class AsyncSliceLoading<T> extends AsyncSlice<T>
@@ -50,9 +67,8 @@ final class AsyncSliceLoading<T> extends AsyncSlice<T>
 
   const AsyncSliceLoading();
 
-  AsyncSliceLoading<T> copyWith() {
-    return AsyncSliceLoading<T>.fromTrusted();
-  }
+  AsyncSliceLoadingCopyWith<T> get copyWith =>
+      _AsyncSliceLoadingCopyWith<T>(this);
 
   @override
   bool operator ==(Object other) {
@@ -61,10 +77,27 @@ final class AsyncSliceLoading<T> extends AsyncSlice<T>
   }
 
   @override
-  int get hashCode => runtimeType.hashCode;
+  int get hashCode => 'AsyncSliceLoading'.hashCode;
 
   @override
   String toString() => 'AsyncSliceLoading';
+}
+
+abstract interface class AsyncSliceLoadingCopyWith<T> {
+  AsyncSliceLoading<T> call();
+}
+
+final class _AsyncSliceLoadingCopyWith<T>
+    implements AsyncSliceLoadingCopyWith<T> {
+  const _AsyncSliceLoadingCopyWith(this._value);
+
+  final AsyncSliceLoading<T> _value;
+
+  @override
+  AsyncSliceLoading<T> call() {
+    _value;
+    return AsyncSliceLoading<T>.fromTrusted();
+  }
 }
 
 final class AsyncSliceReady<T> extends AsyncSlice<T>
@@ -78,12 +111,7 @@ final class AsyncSliceReady<T> extends AsyncSlice<T>
 
   final bool isRefreshing;
 
-  AsyncSliceReady<T> copyWith({T? data, bool? isRefreshing}) {
-    return AsyncSliceReady<T>.fromTrusted(
-      data: data ?? this.data,
-      isRefreshing: isRefreshing ?? this.isRefreshing,
-    );
-  }
+  AsyncSliceReadyCopyWith<T> get copyWith => _AsyncSliceReadyCopyWith<T>(this);
 
   @override
   bool operator ==(Object other) {
@@ -99,7 +127,28 @@ final class AsyncSliceReady<T> extends AsyncSlice<T>
 
   @override
   String toString() =>
-      'AsyncSliceReady(data: $data, isRefreshing: $isRefreshing)';
+      'AsyncSliceReady(data: ${data}, isRefreshing: ${isRefreshing})';
+}
+
+abstract interface class AsyncSliceReadyCopyWith<T> {
+  AsyncSliceReady<T> call({T? data, bool? isRefreshing});
+}
+
+final class _AsyncSliceReadyCopyWith<T> implements AsyncSliceReadyCopyWith<T> {
+  const _AsyncSliceReadyCopyWith(this._value);
+
+  final AsyncSliceReady<T> _value;
+
+  @override
+  AsyncSliceReady<T> call({Object? data, Object? isRefreshing}) {
+    _value;
+    return AsyncSliceReady<T>.fromTrusted(
+      data: data == null ? _value.data : data as T,
+      isRefreshing: isRefreshing == null
+          ? _value.isRefreshing
+          : isRefreshing as bool,
+    );
+  }
 }
 
 final class AsyncSliceFailed<T> extends AsyncSlice<T>
@@ -110,17 +159,8 @@ final class AsyncSliceFailed<T> extends AsyncSlice<T>
 
   final T? staleData;
 
-  AsyncSliceFailed<T> copyWith({
-    AppFailure? failure,
-    Object? staleData = _sentinel,
-  }) {
-    return AsyncSliceFailed<T>.fromTrusted(
-      failure: failure ?? this.failure,
-      staleData: identical(staleData, _sentinel)
-          ? this.staleData
-          : staleData as T?,
-    );
-  }
+  AsyncSliceFailedCopyWith<T> get copyWith =>
+      _AsyncSliceFailedCopyWith<T>(this);
 
   @override
   bool operator ==(Object other) {
@@ -136,7 +176,29 @@ final class AsyncSliceFailed<T> extends AsyncSlice<T>
 
   @override
   String toString() =>
-      'AsyncSliceFailed(failure: $failure, staleData: $staleData)';
+      'AsyncSliceFailed(failure: ${failure}, staleData: ${staleData})';
+}
+
+abstract interface class AsyncSliceFailedCopyWith<T> {
+  AsyncSliceFailed<T> call({AppFailure? failure, T? staleData});
+}
+
+final class _AsyncSliceFailedCopyWith<T>
+    implements AsyncSliceFailedCopyWith<T> {
+  const _AsyncSliceFailedCopyWith(this._value);
+
+  final AsyncSliceFailed<T> _value;
+
+  @override
+  AsyncSliceFailed<T> call({Object? failure, Object? staleData = _sentinel}) {
+    _value;
+    return AsyncSliceFailed<T>.fromTrusted(
+      failure: failure == null ? _value.failure : failure as AppFailure,
+      staleData: _zorphyCopyWithIdentical(staleData, _sentinel)
+          ? _value.staleData
+          : staleData as T?,
+    );
+  }
 }
 
 extension AsyncSliceWhenE<T> on AsyncSlice<T> {
