@@ -22,7 +22,7 @@ import 'package:zuraffa_core/zuraffa_core.dart';
 /// `DateTime Function()`, so it plugs directly into every API that accepts a
 /// clock source (e.g. a [FaultInjector] deadline). Advancing it moves virtual
 /// time only — two providers built from the same seed always report the same
-/// instant, and nothing here ever reads `DateTime.now()`.
+/// instant, and nothing here ever reads the wall clock.
 class VirtualClockProvider {
   /// A provider whose epoch is deterministically derived from [seed].
   VirtualClockProvider([int seed = 0]) : _clock = VirtualClock(seed);
