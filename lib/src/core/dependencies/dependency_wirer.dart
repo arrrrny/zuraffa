@@ -110,7 +110,10 @@ class DependencyWirer {
   /// generated code is only as new as the annotation major both sides
   /// resolve, and a pinned tripwire test (`dependency_wirer_test.dart`)
   /// keeps the two from drifting apart.
-  static const zorphyAnnotationConstraint = '^3.0.0-dev.10';
+  ///
+  /// Capped below `3.0.1` while the committed `*.zorphy.dart` is older than
+  /// the 3.0.1 generation (issue #2322).
+  static const zorphyAnnotationConstraint = '>=3.0.0-dev.10 <3.0.1';
 
   /// Flutter apps need both `analyzer` and `meta` overlays: the Flutter
   /// SDK pins `meta 1.18.0` while analyzer >=13.1.0 requires
@@ -194,8 +197,9 @@ class DependencyWirer {
         version: consumerCoreConstraint,
       ),
       // Hosted, not git: zuraffa itself depends on zorphy_annotation from
-      // hosted (^3.0.0-dev.10). A root-level git pin creates a source conflict
-      // pub cannot solve, so the wired declaration matches the root pubspec.
+      // hosted (>=3.0.0-dev.10 <3.0.1). A root-level git pin creates a source
+      // conflict pub cannot solve, so the wired declaration matches the root
+      // pubspec.
       const DependencySpec(
         name: 'zorphy_annotation',
         kind: DependencyKind.regular,
