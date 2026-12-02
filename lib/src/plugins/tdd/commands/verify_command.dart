@@ -31,6 +31,7 @@ import 'package:path/path.dart' as p;
 import '../../../core/proof/proof_checker.dart';
 import '../../../core/project/receipt_store.dart';
 import '../services/behavior_kind_trace.dart';
+import '../services/branch_verify.dart';
 import '../services/mutation_auditor.dart';
 import '../services/explain_emitter.dart';
 import '../services/feature_path_resolver.dart';
@@ -40,7 +41,6 @@ import '../services/tdd_timeout.dart';
 import '../services/verdict_emitter.dart';
 import '../models/verdict_envelope.dart';
 import '../tdd_plugin.dart';
-import '../../../core/project/project_root.dart';
 import '../services/mutation_scope.dart';
 import '../../../cli/exit_protocol.dart';
 
@@ -54,6 +54,16 @@ class VerifyCommand extends Command<void> {
       negatable: false,
     );
     argParser.addFlag('explain', help: kExplainFlagHelp, negatable: false);
+    argParser.addFlag(
+      'branch',
+      help:
+          'Verify EVERY feature on the branch (issue #2323): discover all '
+          'specs/<feature> and .specify/bugs/<slug> directories with a '
+          'tdd/artifacts.json and run the per-feature audit for each. The '
+          'branch gate is the WORST per-feature gate — PASS only when every '
+          'feature passes. Mutually exclusive with --feature.',
+      negatable: false,
+    );
     argParser.addOption(
       'feature',
       help:
@@ -109,16 +119,23 @@ class VerifyCommand extends Command<void> {
 
   Future<void> _run() async {
     final argResults = this.argResults;
+    final branchMode = argResults?['branch'] as bool? ?? false;
     final feature = argResults?['feature'] as String?;
+    if (branchMode && feature != null && feature.isNotEmpty) {
+      stderr.writeln(
+        'zfa tdd verify: --branch and --feature are mutually exclusive — '
+        '--branch audits every feature on the branch, --feature audits one.',
+      );
+      exitCode = ExitProtocol.usage;
+      return;
+    }
     if (feature != null && feature.isNotEmpty) {
       _validateFeatureSegment(feature);
     }
     // Prefer an explicit --project root so the command never depends on the
     // process-global Directory.current. Falls back to CWD for real CLI use.
     final projectFlag = argResults?['project'] as String?;
-    final cwd = projectFlag != null && projectFlag.isNotEmpty
-        ? p.absolute(projectFlag)
-        : ProjectRoot.find(anchorDir: 'specs');
+    final cwd = resolveBranchProjectRoot(projectFlag);
     // Issue #1471: resolve the --feature reference once — the bug
     // extension's `.specify/feature.json` pin included — so a bug feature
     // is audited in `.specify/bugs/<slug>`, never a fabricated
@@ -162,6 +179,147 @@ class VerifyCommand extends Command<void> {
       }
     }
 
+    if (branchMode) {
+      await _runBranch(cwd, timeoutOverride, runnerTemplate);
+      return;
+    }
+
+    final outcome = await _runFeatureAudit(
+      cwd: cwd,
+      resolved: resolved,
+      timeoutOverride: timeoutOverride,
+      runnerTemplate: runnerTemplate,
+      populateVerdict: true,
+    );
+    exitCode = outcome.exitCode;
+    if (outcome.usageError != null) {
+      throw UsageException(outcome.usageError!, outcome.usageFix!);
+    }
+  }
+
+  /// Branch-wide verify (issue #2323): audit every discovered feature and
+  /// aggregate the per-feature gates into one branch verdict.
+  Future<void> _runBranch(
+    String cwd,
+    Duration? timeoutOverride,
+    String? runnerTemplate,
+  ) async {
+    final features = BranchFeatureDiscovery.discover(cwd);
+    print('zfa tdd verify: branch mode — ${features.length} feature(s)');
+    if (features.isEmpty) {
+      print(
+        'zfa tdd verify: NOT_ASSESSED — no feature with a tdd/artifacts.json '
+        'found under specs/ or .specify/bugs/.',
+      );
+      print(
+        '   --> fix: run `zfa tdd plan <feature>` (or gen) to register a '
+        'feature, then re-verify.',
+      );
+      _verdict
+        ..exitClass = MutationGateDecision.notAssessed.label
+        ..outcome = VerdictOutcome.error
+        ..fix =
+            'no feature with a tdd/artifacts.json found — register one '
+            'with zfa tdd plan, then re-verify';
+      exitCode = 1;
+      return;
+    }
+
+    // Preserve the per-feature exit codes so a drift classification (exit 3)
+    // survives branch aggregation — the ExitProtocol contract distinguishes a
+    // re-plan request from an ordinary audit failure (issue #2333 review). The
+    // worst code wins, with one refinement: a config-class refusal (a non-pass
+    // gate single mode throws a UsageException for) is an ordinary audit
+    // failure here, exit 1, never the usage class.
+    final outcomes = <_FeatureAuditOutcome>[];
+    final gates = <MutationGateDecision>[];
+    for (final feature in features) {
+      print('=== feature: ${feature.name} ===');
+      final outcome = await _runFeatureAudit(
+        cwd: cwd,
+        resolved: feature,
+        timeoutOverride: timeoutOverride,
+        runnerTemplate: runnerTemplate,
+        populateVerdict: false,
+      );
+      outcomes.add(outcome);
+      gates.add(outcome.gate);
+    }
+
+    final aggregate = BranchGate.aggregate(gates);
+    print(
+      'branch: gate=${aggregate.label} '
+      'features=${features.length} '
+      'passed=${gates.where((g) => g == MutationGateDecision.pass).length}',
+    );
+    // Issue #2333 review: `--branch --explain` must describe the branch scope
+    // (the discovered features and the aggregate gate), not fall back to the
+    // generic wrapper summary. Use the same TddExplain shape single mode emits.
+    final perFeatureGates = <String>[
+      for (var i = 0; i < features.length; i++)
+        '${features[i].name}=${gates[i].label}',
+    ];
+    _verdict
+      ..exitClass = aggregate.label
+      ..outcome = aggregate == MutationGateDecision.pass
+          ? VerdictOutcome.pass
+          : VerdictOutcome.fail
+      ..details['features'] = features.length
+      ..details['branch_gate'] = aggregate.label
+      ..explain = TddExplain(
+        command: 'verify',
+        features: [for (final feature in features) feature.name],
+        lane: 'none — the audit assesses evidence, it drives no lane',
+        receipts: const [],
+        fixHints: const [],
+        summary:
+            'Verify ran the mutation audit for every feature on the branch '
+            '(${features.length} feature(s)): '
+            '${features.map((f) => f.name).join(', ')}. '
+            'Per-feature gates: ${perFeatureGates.join(', ')}. '
+            'Aggregate branch gate=${aggregate.label} — the branch passes '
+            'only when every feature passes.',
+      );
+    // Issue #2333 review: carry each child audit's drift entry into the branch
+    // verdict so a machine consumer reading the JSON envelope can tell WHICH
+    // feature/path needs re-planning. A proof-preflight or traceability drift
+    // exits 3, but without this the branch `drifts` list stays empty and the
+    // envelope has no `fix` — the human output names the feature, the JSON
+    // does not. The child exit codes are untouched; this only enriches the
+    // envelope.
+    final branchDrifts = [
+      for (final outcome in outcomes)
+        if (outcome.drift != null) outcome.drift!,
+    ];
+    if (branchDrifts.isNotEmpty) {
+      _verdict.drifts.addAll(branchDrifts);
+      _verdict.fix =
+          'one or more features need re-planning (traceability / proof '
+          'preflight drift) — re-run `zfa tdd plan <feature>` (or gen / '
+          'make) to refresh the drifted artifacts, then re-verify';
+    }
+    // Keep exit 1 for ordinary audit failures and exit 0 for an all-PASS
+    // branch; only a genuine drift (traceability / proof preflight) keeps the
+    // protocol's drift class, exit 3.
+    exitCode = aggregate == MutationGateDecision.pass
+        ? ExitProtocol.success
+        : outcomes.any((o) => o.exitCode == ExitProtocol.drift)
+        ? ExitProtocol.drift
+        : ExitProtocol.failure;
+  }
+
+  /// Runs the full per-feature audit (drift / proof / receipt preflights,
+  /// the mutation audit, the report prints, and verification.md) for ONE
+  /// feature. Shared by single-feature and branch mode (issue #2323) so the
+  /// two paths cannot drift. [populateVerdict] controls whether the shared
+  /// [VerdictContext] is filled — single mode does, branch mode aggregates.
+  Future<_FeatureAuditOutcome> _runFeatureAudit({
+    required String cwd,
+    required ResolvedFeatureDir? resolved,
+    required Duration? timeoutOverride,
+    required String? runnerTemplate,
+    required bool populateVerdict,
+  }) async {
     // Resolve the feature directory. Treat empty string as absent.
     final featureName = resolved?.name ?? _resolveFeatureFromCwd(cwd);
     if (featureName == null) {
@@ -191,8 +349,13 @@ class VerifyCommand extends Command<void> {
         '--project <dir>` to refresh the traceability matrix, then '
         're-verify.',
       );
-      exitCode = 3;
-      return;
+      return _FeatureAuditOutcome(
+        gate: MutationGateDecision.notAssessed,
+        exitCode: ExitProtocol.drift,
+        drift:
+            'traceability: $featureName — ${drift.reason} '
+            '(re-plan with `zfa tdd plan $featureName`)',
+      );
     }
 
     // Proof preflight gate (issue #969, T004): the feature's receipted
@@ -212,17 +375,25 @@ class VerifyCommand extends Command<void> {
         '   --> fix: restore the receipted bytes by re-running the '
         'generating verbs (zfa tdd plan / gen / make), then re-verify.',
       );
-      _verdict
-        ..exitClass = 'not-assessed'
-        ..outcome = VerdictOutcome.error
-        ..fix =
-            'restore the receipted bytes by re-running the generating '
-            'verbs (zfa tdd plan / gen / make), then re-verify';
-      _verdict.drifts.add(
-        '${proofDrift.kind}: ${proofDrift.path} — ${proofDrift.detail}',
+      if (populateVerdict) {
+        _verdict
+          ..exitClass = 'not-assessed'
+          ..outcome = VerdictOutcome.error
+          ..fix =
+              'restore the receipted bytes by re-running the generating '
+              'verbs (zfa tdd plan / gen / make), then re-verify';
+        _verdict.drifts.add(
+          '${proofDrift.kind}: ${proofDrift.path} — ${proofDrift.detail}',
+        );
+      }
+      return _FeatureAuditOutcome(
+        gate: MutationGateDecision.notAssessed,
+        exitCode: ExitProtocol.drift,
+        drift:
+            '${proofDrift.kind}: ${proofDrift.path} — ${proofDrift.detail} '
+            '(restore the receipted bytes by re-running the generating '
+            'verbs: zfa tdd plan / gen / make)',
       );
-      exitCode = 3;
-      return;
     }
 
     // Receipt preflight gate (spec 0996, issue #996): the audit step
@@ -249,8 +420,10 @@ class VerifyCommand extends Command<void> {
         'capability (e.g. `zfa di create <Entity>`) or restore the '
         '.zfa/receipts/ entry, then re-verify.',
       );
-      exitCode = 1;
-      return;
+      return _FeatureAuditOutcome(
+        gate: MutationGateDecision.preflightRed,
+        exitCode: 1,
+      );
     }
     if (receiptGate.gateActive) {
       print(
@@ -352,83 +525,113 @@ class VerifyCommand extends Command<void> {
         '${declared.entries.map((e) => '${e.key}=${e.value}').join(' ')}',
       );
     }
-    // Issue #969: the gate label IS the exit class (shipped taxonomy).
-    _verdict
-      ..exitClass = report.gate.label
-      ..outcome = report.gate == MutationGateDecision.pass
-          ? VerdictOutcome.pass
-          : VerdictOutcome.fail
-      ..details['killed'] = report.killedCount
-      ..details['survived'] = report.survivedCount
-      ..details['timed_out'] = report.timedOutCount
-      ..details['mutation_was_run'] = report.mutationWasRun
-      ..feature = featureName;
-    // Issue #1376: the kind trace rides the verdict envelope so machine
-    // consumers read the kinds without parsing markdown (FR-005).
-    if (report.behaviorKindsByBehavior.isNotEmpty) {
-      _verdict.details['behavior_kinds'] = BehaviorKindTrace.detailsObject(
-        kindsByBehavior: report.behaviorKindsByBehavior,
-        notTraced: report.notTracedBehaviors,
-        declaredKindByBehavior: report.declaredKindByBehavior,
-      );
+    if (populateVerdict) {
+      // Issue #969: the gate label IS the exit class (shipped taxonomy).
+      _verdict
+        ..exitClass = report.gate.label
+        ..outcome = report.gate == MutationGateDecision.pass
+            ? VerdictOutcome.pass
+            : VerdictOutcome.fail
+        ..details['killed'] = report.killedCount
+        ..details['survived'] = report.survivedCount
+        ..details['timed_out'] = report.timedOutCount
+        ..details['mutation_was_run'] = report.mutationWasRun
+        ..feature = featureName;
+      // Issue #1376: the kind trace rides the verdict envelope so machine
+      // consumers read the kinds without parsing markdown (FR-005).
+      if (report.behaviorKindsByBehavior.isNotEmpty) {
+        _verdict.details['behavior_kinds'] = BehaviorKindTrace.detailsObject(
+          kindsByBehavior: report.behaviorKindsByBehavior,
+          notTraced: report.notTracedBehaviors,
+          declaredKindByBehavior: report.declaredKindByBehavior,
+        );
+      }
     }
 
     // Write verification.md from the REAL run (never a stale copy).
     await _writeVerificationMd(featureDir, report);
 
-    // Issue #1125: the audit's explain block — the gate decision, the
-    // mutation counts the summary line names, the preflight's receipt
-    // accounting, and the fix hints the report printed. Populated AFTER
-    // verification.md is written so the artifacts list is honest.
-    _verdict.explain = TddExplain(
-      command: 'verify',
-      features: [featureName],
-      lane: 'none — the audit assesses evidence, it drives no lane',
-      receipts: [
-        if (receiptGate.gateActive)
-          '${receiptGate.receipts} shipped receipt(s) validated '
-              '(receipt preflight, .zfa/receipts/)'
-        else
-          'none shipped — proof-carrying generation not in use',
-      ],
-      fixHints: [
-        for (final s in report.survivors)
-          'add or strengthen a scope test that fails on the mutant at '
-              '${s.file}:${s.line} '
-              '(${report.reportPath ?? 'see the mutation report for the diff'})',
-        if (report.notAssessedReason != null)
-          'make the mutation phase runnable — add mutation_test to '
-              'dev_dependencies (dart pub add dev:mutation_test) and '
-              're-run',
-      ],
-      summary:
-          'Verify ran the mutation audit for $featureName: '
-          'gate=${report.gate.label}, killed=${report.killedCount}, '
-          'survived=${report.survivedCount}, '
-          'timed_out=${report.timedOutCount}, '
-          'mutation_was_run=${report.mutationWasRun}'
-          '${report.notAssessedReason == null ? '' : ' — not assessed: ${report.notAssessedReason}'}'
-          '. The full report is $verificationRelPath.',
-    );
+    if (populateVerdict) {
+      // Issue #1125: the audit's explain block — the gate decision, the
+      // mutation counts the summary line names, the preflight's receipt
+      // accounting, and the fix hints the report printed. Populated AFTER
+      // verification.md is written so the artifacts list is honest.
+      _verdict.explain = TddExplain(
+        command: 'verify',
+        features: [featureName],
+        lane: 'none — the audit assesses evidence, it drives no lane',
+        receipts: [
+          if (receiptGate.gateActive)
+            '${receiptGate.receipts} shipped receipt(s) validated '
+                '(receipt preflight, .zfa/receipts/)'
+          else
+            'none shipped — proof-carrying generation not in use',
+        ],
+        fixHints: [
+          for (final s in report.survivors)
+            'add or strengthen a scope test that fails on the mutant at '
+                '${s.file}:${s.line} '
+                '(${report.reportPath ?? 'see the mutation report for the diff'})',
+          if (report.notAssessedReason != null)
+            'make the mutation phase runnable — add mutation_test to '
+                'dev_dependencies (dart pub add dev:mutation_test) and '
+                're-run',
+        ],
+        summary:
+            'Verify ran the mutation audit for $featureName: '
+            'gate=${report.gate.label}, killed=${report.killedCount}, '
+            'survived=${report.survivedCount}, '
+            'timed_out=${report.timedOutCount}, '
+            'mutation_was_run=${report.mutationWasRun}'
+            '${report.notAssessedReason == null ? '' : ' — not assessed: ${report.notAssessedReason}'}'
+            '. The full report is $verificationRelPath.',
+      );
+    }
 
     // Bug #837 exit protocol: a quality failure (survived or timed-out
     // mutants) is a real gate verdict — exit 1 with the per-mutant report
     // above. Usage/config-class refusals (preflight_red, not_assessed)
-    // keep the 64 usage class (FR-023: never exit zero on a non-PASS
-    // gate).
+    // keep the usage class (FR-023: never exit zero on a non-PASS gate).
     if (report.gate == MutationGateDecision.failSurvived ||
         report.gate == MutationGateDecision.failTimeout) {
-      exitCode = 1;
-      return;
+      return _FeatureAuditOutcome(gate: report.gate, exitCode: 1);
     }
     if (report.gate != MutationGateDecision.pass) {
-      throw UsageException(
-        'mutation audit gate: ${report.gate.label}'
+      return _FeatureAuditOutcome(
+        gate: report.gate,
+        exitCode: 0,
+        usageError:
+            'mutation audit gate: ${report.gate.label}'
             '${report.notAssessedReason != null ? ' (${report.notAssessedReason})' : ''}',
-        'See $verificationRelPath for the full report.',
+        usageFix: 'See $verificationRelPath for the full report.',
       );
     }
+    return _FeatureAuditOutcome(gate: report.gate, exitCode: 0);
   }
+}
+
+/// The outcome of auditing one feature (issue #2323): the gate decision the
+/// branch aggregator folds in, the exit code single mode applies, and — for
+/// a config-class refusal — the usage error single mode throws.
+class _FeatureAuditOutcome {
+  const _FeatureAuditOutcome({
+    required this.gate,
+    required this.exitCode,
+    this.usageError,
+    this.usageFix,
+    this.drift,
+  });
+
+  final MutationGateDecision gate;
+  final int exitCode;
+  final String? usageError;
+  final String? usageFix;
+
+  /// Issue #2333 review: the drift detail (proof-preflight / traceability)
+  /// this child audit reported, carried into the branch verdict's `drifts`
+  /// list so the machine-readable envelope names the feature/path that needs
+  /// re-planning. Null when the child reported no drift.
+  final String? drift;
 }
 
 /// The proof preflight (issue #969, T004): re-derives the digests of the
