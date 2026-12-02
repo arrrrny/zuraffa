@@ -68,6 +68,23 @@ case "$VERSION" in
   -*) echo -e "${RED}version parsed as '$VERSION' — pass the version before the flags${NC}" >&2; exit 1 ;;
 esac
 
+# Three-layer version-sync gate (ZCG-016). The fleet is mono-versioned, but a
+# publish must never ship one layer ahead of its siblings: codegen reads
+# zuraffa_core's descriptor types and emits zuraffa, so a codegen published at a
+# version the kernel/monorepo have not reached is an irreversible partial fleet
+# on pub.dev. The parity script lives in the codegen checkout; resolve it from
+# the dev root and run it BEFORE any publish step. A missing script is a hold,
+# never a pass — an unverifiable fleet must not open the publish gate.
+SYNC_SCRIPT="$DEV_ROOT/zuraffa_codegen/scripts/check_three_layer_version_sync.sh"
+if [ ! -f "$SYNC_SCRIPT" ]; then
+  echo -e "${RED}three-layer version-sync script not found at $SYNC_SCRIPT — cannot prove fleet parity; refusing to publish${NC}" >&2
+  exit 1
+fi
+if ! bash "$SYNC_SCRIPT" "$VERSION"; then
+  echo -e "${RED}three-layer version-sync FAILED at $VERSION — align every layer (run scripts/update_fleet.sh $VERSION) before publishing${NC}" >&2
+  exit 1
+fi
+
 # name|repo|pubspec-path — publishable fleet packages (publish_to:none and
 # examples excluded). Order is recomputed topologically below.
 INVENTORY=$(cat <<'EOF'
