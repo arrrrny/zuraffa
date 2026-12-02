@@ -97,7 +97,15 @@ class ZfaProofHarness {
   ///
   /// Only the supplied fields are checked; an omitted field is ignored. A
   /// mismatch throws a [StateError] naming the expected and actual totals.
-  void expectCost({int? inputTokens, int? outputTokens, double? cost}) {
+  /// [cost] is compared with a small [costEpsilon] tolerance because the
+  /// ledger accumulates a running `double` sum (so `0.1 + 0.2` is
+  /// `0.30000000000000004`, not `0.3`).
+  void expectCost({
+    int? inputTokens,
+    int? outputTokens,
+    double? cost,
+    double costEpsilon = 1e-9,
+  }) {
     final snapshot = context.cost.snapshot;
     if (inputTokens != null && snapshot.inputTokens != inputTokens) {
       throw StateError(
@@ -111,7 +119,7 @@ class ZfaProofHarness {
         '${snapshot.outputTokens}',
       );
     }
-    if (cost != null && snapshot.cost != cost) {
+    if (cost != null && (snapshot.cost - cost).abs() >= costEpsilon) {
       throw StateError(
         'expected cost $cost but the ledger has ${snapshot.cost}',
       );

@@ -1,8 +1,8 @@
 /// Public entry point for the zuraffa testing harness (issue #2303).
 ///
 /// Import as `package:zuraffa/zuraffa_testing.dart`. It bundles the proof
-/// harness ([ZfaProofHarness] / [VirtualClockProvider]), the world
-/// differential gate ([WorldDifferentialGate] / [ZfaWorld] /
+/// harness ([ZfaProofHarness] / [VirtualClockProvider]), the driver
+/// differential gate ([DriverDifferentialGate] / [ZfaWorld] /
 /// [InMemoryZfaWorld]), and the deterministic fault-injecting adapters
 /// ([FaultInjector] / [FaultInjectingDataSource] / [FaultInjectingService]).
 library;
