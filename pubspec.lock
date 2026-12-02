@@ -679,6 +679,6 @@ packages:
       path: zuraffa_core
       relative: true
     source: path
-    version: "8.0.0-dev.1"
+    version: "8.0.0-dev.2"
 sdks:
   dart: ">=3.13.0 <4.0.0"

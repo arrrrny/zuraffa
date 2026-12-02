@@ -22,8 +22,14 @@ dependencies:
   path: ^1.9.1
   yaml: ^3.1.4
   uuid: ^4.6.0
-  zorphy: ^3.0.0-dev.10
-  zorphy_annotation: ^3.0.0-dev.10
+  # Issue #2322: zorphy_annotation 3.0.1 made `schemaVersion`/`migrateWire`
+  # abstract on ZorphyEntityDescriptor, and zorphy 3.0.1 requires the stable
+  # annotation (^3.0.0), so a fresh consumer resolve lands on a pair our
+  # committed *.zorphy.dart (emitted at dev.10) cannot implement. Keep both
+  # below 3.0.1 until the generated code is regenerated with the 3.0.1
+  # generator.
+  zorphy: '>=3.0.0-dev.10 <3.0.1'
+  zorphy_annotation: '>=3.0.0-dev.10 <3.0.1'
   # v8 kernel carve-out (issue #2260): the hand-written runtime kernel
   # (Result, UseCase, ZfaStore, Signals, Outbox, WAL, wire, ZfaLink) lives in
   # zuraffa_core and is re-exported from lib/zuraffa.dart.
