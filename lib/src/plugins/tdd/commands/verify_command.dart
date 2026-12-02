@@ -225,6 +225,13 @@ class VerifyCommand extends Command<void> {
       return;
     }
 
+    // Preserve the per-feature exit codes so a drift classification (exit 3)
+    // survives branch aggregation — the ExitProtocol contract distinguishes a
+    // re-plan request from an ordinary audit failure (issue #2333 review). The
+    // worst code wins, with one refinement: a config-class refusal (a non-pass
+    // gate single mode throws a UsageException for) is an ordinary audit
+    // failure here, exit 1, never the usage class.
+    final outcomes = <_FeatureAuditOutcome>[];
     final gates = <MutationGateDecision>[];
     for (final feature in features) {
       print('=== feature: ${feature.name} ===');
@@ -235,6 +242,7 @@ class VerifyCommand extends Command<void> {
         runnerTemplate: runnerTemplate,
         populateVerdict: false,
       );
+      outcomes.add(outcome);
       gates.add(outcome.gate);
     }
 
@@ -244,14 +252,42 @@ class VerifyCommand extends Command<void> {
       'features=${features.length} '
       'passed=${gates.where((g) => g == MutationGateDecision.pass).length}',
     );
+    // Issue #2333 review: `--branch --explain` must describe the branch scope
+    // (the discovered features and the aggregate gate), not fall back to the
+    // generic wrapper summary. Use the same TddExplain shape single mode emits.
+    final perFeatureGates = <String>[
+      for (var i = 0; i < features.length; i++)
+        '${features[i].name}=${gates[i].label}',
+    ];
     _verdict
       ..exitClass = aggregate.label
       ..outcome = aggregate == MutationGateDecision.pass
           ? VerdictOutcome.pass
           : VerdictOutcome.fail
       ..details['features'] = features.length
-      ..details['branch_gate'] = aggregate.label;
-    exitCode = aggregate == MutationGateDecision.pass ? 0 : 1;
+      ..details['branch_gate'] = aggregate.label
+      ..explain = TddExplain(
+        command: 'verify',
+        features: [for (final feature in features) feature.name],
+        lane: 'none — the audit assesses evidence, it drives no lane',
+        receipts: const [],
+        fixHints: const [],
+        summary:
+            'Verify ran the mutation audit for every feature on the branch '
+            '(${features.length} feature(s)): '
+            '${features.map((f) => f.name).join(', ')}. '
+            'Per-feature gates: ${perFeatureGates.join(', ')}. '
+            'Aggregate branch gate=${aggregate.label} — the branch passes '
+            'only when every feature passes.',
+      );
+    // Keep exit 1 for ordinary audit failures and exit 0 for an all-PASS
+    // branch; only a genuine drift (traceability / proof preflight) keeps the
+    // protocol's drift class, exit 3.
+    exitCode = aggregate == MutationGateDecision.pass
+        ? ExitProtocol.success
+        : outcomes.any((o) => o.exitCode == ExitProtocol.drift)
+        ? ExitProtocol.drift
+        : ExitProtocol.failure;
   }
 
   /// Runs the full per-feature audit (drift / proof / receipt preflights,
