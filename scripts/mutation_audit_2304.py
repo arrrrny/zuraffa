@@ -18,6 +18,7 @@ normal operation, cooperative cancellation/deadline checks, and typed
 AppFailure error mapping.
 """
 import hashlib
+import os
 import pathlib
 import subprocess
 import sys
@@ -35,22 +36,23 @@ MUTANTS = [
     # --- provider_context_guard.dart -------------------------------------
     ("G01 cancellation check never fires",
      "provider_context_guard.dart",
-     "if (cancellation.isCancelled) {", "if (false) {", 2),
+     "if (cancellation.isCancelled) {", "if (false) {", 1),
     ("G02 deadline check never fires",
      "provider_context_guard.dart",
-     "if (deadline != null && deadline.isExpired) {", "if (false) {", 2),
+     "if (deadline != null && deadline.isExpired) {", "if (false) {", 1),
     ("G03 arbitrary error not mapped via AppFailure.from",
      "provider_context_guard.dart",
      "throw AppFailure.from(error, stackTrace);",
      "throw AppFailure.cancelled(message: 'mutant');", 2),
     # --- system_clock_provider.dart --------------------------------------
-    ("S01 elapsed start not captured (always zero)",
+    ("S01 elapsed ignores the monotonic source (always zero)",
      "system_clock_provider.dart",
-     "final started = _startedAt ??= current;",
-     "final started = current;", 1),
+     "return Result.success(runGuarded(ctx, _elapsed));",
+     "return Result.success(Duration.zero);", 1),
     ("S02 nowMs returns constant zero",
      "system_clock_provider.dart",
-     "return current.millisecondsSinceEpoch;", "return 0;", 1),
+     "runGuarded(ctx, () => _clock().millisecondsSinceEpoch)",
+     "runGuarded(ctx, () => 0)", 1),
     # --- virtual_clock_provider.dart -------------------------------------
     ("V01 now() not UTC",
      "virtual_clock_provider.dart",
@@ -158,11 +160,19 @@ def main() -> int:
             continue
 
         mutated = text.replace(old, new, expected)
-        target.write_bytes(mutated.encode("utf-8"))
+        # Stage the mutant in a temporary sibling first, then install it
+        # atomically inside the cleanup-protected block: a staging-write
+        # failure leaves the original target byte-identical, and the finally
+        # below restores the original after the test run regardless.
+        staged = target.with_name(target.name + '.mutant-tmp')
+        staged.write_bytes(mutated.encode("utf-8"))
         try:
+            os.replace(staged, target)
             killed = not run_tests()
         finally:
             target.write_bytes(originals[fname])  # restore BEFORE judging
+            if staged.exists():
+                staged.unlink()
 
         status = "KILLED" if killed else "SURVIVED"
         results.append((mutant_id, status))

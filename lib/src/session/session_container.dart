@@ -160,6 +160,10 @@ class SessionContainer {
   /// case demands the data survive, not vanish. A malformed envelope or
   /// an unsupported version throws [ZuraffaSessionException] — a
   /// recoverable error, never a crash.
+  ///
+  /// The whole envelope is parsed and validated into temporary state before
+  /// the live container is touched, so a malformed entry leaves the existing
+  /// sessions intact rather than partially replacing them.
   void loadFromEnvelope(Map<String, dynamic> envelope) {
     final version = envelope['version'];
     if (version is! int || version > kSessionEnvelopeVersion) {
@@ -174,7 +178,7 @@ class SessionContainer {
         '"sessions" must be an array',
       );
     }
-    _sessions.clear();
+    final parsed = <String, Session>{};
     for (final raw in (rawSessions as List? ?? const [])) {
       if (raw is! Map<String, dynamic>) {
         throw ZuraffaSessionException.malformedEnvelope(
@@ -189,8 +193,11 @@ class SessionContainer {
       }
       final scope = raw['scope'] is String ? raw['scope'] as String : 'default';
       final session = Session.fromJson(rawSession);
-      _sessions[_coordinate(scope, session.type, session.key)] = session;
+      parsed[_coordinate(scope, session.type, session.key)] = session;
     }
+    _sessions
+      ..clear()
+      ..addAll(parsed);
   }
 
   static Map<String, dynamic> _entryWithScope(
