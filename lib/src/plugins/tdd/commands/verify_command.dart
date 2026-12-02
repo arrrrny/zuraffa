@@ -280,6 +280,24 @@ class VerifyCommand extends Command<void> {
             'Aggregate branch gate=${aggregate.label} — the branch passes '
             'only when every feature passes.',
       );
+    // Issue #2333 review: carry each child audit's drift entry into the branch
+    // verdict so a machine consumer reading the JSON envelope can tell WHICH
+    // feature/path needs re-planning. A proof-preflight or traceability drift
+    // exits 3, but without this the branch `drifts` list stays empty and the
+    // envelope has no `fix` — the human output names the feature, the JSON
+    // does not. The child exit codes are untouched; this only enriches the
+    // envelope.
+    final branchDrifts = [
+      for (final outcome in outcomes)
+        if (outcome.drift != null) outcome.drift!,
+    ];
+    if (branchDrifts.isNotEmpty) {
+      _verdict.drifts.addAll(branchDrifts);
+      _verdict.fix =
+          'one or more features need re-planning (traceability / proof '
+          'preflight drift) — re-run `zfa tdd plan <feature>` (or gen / '
+          'make) to refresh the drifted artifacts, then re-verify';
+    }
     // Keep exit 1 for ordinary audit failures and exit 0 for an all-PASS
     // branch; only a genuine drift (traceability / proof preflight) keeps the
     // protocol's drift class, exit 3.
@@ -333,7 +351,10 @@ class VerifyCommand extends Command<void> {
       );
       return _FeatureAuditOutcome(
         gate: MutationGateDecision.notAssessed,
-        exitCode: 3,
+        exitCode: ExitProtocol.drift,
+        drift:
+            'traceability: $featureName — ${drift.reason} '
+            '(re-plan with `zfa tdd plan $featureName`)',
       );
     }
 
@@ -367,7 +388,11 @@ class VerifyCommand extends Command<void> {
       }
       return _FeatureAuditOutcome(
         gate: MutationGateDecision.notAssessed,
-        exitCode: 3,
+        exitCode: ExitProtocol.drift,
+        drift:
+            '${proofDrift.kind}: ${proofDrift.path} — ${proofDrift.detail} '
+            '(restore the receipted bytes by re-running the generating '
+            'verbs: zfa tdd plan / gen / make)',
       );
     }
 
@@ -594,12 +619,19 @@ class _FeatureAuditOutcome {
     required this.exitCode,
     this.usageError,
     this.usageFix,
+    this.drift,
   });
 
   final MutationGateDecision gate;
   final int exitCode;
   final String? usageError;
   final String? usageFix;
+
+  /// Issue #2333 review: the drift detail (proof-preflight / traceability)
+  /// this child audit reported, carried into the branch verdict's `drifts`
+  /// list so the machine-readable envelope names the feature/path that needs
+  /// re-planning. Null when the child reported no drift.
+  final String? drift;
 }
 
 /// The proof preflight (issue #969, T004): re-derives the digests of the

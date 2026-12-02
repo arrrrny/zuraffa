@@ -19,6 +19,7 @@
 // and the discovery/aggregation helpers are pure).
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -164,6 +165,90 @@ void main() {
       expect(BranchGate.aggregate(const []), MutationGateDecision.notAssessed);
     });
   });
+
+  group('branch verdict carries proof/traceability drift (#2333 review)', () {
+    test(
+      'a drifted feature surfaces in the JSON envelope drifts list with a fix',
+      () async {
+        final tmpDir = Directory.systemTemp.createTempSync('bug2333_drift_');
+        addTearDown(() => tmpDir.deleteSync(recursive: true));
+
+        // One feature whose spec.md no longer matches the recorded
+        // traceability hash — a traceability drift (exit 3, re-plan).
+        _writeDriftedFeature(tmpDir, '010-drifted');
+
+        final runner = CliRunner(exitOnCompletion: false);
+        final out = await runner.runCapturing([
+          'tdd',
+          'verify',
+          '--branch',
+          '--json',
+          '--project',
+          tmpDir.path,
+        ]);
+
+        // The branch exits the drift class (3), never an ordinary failure.
+        expect(
+          CliRunner.lastDispatchedExitCode,
+          ExitProtocol.drift,
+          reason: out,
+        );
+
+        final envelope = _lastJsonLine(out);
+        expect(envelope, isNotNull, reason: out);
+        final drifts = (envelope!['drifts'] as List).cast<String>();
+        expect(
+          drifts.any((d) => d.contains('010-drifted')),
+          isTrue,
+          reason: drifts.join('; '),
+        );
+        expect(
+          (envelope['fix'] as String?)?.isNotEmpty ?? false,
+          isTrue,
+          reason: out,
+        );
+      },
+    );
+  });
+}
+
+/// Writes a feature that carries a `tdd/artifacts.json` (so discovery finds
+/// it), a `spec.md`, and a `tdd/traceability.md` whose recorded spec-hash is
+/// all-zeros — guaranteed to mismatch the spec's real hash, so verify reports
+/// a traceability drift before the mutation audit runs.
+void _writeDriftedFeature(Directory root, String name) {
+  final featureDir = Directory(p.join(root.path, 'specs', name));
+  final tddDir = Directory(p.join(featureDir.path, 'tdd'));
+  tddDir.createSync(recursive: true);
+  File(
+    p.join(tddDir.path, 'artifacts.json'),
+  ).writeAsStringSync('{"feature": "$name", "records": []}');
+  File(
+    p.join(featureDir.path, 'spec.md'),
+  ).writeAsStringSync('# Spec $name\n\nFR-1: the system must do the thing.\n');
+  File(p.join(tddDir.path, 'traceability.md')).writeAsStringSync(
+    '# Traceability: $name\n\n'
+    '<!-- tdd:traceability\n'
+    'spec-hash: sha256:${'0' * 64}\n'
+    '-->\n',
+  );
+}
+
+/// The last stdout line parsed as JSON, or null when the output does not end
+/// in a JSON object (the envelope is the final line in `--json` mode).
+Map<String, Object?>? _lastJsonLine(String out) {
+  final lines = out.trim().split('\n');
+  for (var i = lines.length - 1; i >= 0; i--) {
+    final line = lines[i].trim();
+    if (!line.startsWith('{')) continue;
+    try {
+      final decoded = jsonDecode(line);
+      if (decoded is Map<String, Object?>) return decoded;
+    } catch (_) {
+      // not the envelope line — keep scanning upward
+    }
+  }
+  return null;
 }
 
 void _writeArtifacts(Directory root, String parent, String name) {
