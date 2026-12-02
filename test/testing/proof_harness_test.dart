@@ -5,7 +5,7 @@
 //   1. ZfaProofHarness — an isolated ZfaStore + ZfaReactionBus +
 //      VirtualClockProvider + deterministic ZfaContext, with ZfaCostLedger
 //      assertions (test/testing/proof_harness_test.dart, spec 2303).
-//   2. WorldDifferentialGate<T> — the same command stream executed against a
+//   2. DriverDifferentialGate<T> — the same command stream executed against a
 //      reference in-memory world and a target driver world, asserting
 //      identical Result<T, AppFailure> outcomes (differential mismatch
 //      detection).
@@ -113,6 +113,19 @@ class _WidgetDescriptor implements ZorphyEntityDescriptor<_Widget> {
   ) => base.compose(next);
 }
 
+/// A world bound to its own backend value, so a command handed the world can
+/// read that backend — the seam the "each world drives its own backend" test
+/// uses to prove the target backend is actually exercised.
+class _BackendWorld<T> implements ZfaWorld<T> {
+  _BackendWorld({required this.backend});
+
+  final int backend;
+
+  @override
+  Future<Result<T, AppFailure>> run(WorldCommand<T> command, int index) =>
+      command(this);
+}
+
 void main() {
   group('ZfaProofHarness — isolated store, clock, context, cost (2303)', () {
     test('store is isolated per harness and resolves a registered entity', () {
@@ -164,18 +177,27 @@ void main() {
       );
       expect(() => harness.expectCost(cost: 0.5), throwsA(isA<StateError>()));
     });
+
+    test('expectCost tolerates accumulated double rounding', () {
+      final harness = ZfaProofHarness();
+      harness.recordCost(cost: 0.1);
+      harness.recordCost(cost: 0.2);
+      // 0.1 + 0.2 is 0.30000000000000004; the epsilon tolerance accepts 0.3.
+      expect(harness.costSnapshot.cost, closeTo(0.3, 1e-9));
+      expect(() => harness.expectCost(cost: 0.3), returnsNormally);
+    });
   });
 
   group(
-    'WorldDifferentialGate<T> — differential mismatch detection (2303)',
+    'DriverDifferentialGate<T> — differential mismatch detection (2303)',
     () {
       test('identical worlds produce a matched report', () async {
-        final gate = const WorldDifferentialGate<int>();
+        final gate = const DriverDifferentialGate<int>();
         final reference = InMemoryZfaWorld<int>();
         final target = InMemoryZfaWorld<int>();
         final commands = <WorldCommand<int>>[
-          () async => const Result<int, AppFailure>.success(1),
-          () async => const Result<int, AppFailure>.success(2),
+          (_) async => const Result<int, AppFailure>.success(1),
+          (_) async => const Result<int, AppFailure>.success(2),
         ];
 
         final report = await gate.compare(
@@ -190,7 +212,7 @@ void main() {
       });
 
       test('a drifting target is detected as a mismatch', () async {
-        final gate = const WorldDifferentialGate<int>();
+        final gate = const DriverDifferentialGate<int>();
         final reference = InMemoryZfaWorld<int>();
         // The target world returns a different success payload on the 2nd call.
         final target = InMemoryZfaWorld<int>(
@@ -198,8 +220,8 @@ void main() {
               index == 1 ? const Result<int, AppFailure>.success(99) : result,
         );
         final commands = <WorldCommand<int>>[
-          () async => const Result<int, AppFailure>.success(1),
-          () async => const Result<int, AppFailure>.success(2),
+          (_) async => const Result<int, AppFailure>.success(1),
+          (_) async => const Result<int, AppFailure>.success(2),
         ];
 
         final report = await gate.compare(
@@ -214,7 +236,7 @@ void main() {
       });
 
       test('success vs failure across worlds is a mismatch', () async {
-        final gate = const WorldDifferentialGate<int>();
+        final gate = const DriverDifferentialGate<int>();
         final reference = InMemoryZfaWorld<int>();
         final target = InMemoryZfaWorld<int>(
           transform: (index, result) => Result<int, AppFailure>.failure(
@@ -226,7 +248,7 @@ void main() {
           reference: reference,
           target: target,
           commands: <WorldCommand<int>>[
-            () async => const Result<int, AppFailure>.success(1),
+            (_) async => const Result<int, AppFailure>.success(1),
           ],
         );
 
@@ -234,7 +256,7 @@ void main() {
       });
 
       test('identical failures across worlds match', () async {
-        final gate = const WorldDifferentialGate<int>();
+        final gate = const DriverDifferentialGate<int>();
         final failure = AppFailure.timeout(
           message: 'down',
           isRetryable: true,
@@ -247,7 +269,7 @@ void main() {
           reference: reference,
           target: target,
           commands: <WorldCommand<int>>[
-            () async => Result<int, AppFailure>.failure(failure),
+            (_) async => Result<int, AppFailure>.failure(failure),
           ],
         );
 
@@ -257,7 +279,7 @@ void main() {
       test(
         'structurally different failures across worlds are a mismatch',
         () async {
-          final gate = const WorldDifferentialGate<int>();
+          final gate = const DriverDifferentialGate<int>();
           final reference = InMemoryZfaWorld<int>(
             transform: (index, result) => Result<int, AppFailure>.failure(
               AppFailure.timeout(message: 'a', isRetryable: true, code: 'E_A'),
@@ -273,7 +295,7 @@ void main() {
             reference: reference,
             target: target,
             commands: <WorldCommand<int>>[
-              () async => const Result<int, AppFailure>.success(1),
+              (_) async => const Result<int, AppFailure>.success(1),
             ],
           );
 
@@ -283,7 +305,7 @@ void main() {
       );
 
       test('an empty command stream is vacuously matched', () async {
-        final gate = const WorldDifferentialGate<int>();
+        final gate = const DriverDifferentialGate<int>();
         final report = await gate.compare(
           reference: InMemoryZfaWorld<int>(),
           target: InMemoryZfaWorld<int>(),
@@ -291,6 +313,55 @@ void main() {
         );
         expect(report.matched, isTrue);
         expect(report.rows, isEmpty);
+      });
+
+      test('each world drives the command against its own backend', () async {
+        // The command reads the world it is handed, so a target bound to a
+        // different backend diverges from the reference — the report is a
+        // mismatch, proving the target backend was actually exercised.
+        final gate = const DriverDifferentialGate<int>();
+        final reference = _BackendWorld<int>(backend: 1);
+        final target = _BackendWorld<int>(backend: 2);
+        final commands = <WorldCommand<int>>[
+          (world) async => Result<int, AppFailure>.success(
+            (world as _BackendWorld<int>).backend,
+          ),
+        ];
+
+        final report = await gate.compare(
+          reference: reference,
+          target: target,
+          commands: commands,
+        );
+
+        expect(report.matched, isFalse);
+        expect(report.rows.single.reference.getOrNull(), 1);
+        expect(report.rows.single.target.getOrNull(), 2);
+      });
+
+      test('failures differing only in retryability are a mismatch', () async {
+        final gate = const DriverDifferentialGate<int>();
+        final reference = InMemoryZfaWorld<int>(
+          transform: (index, result) => Result<int, AppFailure>.failure(
+            AppFailure.timeout(message: 'down', isRetryable: true, code: 'E'),
+          ),
+        );
+        final target = InMemoryZfaWorld<int>(
+          transform: (index, result) => Result<int, AppFailure>.failure(
+            AppFailure.timeout(message: 'down', isRetryable: false, code: 'E'),
+          ),
+        );
+
+        final report = await gate.compare(
+          reference: reference,
+          target: target,
+          commands: <WorldCommand<int>>[
+            (_) async => const Result<int, AppFailure>.success(1),
+          ],
+        );
+
+        expect(report.matched, isFalse);
+        expect(report.rows.single.matched, isFalse);
       });
     },
   );
@@ -342,6 +413,13 @@ void main() {
       expect((await service.callWithFault(1)).isSuccess, isTrue);
       clock.advance(const Duration(seconds: 2));
       expect((await service.callWithFault(1)).isFailure, isTrue);
+    });
+
+    test('a deadline without an explicit clock is rejected', () {
+      expect(
+        () => FaultInjector(deadline: DateTime.utc(2030, 1, 1)),
+        throwsA(isA<ArgumentError>()),
+      );
     });
 
     test('no fault configured delegates every call', () async {

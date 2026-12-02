@@ -16,14 +16,30 @@ import 'package:zuraffa_core/zuraffa_core.dart';
 /// Configure any of [failOnCall] (1-based call index), [predicate] (over the
 /// request) or [deadline] (a virtual instant, read through [clock]); the first
 /// matching rule fires. With nothing configured, [nextFault] never faults.
+///
+/// A [deadline] requires an explicit [clock]: the schedule is deterministic
+/// only when time is read from an injected clock, never the wall clock, so
+/// supplying a [deadline] without a [clock] throws an [ArgumentError]. The
+/// call-count and predicate schedules need no clock and stay valid without one.
 class FaultInjector {
   /// A schedule with the given call-count, predicate and deadline rules.
+  ///
+  /// Supplying [deadline] without [clock] throws an [ArgumentError] — a
+  /// deadline read from the wall clock is non-deterministic.
   FaultInjector({
     this.failOnCall,
     this.predicate,
     this.deadline,
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now {
+    if (deadline != null && clock == null) {
+      throw ArgumentError(
+        'a deadline schedule requires an explicit clock; pass a '
+        'deterministic clock (e.g. VirtualClockProvider.call) so the '
+        'deadline is not read from the wall clock',
+      );
+    }
+  }
 
   /// The 1-based call index that throws, or `null` to disable call-count rules.
   final int? failOnCall;
@@ -87,6 +103,11 @@ class FaultInjectingDataSource<T> {
   final FaultInjector injector;
 
   /// The next read, or a thrown [AppFailure] when the injector fires.
+  ///
+  /// A data source has no request object, so the injector's [FaultInjector.predicate]
+  /// always sees `null` here — only the call-count and deadline rules can fire
+  /// on a data source. Use [FaultInjectingService] when a predicate over the
+  /// request is needed.
   Future<T> next() async {
     final fault = injector.nextFault(null);
     if (fault != null) throw fault;
