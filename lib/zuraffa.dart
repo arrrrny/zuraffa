@@ -754,6 +754,24 @@ export 'src/plugins/skin/vocabulary/composite_scaffolder.dart';
 // UiVocabularyExportCapability — MCP-discoverable export (FR-006).
 export 'src/plugins/skin/capabilities/ui_vocabulary_export_capability.dart';
 
+// ── v8 Standard Behavioral Services & Providers (issue #2304) ─────────
+// Pure-Dart domain service contracts (`Result<T, AppFailure>` + trailing
+// `ZfaContext`) and concrete driver providers with cooperative cancellation,
+// deadline checks, and typed `AppFailure` mapping.
+export 'src/domain/services/clock_service.dart';
+export 'src/domain/services/random_id_service.dart';
+export 'src/domain/services/crypto_hash_service.dart';
+export 'src/domain/services/device_info_service.dart';
+export 'src/domain/services/session_service.dart';
+export 'src/data/providers/system_clock_provider.dart';
+export 'src/data/providers/uuid_v7_provider.dart';
+export 'src/data/providers/deterministic_id_provider.dart';
+export 'src/data/providers/sha256_crypto_provider.dart';
+export 'src/data/providers/map_i18n_provider.dart';
+export 'src/data/providers/memory_clipboard_provider.dart';
+export 'src/data/providers/platform_env_device_provider.dart';
+export 'src/data/providers/store_session_provider.dart';
+
 // ── Agent runtime — gated behind the dedicated barrel (issue #1344) ──
 // The agent runtime (ui_render, kernel, policy shell, runtime plugin —
 // formerly the specs 023/026/027/028 export sites) is NO LONGER

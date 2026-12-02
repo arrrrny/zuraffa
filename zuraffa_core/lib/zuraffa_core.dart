@@ -65,3 +65,5 @@ export 'src/core/middleware/cache_and_persistence_middleware.dart'
 export 'src/core/cache_sync/zfa_sync_outbox.dart'
     show ZfaSyncOutbox, ZfaSyncEntry;
 export 'src/core/cache_sync/zfa_sync_worker.dart' show ZfaSyncWorker;
+export 'src/core/capability/zfa_capability_descriptor.dart'
+    show ZfaCapabilityDescriptor;
