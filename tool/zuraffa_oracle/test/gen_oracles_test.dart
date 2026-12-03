@@ -128,6 +128,36 @@ void main() {
         isEmpty,
       );
     });
+
+    test('generate keeps an already-authored oracle and logs it', () {
+      final oracleRoot = Directory('${root.path}/tool/zuraffa_oracle')
+        ..createSync(recursive: true);
+      File(
+        '${oracleRoot.path}/gen_oracles.dart',
+      ).writeAsStringSync(genOraclesSource);
+      final caps = Directory('${root.path}/zuraffa/lib/src/capabilities')
+        ..createSync(recursive: true);
+      File('${caps.path}/app_update_adapter.dart').writeAsStringSync('// a');
+      // A hand-authored oracle already exists: the seeder must leave it
+      // byte-for-byte untouched and report the keep, never clobber it.
+      final outDir = Directory('${root.path}/zuraffa/test/capabilities')
+        ..createSync(recursive: true);
+      final existing = File('${outDir.path}/app_update_adapter_test.dart');
+      const authored = '// HAND-AUTHORED — do not regenerate over me\n';
+      existing.writeAsStringSync(authored);
+
+      final result = Process.runSync('dart', [
+        'run',
+        'gen_oracles.dart',
+      ], workingDirectory: oracleRoot.path);
+
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+      expect(
+        result.stdout.toString(),
+        contains('kept app_update_adapter_test.dart (already authored)'),
+      );
+      expect(existing.readAsStringSync(), authored);
+    });
   });
 }
 
