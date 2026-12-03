@@ -13,6 +13,18 @@ import 'package:test/test.dart';
 /// missing, edited or (under `--strict`) extra file under the target `lib/`
 /// is drift and fails the gate with exit code 3.
 ///
+/// The `zuraffa/` package is COMMITTED and byte-locked: the verifier proves
+/// the checkout is byte-identical to what the emitter produces, so a single
+/// hand edit to `zuraffa/lib/` or `zuraffa/pubspec.yaml` fails here.
+///
+/// The Flutter twin (`zuraffa_flutter/`) is NOT committed — it is a build
+/// artifact emitted under `.dart_tool/` (gitignored), so on a fresh checkout
+/// the directory does not exist and verifying a missing tree would report
+/// drift for the wrong reason. The test emits it into a throwaway temp dir
+/// and verifies THAT: two independent emissions must be byte-identical, which
+/// is the determinism claim the twin needs to carry. The committed
+/// `zuraffa/` package is verified in place against the live emitter.
+///
 /// The command runs from `tool/zfa_self_host_gate/` — a hosted-only package
 /// depending on `zuraffa_codegen`. It cannot run from the ROOT package's
 /// context: the root still pins `zuraffa_core` as a path dependency (the
@@ -24,23 +36,98 @@ import 'package:test/test.dart';
 /// here, so this gate is green only against that release.
 ///
 /// The command is the ONLY generator this scaffold uses (ZFA-001 contract:
-/// `lib/` is empty until `emit`). The test never writes into the package.
+/// `lib/` is empty until `emit`). The test never writes into the committed
+/// package.
 void main() {
+  late Directory scratch;
+  late String flutterDir;
+
+  setUp(() {
+    scratch = Directory.systemTemp.createTempSync('zfa_self_host_gate_');
+    flutterDir = p.join(scratch.path, 'zuraffa_flutter');
+  });
+
+  tearDown(() {
+    if (scratch.existsSync()) scratch.deleteSync(recursive: true);
+  });
+
+  /// Runs `zfa <args>` from the hosted gate package and returns the result.
+  Future<ProcessResult> zfa(List<String> args) => Process.run(
+    Platform.resolvedExecutable,
+    <String>['run', 'zuraffa_codegen:zfa', ...args],
+    workingDirectory: p.join(
+      Directory.current.path,
+      'tool',
+      'zfa_self_host_gate',
+    ),
+  );
+
   test(
-    'zfa self-host verify --strict exits 0 (byte-identical to the emitter)',
+    'the Flutter twin emits byte-identically twice (determinism, uncommitted artifact)',
+    () async {
+      // Emit into the scratch dir, hash it, emit again over it, hash again:
+      // a non-deterministic emitter (clock, path, hash-order) would differ.
+      final first = await zfa([
+        'self-host',
+        'emit',
+        '--zuraffa',
+        p.join(scratch.path, 'zuraffa_unused'),
+        '--zuraffa-flutter',
+        flutterDir,
+      ]);
+      expect(first.exitCode, 0, reason: '${first.stdout}\n${first.stderr}');
+      final hashes1 = _treeHashes(flutterDir);
+
+      final second = await zfa([
+        'self-host',
+        'emit',
+        '--zuraffa',
+        p.join(scratch.path, 'zuraffa_unused'),
+        '--zuraffa-flutter',
+        flutterDir,
+      ]);
+      expect(second.exitCode, 0, reason: '${second.stdout}\n${second.stderr}');
+      final hashes2 = _treeHashes(flutterDir);
+
+      expect(hashes1, isNotEmpty, reason: 'the emitter wrote nothing');
+      expect(
+        hashes2,
+        hashes1,
+        reason:
+            'two emissions of zuraffa_flutter differ — the emitter is '
+            'non-deterministic',
+      );
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  test(
+    'zfa self-host verify --strict exits 0 on the committed zuraffa/ package',
     () async {
       final repoRoot = Directory.current.path;
-      final result = await Process.run(Platform.resolvedExecutable, <String>[
-        'run',
-        'zuraffa_codegen:zfa',
+      // Emit the (uncommitted) Flutter twin into this test's own scratch
+      // first: setUp mints a fresh dir per test, so nothing from the
+      // determinism test carries over, and verifying an empty tree would
+      // report drift for the wrong reason.
+      final emit = await zfa([
+        'self-host',
+        'emit',
+        '--zuraffa',
+        p.join(scratch.path, 'zuraffa_unused'),
+        '--zuraffa-flutter',
+        flutterDir,
+      ]);
+      expect(emit.exitCode, 0, reason: '${emit.stdout}\n${emit.stderr}');
+
+      final result = await zfa([
         'self-host',
         'verify',
         '--strict',
         '--zuraffa',
         p.join(repoRoot, 'zuraffa'),
         '--zuraffa-flutter',
-        p.join(repoRoot, '.dart_tool', 'zfa_self_host', 'zuraffa_flutter'),
-      ], workingDirectory: p.join(repoRoot, 'tool', 'zfa_self_host_gate'));
+        flutterDir,
+      ]);
 
       final stdout = (result.stdout as String).trim();
       final stderr = (result.stderr as String).trim();
@@ -53,8 +140,7 @@ void main() {
             'stdout:\n$stdout\n'
             'stderr:\n$stderr\n'
             'fix: run `dart run zuraffa_codegen:zfa self-host emit '
-            '--zuraffa zuraffa --zuraffa-flutter '
-            '.dart_tool/zfa_self_host/zuraffa_flutter` to regenerate',
+            '--zuraffa zuraffa --zuraffa-flutter <dir>` to regenerate',
       );
       expect(
         stdout,
@@ -64,4 +150,17 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 5)),
   );
+}
+
+/// SHA-256 of every file under [root], keyed by relative path.
+Map<String, String> _treeHashes(String root) {
+  final out = <String, String>{};
+  final dir = Directory(root);
+  if (!dir.existsSync()) return out;
+  for (final entity in dir.listSync(recursive: true)) {
+    if (entity is! File) continue;
+    final rel = p.relative(entity.path, from: root);
+    out[rel] = entity.readAsStringSync();
+  }
+  return out;
 }
