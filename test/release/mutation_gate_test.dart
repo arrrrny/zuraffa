@@ -1,7 +1,3 @@
-import 'dart:io';
-
-import 'package:test/test.dart';
-
 /// Meta-gate for `scripts/mutation_gate.sh` (ZFA-001, arrrrrny/zuraffa#2325; unified shape from zuraffa_core PR #68).
 ///
 /// The entire "100% mutant free" claim rests on this one script refusing to pass.
@@ -17,6 +13,18 @@ import 'package:test/test.dart';
 /// requires every scoped `<file>` to appear as a `classname="…"` there (or as a
 /// `0 / 0` row in the HTML report), and binds the report pair to the exact commit
 /// under review through `mutation-out/mutation-run.head`.
+///
+/// The suite spawns real bash/git children, so it takes the `e2e` weight tag
+/// (kept off the dart_core fast lane, #1510) and the `spawn` budget tag
+/// (8x/240s ceiling, #1994) — without them the tier-integrity census (B5/B12)
+/// flags the file and the fast lane kills it mid-setup.
+@Tags(['e2e', 'spawn'])
+library;
+
+import 'dart:io';
+
+import 'package:test/test.dart';
+
 void main() {
   final gateScript = File('scripts/mutation_gate.sh').absolute.path;
 
