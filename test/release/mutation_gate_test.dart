@@ -17,6 +17,7 @@ import 'package:test/test.dart';
 /// requires every scoped `<file>` to appear as a `classname="…"` there (or as a
 /// `0 / 0` row in the HTML report), and binds the report pair to the exact commit
 /// under review through `mutation-out/mutation-run.head`.
+@Tags(['e2e', 'spawn'])
 void main() {
   final gateScript = File('scripts/mutation_gate.sh').absolute.path;
 
