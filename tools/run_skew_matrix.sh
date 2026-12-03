@@ -130,7 +130,7 @@ dependency_overrides:
   # defines, so the consumer's build script fails to compile (#1937).
   source_helper: ">=1.3.10 <1.4.0"
 YAML
-  # zorphy >= 3.0.0-dev.10 claims colocated `.g.dart` outputs itself; leaving
+  # zorphy >= 3.0.2 claims colocated `.g.dart` outputs itself; leaving
   # source_gen's transitively-applied combining builder enabled makes the two
   # claim the same file and build_runner aborts with "outputs collide".
   cat > "$dest/build.yaml" <<'BUILDYAML'

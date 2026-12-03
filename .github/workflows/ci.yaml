@@ -11,6 +11,13 @@ env:
   java_version: "21.x"
   dart_sdk_version: ">=3.0.0 <4.0.0"
 
+# Only the newest run per ref survives: a rebase/re-push to a PR branch cancels
+# that branch's earlier queued sweep, so superseded heads never pile up and eat
+# the concurrency allowance (unified with zuraffa_core PR #68 / zorphy's rule).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   dart_core:
     # 45 (was 30): the fast suite outgrew the old budget — the #1629 run was
@@ -90,6 +97,225 @@ jobs:
             echo "== parallel correctness round $i =="
             dart test test/regression/parallel_isolation_overlap_test.dart --concurrency=2 || exit 1
           done
+
+  self_host_gate:
+    # ZFA-001 (arrrrny/zuraffa#2325): the emitted Layer 3 package under
+    # `zuraffa/` is generator-owned. This job holds the three release gates
+    # that prove it: the runtime dependency boundary, strict byte-determinism
+    # against `zfa self-host verify --strict`, the no-Impl naming scan, and the
+    # 100% mutation kill gate (TDD pairing + strict). The two `tool/` packages
+    # are resolvers: the gate package depends on the hosted `zuraffa_codegen`
+    # (never the root graph's path core), and the oracle package runs the
+    # hand-authored tests against the emitted package as a real consumer.
+    # scripts/local_ci.sh reads this workflow at runtime and reproduces it.
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configuring Dart environment
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: "3.13.3"
+      - name: "Get dependencies (root)"
+        run: dart pub get --enforce-lockfile --no-example
+      - name: "Get dependencies (gate + oracle resolvers)"
+        run: |
+          (cd tool/zfa_self_host_gate && dart pub get)
+          (cd tool/zuraffa_oracle && dart pub get)
+      - name: "Emit self-host reference packages"
+        # The byte-determinism test verifies the checked-in `zuraffa/` tree
+        # AND a `zuraffa_flutter` reference package under `.dart_tool`. Nothing
+        # else creates that scratch package, so a clean checkout would fail
+        # `verify --strict` with every flutter file reported missing (drift,
+        # exit 3). Emit both reference packages into `.dart_tool` so the
+        # checked-in `zuraffa/` stays unchanged for the comparison.
+        working-directory: tool/zfa_self_host_gate
+        run: >-
+          dart run zuraffa_codegen:zfa self-host emit
+          --zuraffa ../../.dart_tool/zfa_self_host/zuraffa
+          --zuraffa-flutter ../../.dart_tool/zfa_self_host/zuraffa_flutter
+      - name: "Release tests: dependency boundary, byte determinism, no-Impl scan"
+        # `--preset=all` lifts dart_test.yaml's default `exclude_tags: slow`
+        # so the two heavy release suites (self_host_byte_determinism,
+        # mutation_gate — both `slow`+`e2e`+`spawn`) still run HERE: the
+        # preset runs every tier, which is exactly what a release gate wants.
+        run: dart test test/release --preset=all --concurrency=1
+      - name: "Oracle suite (hand-authored tests against the emitted package)"
+        run: cd tool/zuraffa_oracle && dart test ../../zuraffa/test
+      # The 100% mutation gate is the sharded `mutation_gate_shards` +
+      # `mutation_gate` aggregate pair below (unified shape from zuraffa_core
+      # PR #68 / zorphy #415): the sweep is diff-gated and too costly to run
+      # inline here.
+
+  mutation_gate_shards:
+    # ZFA-001: the 100% mutation gate over the emitted Layer 3 facade
+    # (`zuraffa/lib/**`, scoped by `mutation-scope.xml`). Sharded 6-way like
+    # the fleet: each shard sweeps its slice of the scope with the real
+    # `mutation_test` engine and gates its own report; the aggregate job
+    # below unions the shard evidence and proves it covers the scope exactly.
+    # Only a PR that can change the verdict pays for the sweep (diff-gated).
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    env:
+      SHARD_COUNT: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The gate diffs the PR against its merge base, so the full history
+          # (both the base branch tip and the PR commits) must be present.
+          fetch-depth: 0
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: "3.13.3"
+      - name: "Get dependencies (root + oracle resolver)"
+        # mutation_test runs from the root; the sweep's test command runs the
+        # oracle suite from tool/zuraffa_oracle (the emitted package is
+        # byte-locked and carries no `test` dev dep of its own).
+        run: |
+          dart pub get --enforce-lockfile --no-example
+          (cd tool/zuraffa_oracle && dart pub get)
+      - name: Determine whether the mutation sweep is required
+        id: mutation_scope
+        # `github.base_ref` is set only for pull_request events. It reaches
+        # the script through `env:` (never an inline `${{ }}` expansion, which
+        # zizmor flags as template-injection), and an empty value — a push to
+        # master or a workflow_dispatch — skips the sweep: the gate diffs a PR
+        # against its base, so there is nothing to scope without a PR base.
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -z "$BASE_REF" ]; then
+            echo "no PR base (push/dispatch) — mutation sweep not required"
+            echo "required=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only "origin/$BASE_REF"...HEAD)"
+          if printf '%s\n' "$changed" | grep -Eq \
+              '^(zuraffa/lib/|zuraffa/test/|tool/zuraffa_oracle/|mutation-scope\.xml$|scripts/mutation_gate\.sh$)'; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "required=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Emit shard sweep config
+        if: steps.mutation_scope.outputs.required == 'true'
+        run: |
+          bash scripts/mutation_gate.sh \
+            --emit-shard-config "${{ matrix.shard }}/$SHARD_COUNT" \
+            shard-config.xml
+      - name: Scoped mutation sweep (shard ${{ matrix.shard }}/$SHARD_COUNT)
+        if: steps.mutation_scope.outputs.required == 'true'
+        run: |
+          rm -rf shard-out
+          dart run mutation_test -f all -o shard-out shard-config.xml
+          git rev-parse HEAD > shard-out/mutation-run.head
+          # A shard owning ONLY zero-mutant files may leave report files
+          # unwritten (mutation_test records mutants, not files); synthesize
+          # the empty xunit + HTML 0/0 rows the gate's waiver accepts. A
+          # non-zero dart exit (red baseline suite) fails this step BEFORE
+          # here — it is never masked by the fallback.
+          if [ ! -f shard-out/mutation-test.xunit.xml ]; then
+            printf '<?xml version="1.0" encoding="UTF-8"?>\n<testsuites/>\n' \
+              > shard-out/mutation-test.xunit.xml
+          fi
+          if [ ! -f shard-out/mutation-test-report.html ]; then
+            {
+              echo '<html><body><table><tbody>'
+              grep -o '<file>[^<]*</file>' shard-config.xml \
+                | sed 's:^<file>\(.*\)</file>$:\1:' \
+                | while IFS= read -r f; do
+                    # ONE format string: bash printf takes only the first
+                    # argument as the format and ignores the rest, so a
+                    # concatenated form silently emits rows with no path and
+                    # no 0 / 0 cells (a zero-mutant shard would then fail the
+                    # gate instead of passing its waiver).
+                    printf '<tr><td width="60%%" class="FileLink"><a href="%s.html">%s</a></td><td class="ItemReportHigh" width="10%%">0 / 0</td><td class="ItemReportHigh" width="10%%">0 / 0</td></tr>\n' "$f" "$f"
+                  done
+              echo '</tbody></table></body></html>'
+            } > shard-out/mutation-test-report.html
+          fi
+          # Shard ownership manifest for the aggregate union check. The
+          # <file> tags are stripped so the union is directly comparable to
+          # the scope manifest (which is stripped the same way below).
+          grep -o '<file>[^<]*</file>' shard-config.xml \
+            | sed 's:^<file>\(.*\)</file>$:\1:' | LC_ALL=C sort \
+            > shard-out/mutation-shard-files
+      - name: 100% mutation gate (shard ${{ matrix.shard }}/$SHARD_COUNT)
+        if: steps.mutation_scope.outputs.required == 'true'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          bash scripts/mutation_gate.sh \
+            --base "origin/$BASE_REF" --head HEAD \
+            --report shard-out/mutation-test.xunit.xml \
+            --require-report \
+            --shard "${{ matrix.shard }}/$SHARD_COUNT"
+      - name: Summarize shard survivors (always)
+        if: always() && steps.mutation_scope.outputs.required == 'true'
+        run: bash scripts/summarize_mutation_survivors.sh 'shard-out/*.xunit.xml'
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.mutation_scope.outputs.required == 'true'
+        with:
+          name: mutation-shard-${{ matrix.shard }}
+          path: shard-out
+
+  mutation_gate:
+    needs: mutation_gate_shards
+    runs-on: ubuntu-latest
+    env:
+      # Single source of the shard count — mirrors mutation_gate_shards'
+      # SHARD_COUNT so the aggregate's completeness check cannot drift.
+      SHARD_COUNT: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Determine whether the mutation sweep is required
+        id: mutation_scope
+        # Mirrors the shard job's scope step: `github.base_ref` arrives via
+        # `env:` (no inline expansion) and an empty value means no sweep ran,
+        # so there are no shard artifacts to download or aggregate.
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -z "$BASE_REF" ]; then
+            echo "no PR base (push/dispatch) — nothing to aggregate"
+            echo "required=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only "origin/$BASE_REF"...HEAD)"
+          if printf '%s\n' "$changed" | grep -Eq \
+              '^(zuraffa/lib/|zuraffa/test/|tool/zuraffa_oracle/|mutation-scope\.xml$|scripts/mutation_gate\.sh$)'; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "required=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.mutation_scope.outputs.required == 'true'
+        with:
+          pattern: mutation-shard-*
+          path: shard-reports
+      - name: Aggregate shard evidence (union == scope, reports fresh)
+        if: steps.mutation_scope.outputs.required == 'true'
+        run: |
+          set -euo pipefail
+          head_now="$(git rev-parse HEAD)"
+          count=0
+          for d in shard-reports/mutation-shard-*/; do
+            [ "$(tr -d '[:space:]' < "$d/mutation-run.head")" = "$head_now" ] \
+              || { echo "stale shard report in $d"; exit 1; }
+            count=$((count + 1))
+          done
+          [ "$count" -eq "$SHARD_COUNT" ] \
+            || { echo "expected $SHARD_COUNT shard artifacts, found $count"; exit 1; }
+          cat shard-reports/mutation-shard-*/mutation-shard-files | LC_ALL=C sort > shard-union.txt
+          grep -o '<file>[^<]*</file>' mutation-scope.xml \
+            | sed 's:^<file>\(.*\)</file>$:\1:' | LC_ALL=C sort > scope-files.txt
+          diff scope-files.txt shard-union.txt \
+            || { echo "shard union does not cover the scope manifest exactly"; exit 1; }
+          echo "mutation_gate: shards consistent — $SHARD_COUNT reports cover all $(wc -l < scope-files.txt) scoped files"
 
   proof_smoke:
     # Issue #807 (proof-carrying generation): generate a sandbox project,
