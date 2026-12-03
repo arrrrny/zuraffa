@@ -69,19 +69,13 @@ void main() {
       expect(pubspec, contains('  zorphy: ^3.0.2'));
       expect(pubspec, contains('  zorphy_annotation: ^3.0.2'));
 
-      final lock = File('pubspec.lock').readAsStringSync();
+      final lock = loadYaml(File('pubspec.lock').readAsStringSync()) as Map;
+      final packages = lock['packages'] as Map;
       for (final package in ['zorphy', 'zorphy_annotation']) {
-        expect(lock, contains('  $package:\n'), reason: '$package lock entry');
-        expect(
-          lock,
-          contains('version: "3.0.2"'),
-          reason: '$package lock version',
-        );
-        expect(
-          lock,
-          contains('source: hosted'),
-          reason: '$package lock source',
-        );
+        final entry = packages[package] as Map?;
+        expect(entry, isNotNull, reason: '$package lock entry');
+        expect(entry!['version'], '3.0.2', reason: '$package lock version');
+        expect(entry['source'], 'hosted', reason: '$package lock source');
       }
     });
 

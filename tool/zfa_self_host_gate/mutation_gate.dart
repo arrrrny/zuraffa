@@ -25,8 +25,12 @@ import 'package:zuraffa_codegen/src/mutation/mutation_gate.dart';
 /// The emitted Layer 3 package this gate audits (relative to the repo root).
 const String kRepoRoot = 'zuraffa';
 
-/// TDD pairing is held on emitted sources; mutants are deliberately scoped
-/// to the hand-authored oracle tests, whose assertions must die under mutation.
+/// TDD pairing is held on emitted sources (`lib/src`) — every emitted
+/// `lib/src/**/*.dart` must have a paired `test/**_test.dart` mirror. This is
+/// the PAIRING scope only; the mutation scope is the emitted runtime sources
+/// declared by `<targets>` in `mutation-test.xml` (`lib/src/capabilities`), so
+/// a 100% kill proves the oracle suite detects a regression in the emitted
+/// adapters rather than merely that editing a test file breaks it.
 const List<String> kPairingSourceDirs = ['lib/src'];
 
 /// The config the published gate parses (`<targets>` + `<test-command>`),

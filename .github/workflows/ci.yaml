@@ -115,6 +115,18 @@ jobs:
         run: |
           (cd tool/zfa_self_host_gate && dart pub get)
           (cd tool/zuraffa_oracle && dart pub get)
+      - name: "Emit self-host reference packages"
+        # The byte-determinism test verifies the checked-in `zuraffa/` tree
+        # AND a `zuraffa_flutter` reference package under `.dart_tool`. Nothing
+        # else creates that scratch package, so a clean checkout would fail
+        # `verify --strict` with every flutter file reported missing (drift,
+        # exit 3). Emit both reference packages into `.dart_tool` so the
+        # checked-in `zuraffa/` stays unchanged for the comparison.
+        working-directory: tool/zfa_self_host_gate
+        run: >-
+          dart run zuraffa_codegen:zfa self-host emit
+          --zuraffa ../../.dart_tool/zfa_self_host/zuraffa
+          --zuraffa-flutter ../../.dart_tool/zfa_self_host/zuraffa_flutter
       - name: "Release tests: dependency boundary, byte determinism, no-Impl scan"
         run: dart test test/release --concurrency=1
       - name: "Oracle suite (hand-authored tests against the emitted package)"

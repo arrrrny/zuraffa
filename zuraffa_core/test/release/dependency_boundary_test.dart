@@ -42,13 +42,21 @@ void main() {
 
     final lock = File('pubspec.lock').readAsStringSync();
     for (final package in ['zorphy', 'zorphy_annotation']) {
-      expect(lock, contains('  $package:\n'), reason: '$package lock entry');
+      // Scope the version/source assertions to THIS package's block so a
+      // split resolution (one package at 3.0.2, the other drifted) fails.
+      final block =
+          RegExp(
+            '^  $package:\\n((?:    .*\\n?)*)',
+            multiLine: true,
+          ).firstMatch(lock)?.group(1) ??
+          '';
+      expect(block, isNotEmpty, reason: '$package lock entry');
       expect(
-        lock,
+        block,
         contains('version: "3.0.2"'),
         reason: '$package lock version',
       );
-      expect(lock, contains('source: hosted'), reason: '$package lock source');
+      expect(block, contains('source: hosted'), reason: '$package lock source');
     }
   });
 
