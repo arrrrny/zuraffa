@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  mutation-scope.xml: the 100% mutation gate sweep config (ZFA-001,
+  arrrrny/zuraffa#2325; the fleet pattern shared with zuraffa_core ZFC-017
+  and zorphy #415/#423).
+
+  Scope: the emitted Layer 3 facade zuraffa/lib plus the hand-authored
+  oracle tool/zuraffa_oracle. Every emitted lib source is pure-unit and
+  mutation-testable; the oracle is the only hand-written logic. As the
+  facade grows (ZFA-003 persistence adapters and after) every new source
+  MUST be added here in the same change:
+  test/release/mutation_scope_inventory_test.dart fails closed on a source
+  the manifest does not list.
+
+  The emitted package is byte-locked and carries no test dev dependency, so
+  its tests live in zuraffa/test and run through the tool/zuraffa_oracle
+  resolver package. The sweep test command therefore runs FROM the oracle.
+
+  Run from the repo root:
+    dart run mutation_test -f all -o mutation-out mutation-scope.xml
+-->
+<mutations version="1.2">
+  <files>
+    <file>zuraffa/lib/zuraffa.dart</file>
+    <file>zuraffa/lib/src/capabilities/app_update_adapter.dart</file>
+    <file>zuraffa/lib/src/capabilities/biometrics_adapter.dart</file>
+    <file>zuraffa/lib/src/capabilities/clipboard_adapter.dart</file>
+    <file>zuraffa/lib/src/capabilities/device_adapter.dart</file>
+    <file>zuraffa/lib/src/capabilities/i18n_adapter.dart</file>
+    <file>zuraffa/lib/src/capabilities/mcp_adapter.dart</file>
+    <file>zuraffa/lib/src/capabilities/secure_storage_adapter.dart</file>
+    <file>zuraffa/lib/src/capabilities/session_adapter.dart</file>
+    <file>zuraffa/lib/src/capabilities/share_adapter.dart</file>
+    <file>tool/zuraffa_oracle/gen_oracles.dart</file>
+  </files>
+  <commands>
+    <!--
+      The oracle suite is the only coverage for the emitted package: the
+      package is byte-locked with no `test` dev dep, so the tests run from
+      the resolver package that depends on it. mutation_test counts a
+      non-zero exit as "mutant killed", so an empty selection would report
+      100% over nothing — the oracle suite MUST select tests (36 today).
+    -->
+    <command group="test" expected-return="0" working-directory="tool/zuraffa_oracle" timeout="120">dart test test ../../zuraffa/test</command>
+  </commands>
+  <!-- failure="100": the tool itself fails the run below a 100% kill rate. -->
+  <threshold failure="100">
+    <rating over="99" name="A"/>
+  </threshold>
+</mutations>

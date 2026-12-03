@@ -35,8 +35,13 @@ import 'package:zuraffa/zuraffa.dart';
 
 const String repoRoot = '.';
 
-/// This file — skipped by both sweeps (see the library comment).
-const String kSelfFile = 'test/core/no_impl_naming_scan_test.dart';
+/// These files — skipped by both sweeps (see the library comment). The
+/// release twin (ZFA-001, issue #2325) holds the EMITTER'S output to the
+/// same rule and carries the same banned shapes as test inputs.
+const Set<String> kRuleFiles = {
+  'test/core/no_impl_naming_scan_test.dart',
+  'test/release/no_impl_naming_scan_test.dart',
+};
 
 /// Directories the sweep holds to the rule (issue #2196 acceptance:
 /// lib/, bin/, test/, example/, examples/).
@@ -106,7 +111,7 @@ void main() {
       var scanned = 0;
       for (final dir in kScannedDirs) {
         for (final file in _dartFilesUnder(dir)) {
-          if (_normalized(file.path) == kSelfFile) continue;
+          if (kRuleFiles.contains(_normalized(file.path))) continue;
           scanned++;
           if (_implClassDecl.hasMatch(file.readAsStringSync())) {
             offenders.add(_normalized(file.path));
@@ -132,7 +137,7 @@ void main() {
       var scanned = 0;
       for (final dir in kScannedDirs) {
         for (final file in _dartFilesUnder(dir)) {
-          if (_normalized(file.path) == kSelfFile) continue;
+          if (kRuleFiles.contains(_normalized(file.path))) continue;
           scanned++;
           if (_implFileToken.hasMatch(p.basename(file.path))) {
             offenders.add(_normalized(file.path));

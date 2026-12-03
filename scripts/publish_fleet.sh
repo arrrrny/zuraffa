@@ -89,6 +89,7 @@ fi
 # examples excluded). Order is recomputed topologically below.
 INVENTORY=$(cat <<'EOF'
 zuraffa|zuraffa|pubspec.yaml
+zuraffa_core|zuraffa|zuraffa_core/pubspec.yaml
 zuraffa_agent|zuraffa_agent|pubspec.yaml
 zuraffa_agent_platform_interface|zuraffa_agent|packages/zuraffa_agent_platform_interface/pubspec.yaml
 zuraffa_agent_android|zuraffa_agent|packages/zuraffa_agent_android/pubspec.yaml
@@ -157,6 +158,7 @@ EOF
 
 # dependency edges: pkg|dep (fleet deps only, from the inventory pubspecs)
 EDGES=$(cat <<'EOF'
+zuraffa|zuraffa_core
 zuraffa_agent|zuraffa
 zuraffa_agent_platform_interface|zuraffa_agent
 zuraffa_agent_android|zuraffa_agent

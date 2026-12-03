@@ -1,0 +1,19 @@
+# ZFA-001 (issue #2325) — the hand-authored specification ORACLE for the
+# emitted Layer 3 package.
+#
+# The emitted `zuraffa/` package is generator-owned and byte-locked by
+# `zfa self-host verify --strict`: its pubspec and lib/ cannot carry a single
+# hand-written line (the gate rejects any edit). So the oracle tests cannot
+# live inside it, and the repo root cannot depend on it (both are `name:
+# zuraffa`). This package is the independent oracle the epic defines: it
+# path-depends on the emitted package and runs the paired `test/**` against
+# it as a real consumer.
+name: zuraffa_oracle
+publish_to: none
+environment:
+  sdk: ^3.11.0
+dependencies:
+  zuraffa:
+    path: ../../zuraffa
+dev_dependencies:
+  test: ^1.32.0
