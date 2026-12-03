@@ -13,11 +13,17 @@ void main() {
         ..sort((a, b) => a.path.compareTo(b.path));
   for (final f in files) {
     final stem = f.path.split('/').last.replaceAll('.dart', '');
-    final src = f.readAsStringSync();
-    final cls = RegExp(
-      r'final class (Zfa\w+Adapter)',
-    ).firstMatch(src)!.group(1)!;
     final cap = stem.replaceAll('_adapter', '');
+    // Derive the expected public class name from a FIXED capability→class
+    // spec (`<cap>` → `Zfa<Camel(cap)>Adapter`), never by regex-matching the
+    // emitted source: an emitter rename must fail the oracle, not silently
+    // update the expected contract. The current names follow this convention
+    // (`app_update` → `ZfaAppUpdateAdapter`, `i18n` → `ZfaI18nAdapter`).
+    final camel = cap
+        .split('_')
+        .map((w) => w.isEmpty ? w : '${w[0].toUpperCase()}${w.substring(1)}')
+        .join();
+    final cls = 'Zfa${camel}Adapter';
     final out =
         '''
 import 'dart:io';

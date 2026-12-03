@@ -30,7 +30,7 @@ void main() {
     'zfa self-host verify --strict exits 0 (byte-identical to the emitter)',
     () async {
       final repoRoot = Directory.current.path;
-      final result = await Process.run('dart', <String>[
+      final result = await Process.run(Platform.resolvedExecutable, <String>[
         'run',
         'zuraffa_codegen:zfa',
         'self-host',

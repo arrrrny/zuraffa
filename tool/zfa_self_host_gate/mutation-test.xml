@@ -4,12 +4,17 @@
   the audit, `<test-command>` is run from the repo root (zuraffa/) for every
   mutant. 100.0% target: `--strict` requires 0 survivors and full TDD pairing.
 
+  The mutation target is the EMITTED runtime sources (`lib/src/capabilities`),
+  never the oracle test files: a 100% kill must prove the oracle suite detects
+  a regression in the emitted adapters, not merely that editing a test breaks
+  it. `sourceDirs` in mutation_gate.dart stays pairing-only (`lib/src`).
+
   The oracle resolver is tool/zuraffa_oracle (the emitted pubspec cannot carry
   a `test` dev dep — it is byte-locked by `zfa self-host verify --strict`).
 -->
 <mutation-scope>
   <targets>
-    <target>test/capabilities</target>
+    <target>lib/src/capabilities</target>
   </targets>
   <test-command>cd ../tool/zuraffa_oracle && dart test ../../zuraffa/test</test-command>
 </mutation-scope>
