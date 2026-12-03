@@ -15,9 +15,13 @@ import 'package:test/test.dart';
 ///
 /// The command runs from `tool/zfa_self_host_gate/` — a hosted-only package
 /// depending on `zuraffa_codegen`. It cannot run from the ROOT package's
-/// context: the root pins `zuraffa_core` as a path dependency while every
+/// context: the root still pins `zuraffa_core` as a path dependency (the
+/// in-repo kernel; its hosted migration is arrrrny/zuraffa#2335) while every
 /// published `zuraffa_codegen` depends on the hosted one, and pub refuses
-/// one package sourced two ways in a graph.
+/// one package sourced two ways in a graph. The resolver pins the codegen
+/// release whose emitter defaults to `zuraffa_core 8.0.0-dev.3`
+/// (arrrrny/zuraffa_codegen#111) — dev.4 re-emits dev.1 and reports drift
+/// here, so this gate is green only against that release.
 ///
 /// The command is the ONLY generator this scaffold uses (ZFA-001 contract:
 /// `lib/` is empty until `emit`). The test never writes into the package.

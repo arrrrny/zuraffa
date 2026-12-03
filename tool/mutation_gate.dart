@@ -2,8 +2,9 @@
 //
 // This wrapper resolves the gate from `tool/zfa_self_host_gate/`, the hosted
 // package that depends on `zuraffa_codegen` without mixing it into the root
-// package's bootstrapping path dependency. The implementation is delegated
-// entirely to the published zuraffa_codegen mutation library.
+// package's graph (the root still carries the path-sourced kernel — see
+// arrrrny/zuraffa#2335). The implementation is delegated entirely to the
+// published zuraffa_codegen mutation library.
 import 'dart:io';
 
 Future<void> main(List<String> args) async {
