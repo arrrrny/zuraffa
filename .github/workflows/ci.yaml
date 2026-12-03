@@ -179,7 +179,7 @@ jobs:
           base="origin/${{ github.base_ref }}"
           changed="$(git diff --name-only "$base"...HEAD)"
           if printf '%s\n' "$changed" | grep -Eq \
-              '^(zuraffa/lib/|mutation-scope\.xml$|scripts/mutation_gate\.sh$)'; then
+              '^(zuraffa/lib/|tool/zuraffa_oracle/|mutation-scope\.xml$|scripts/mutation_gate\.sh$)'; then
             echo "required=true" >> "$GITHUB_OUTPUT"
           else
             echo "required=false" >> "$GITHUB_OUTPUT"
@@ -260,7 +260,7 @@ jobs:
           base="origin/${{ github.base_ref }}"
           changed="$(git diff --name-only "$base"...HEAD)"
           if printf '%s\n' "$changed" | grep -Eq \
-              '^(zuraffa/lib/|mutation-scope\.xml$|scripts/mutation_gate\.sh$)'; then
+              '^(zuraffa/lib/|tool/zuraffa_oracle/|mutation-scope\.xml$|scripts/mutation_gate\.sh$)'; then
             echo "required=true" >> "$GITHUB_OUTPUT"
           else
             echo "required=false" >> "$GITHUB_OUTPUT"

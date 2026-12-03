@@ -38,26 +38,40 @@ void main() {
   group(
     'mutation scope inventory (ZFA-001, arrrrrny/zuraffa#2325; unified shape from zuraffa_core PR #68)',
     () {
-      test('every lib/**/*.dart source is a mutation-scope member', () {
-        final libFiles = Directory('zuraffa/lib')
-            .listSync(recursive: true)
-            .whereType<File>()
-            .where((file) => file.path.endsWith('.dart'))
-            .map((file) => file.path.replaceAll(r'\', '/'))
-            .toSet();
-        final scoped = scopedTargets(
-          File('mutation-scope.xml').readAsStringSync(),
-        );
+      test(
+        'every lib/**/*.dart and oracle source is a mutation-scope member',
+        () {
+          final libFiles = Directory('zuraffa/lib')
+              .listSync(recursive: true)
+              .whereType<File>()
+              .where((file) => file.path.endsWith('.dart'))
+              .map((file) => file.path.replaceAll(r'\', '/'))
+              .toSet();
+          final oracleFiles = Directory('tool/zuraffa_oracle')
+              .listSync(recursive: true)
+              .whereType<File>()
+              .where((file) => file.path.endsWith('.dart'))
+              .where((file) => !file.path.contains('/.dart_tool/'))
+              .map((file) => file.path.replaceAll(r'\', '/'))
+              .toSet();
+          final scoped = scopedTargets(
+            File('mutation-scope.xml').readAsStringSync(),
+          );
 
-        expect(
-          missingFromScope(libFiles: libFiles, scoped: scoped),
-          isEmpty,
-          reason:
-              'AGENTS.md: every new lib/**/*.dart source must be added to '
-              'mutation-scope.xml in the PR that adds it. A file missing here is '
-              'never swept, so its mutants are neither killed nor reported.',
-        );
-      });
+          expect(
+            missingFromScope(
+              libFiles: libFiles.union(oracleFiles),
+              scoped: scoped,
+            ),
+            isEmpty,
+            reason:
+                'AGENTS.md: every new lib source and every hand-authored '
+                'oracle source must be added to mutation-scope.xml in the PR '
+                'that adds it. A file missing here is never swept, so its '
+                'mutants are neither killed nor reported.',
+          );
+        },
+      );
 
       test('no manifest entry is a ghost', () {
         final scoped = scopedTargets(
