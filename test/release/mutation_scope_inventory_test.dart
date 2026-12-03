@@ -39,7 +39,7 @@ void main() {
     'mutation scope inventory (ZFA-001, arrrrrny/zuraffa#2325; unified shape from zuraffa_core PR #68)',
     () {
       test(
-        'every lib/**/*.dart and oracle source is a mutation-scope member',
+        'every lib/**/*.dart and oracle non-test source is a mutation-scope member',
         () {
           final libFiles = Directory('zuraffa/lib')
               .listSync(recursive: true)
@@ -47,11 +47,16 @@ void main() {
               .where((file) => file.path.endsWith('.dart'))
               .map((file) => file.path.replaceAll(r'\', '/'))
               .toSet();
+          // Hand-authored oracle SOURCES only. A test file is never a
+          // mutation target (the fleet's manifests list sources, never tests
+          // — mutating a test's own assertions is circular): the oracle
+          // suite's sensitivity is proven by the sweep over zuraffa/lib.
           final oracleFiles = Directory('tool/zuraffa_oracle')
               .listSync(recursive: true)
               .whereType<File>()
               .where((file) => file.path.endsWith('.dart'))
               .where((file) => !file.path.contains('/.dart_tool/'))
+              .where((file) => !file.path.contains('/test/'))
               .map((file) => file.path.replaceAll(r'\', '/'))
               .toSet();
           final scoped = scopedTargets(
