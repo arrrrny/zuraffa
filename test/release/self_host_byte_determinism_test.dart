@@ -1,8 +1,10 @@
 /// Weight class: each case spawns a real `dart run` of the hosted
 /// generator, so the suite takes the `e2e` weight tag (off the dart_core
-/// fast lane, #1510) and the `spawn` budget tag (8x/240s ceiling, #1994).
-/// The dedicated `self_host_gate` CI job runs it explicitly.
-@Tags(['e2e', 'spawn'])
+/// fast lane, #1510), the `spawn` budget tag (8x/240s ceiling, #1994) and
+/// the `slow` tag (off the default `dart test` run — a bare local `dart
+/// test` would otherwise pay the hosted-generator run). The dedicated
+/// `self_host_gate` CI job runs it explicitly with `--preset=all`.
+@Tags(['slow', 'e2e', 'spawn'])
 library;
 
 import 'dart:io';

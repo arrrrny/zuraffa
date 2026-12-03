@@ -15,10 +15,11 @@
 /// under review through `mutation-out/mutation-run.head`.
 ///
 /// The suite spawns real bash/git children, so it takes the `e2e` weight tag
-/// (kept off the dart_core fast lane, #1510) and the `spawn` budget tag
-/// (8x/240s ceiling, #1994) — without them the tier-integrity census (B5/B12)
-/// flags the file and the fast lane kills it mid-setup.
-@Tags(['e2e', 'spawn'])
+/// (kept off the dart_core fast lane, #1510), the `spawn` budget tag
+/// (8x/240s ceiling, #1994) and the `slow` tag (off the default `dart test`
+/// run) — without the first two the tier-integrity census (B5/B12) flags
+/// the file and the fast lane kills it mid-setup.
+@Tags(['slow', 'e2e', 'spawn'])
 library;
 
 import 'dart:io';

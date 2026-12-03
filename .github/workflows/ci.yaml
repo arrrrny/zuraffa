@@ -135,7 +135,11 @@ jobs:
           --zuraffa ../../.dart_tool/zfa_self_host/zuraffa
           --zuraffa-flutter ../../.dart_tool/zfa_self_host/zuraffa_flutter
       - name: "Release tests: dependency boundary, byte determinism, no-Impl scan"
-        run: dart test test/release --concurrency=1
+        # `--preset=all` lifts dart_test.yaml's default `exclude_tags: slow`
+        # so the two heavy release suites (self_host_byte_determinism,
+        # mutation_gate — both `slow`+`e2e`+`spawn`) still run HERE: the
+        # preset runs every tier, which is exactly what a release gate wants.
+        run: dart test test/release --preset=all --concurrency=1
       - name: "Oracle suite (hand-authored tests against the emitted package)"
         run: cd tool/zuraffa_oracle && dart test ../../zuraffa/test
       # The 100% mutation gate is the sharded `mutation_gate_shards` +
@@ -175,14 +179,20 @@ jobs:
           (cd tool/zuraffa_oracle && dart pub get)
       - name: Determine whether the mutation sweep is required
         id: mutation_scope
+        # `github.base_ref` is set only for pull_request events. It reaches
+        # the script through `env:` (never an inline `${{ }}` expansion, which
+        # zizmor flags as template-injection), and an empty value — a push to
+        # master or a workflow_dispatch — skips the sweep: the gate diffs a PR
+        # against its base, so there is nothing to scope without a PR base.
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          # github.base_ref is set only for pull_request events; a push to
-          # master or a workflow_dispatch leaves it empty and `origin/` is not
-          # a ref. Fall back to the default branch (the gate script's own
-          # default) so the diff-gate resolves on every trigger.
-          base="origin/${{ github.base_ref }}"
-          [ -n "${{ github.base_ref }}" ] || base="origin/master"
-          changed="$(git diff --name-only "$base"...HEAD)"
+          if [ -z "$BASE_REF" ]; then
+            echo "no PR base (push/dispatch) — mutation sweep not required"
+            echo "required=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only "origin/$BASE_REF"...HEAD)"
           if printf '%s\n' "$changed" | grep -Eq \
               '^(zuraffa/lib/|zuraffa/test/|tool/zuraffa_oracle/|mutation-scope\.xml$|scripts/mutation_gate\.sh$)'; then
             echo "required=true" >> "$GITHUB_OUTPUT"
@@ -234,9 +244,11 @@ jobs:
             > shard-out/mutation-shard-files
       - name: 100% mutation gate (shard ${{ matrix.shard }}/$SHARD_COUNT)
         if: steps.mutation_scope.outputs.required == 'true'
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
           bash scripts/mutation_gate.sh \
-            --base "${{ github.base_ref && format('origin/{0}', github.base_ref) || 'origin/master' }}" --head HEAD \
+            --base "origin/$BASE_REF" --head HEAD \
             --report shard-out/mutation-test.xunit.xml \
             --require-report \
             --shard "${{ matrix.shard }}/$SHARD_COUNT"
@@ -262,14 +274,18 @@ jobs:
           fetch-depth: 0
       - name: Determine whether the mutation sweep is required
         id: mutation_scope
+        # Mirrors the shard job's scope step: `github.base_ref` arrives via
+        # `env:` (no inline expansion) and an empty value means no sweep ran,
+        # so there are no shard artifacts to download or aggregate.
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          # github.base_ref is set only for pull_request events; a push to
-          # master or a workflow_dispatch leaves it empty and `origin/` is not
-          # a ref. Fall back to the default branch (the gate script's own
-          # default) so the diff-gate resolves on every trigger.
-          base="origin/${{ github.base_ref }}"
-          [ -n "${{ github.base_ref }}" ] || base="origin/master"
-          changed="$(git diff --name-only "$base"...HEAD)"
+          if [ -z "$BASE_REF" ]; then
+            echo "no PR base (push/dispatch) — nothing to aggregate"
+            echo "required=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only "origin/$BASE_REF"...HEAD)"
           if printf '%s\n' "$changed" | grep -Eq \
               '^(zuraffa/lib/|zuraffa/test/|tool/zuraffa_oracle/|mutation-scope\.xml$|scripts/mutation_gate\.sh$)'; then
             echo "required=true" >> "$GITHUB_OUTPUT"
