@@ -1,3 +1,10 @@
+/// Weight class: each case spawns a real `dart run` of the hosted
+/// generator, so the suite takes the `e2e` weight tag (off the dart_core
+/// fast lane, #1510) and the `spawn` budget tag (8x/240s ceiling, #1994).
+/// The dedicated `self_host_gate` CI job runs it explicitly.
+@Tags(['e2e', 'spawn'])
+library;
+
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -38,6 +45,11 @@ import 'package:test/test.dart';
 /// The command is the ONLY generator this scaffold uses (ZFA-001 contract:
 /// `lib/` is empty until `emit`). The test never writes into the committed
 /// package.
+///
+/// Weight class: each case spawns a real `dart run` of the hosted generator,
+/// so the suite takes the `e2e` weight tag (off the dart_core fast lane,
+/// #1510) and the `spawn` budget tag (8x/240s ceiling, #1994). The dedicated
+/// `self_host_gate` CI job runs it explicitly.
 void main() {
   late Directory scratch;
   late String flutterDir;
@@ -63,39 +75,41 @@ void main() {
   );
 
   test(
-    'the Flutter twin emits byte-identically twice (determinism, uncommitted artifact)',
+    'the Flutter twin emits byte-identically from two independent destinations',
     () async {
-      // Emit into the scratch dir, hash it, emit again over it, hash again:
-      // a non-deterministic emitter (clock, path, hash-order) would differ.
-      final first = await zfa([
-        'self-host',
-        'emit',
-        '--zuraffa',
-        p.join(scratch.path, 'zuraffa_unused'),
-        '--zuraffa-flutter',
-        flutterDir,
-      ]);
-      expect(first.exitCode, 0, reason: '${first.stdout}\n${first.stderr}');
-      final hashes1 = _treeHashes(flutterDir);
+      // Emit into TWO SEPARATE fresh roots and compare by relative path. The
+      // destinations differ on purpose: an emitter that embedded its own
+      // output path (or any per-run value) would hash identical only when
+      // re-emitting over the same directory, so a same-path comparison cannot
+      // prove path-independence — this one can.
+      final rootA = p.join(scratch.path, 'a');
+      final rootB = p.join(scratch.path, 'b');
+      for (final root in [rootA, rootB]) {
+        final emit = await zfa([
+          'self-host',
+          'emit',
+          '--zuraffa',
+          p.join(root, 'zuraffa_unused'),
+          '--zuraffa-flutter',
+          p.join(root, 'zuraffa_flutter'),
+        ]);
+        expect(emit.exitCode, 0, reason: '${emit.stdout}\n${emit.stderr}');
+      }
+      final hashesA = _treeHashes(p.join(rootA, 'zuraffa_flutter'));
+      final hashesB = _treeHashes(p.join(rootB, 'zuraffa_flutter'));
 
-      final second = await zfa([
-        'self-host',
-        'emit',
-        '--zuraffa',
-        p.join(scratch.path, 'zuraffa_unused'),
-        '--zuraffa-flutter',
-        flutterDir,
-      ]);
-      expect(second.exitCode, 0, reason: '${second.stdout}\n${second.stderr}');
-      final hashes2 = _treeHashes(flutterDir);
-
-      expect(hashes1, isNotEmpty, reason: 'the emitter wrote nothing');
+      expect(hashesA, isNotEmpty, reason: 'the emitter wrote nothing');
       expect(
-        hashes2,
-        hashes1,
+        hashesA.keys.toSet(),
+        hashesB.keys.toSet(),
+        reason: 'two emissions produced different file SETS',
+      );
+      expect(
+        hashesB,
+        hashesA,
         reason:
-            'two emissions of zuraffa_flutter differ — the emitter is '
-            'non-deterministic',
+            'two emissions of zuraffa_flutter from different destinations '
+            'differ — the emitter is non-deterministic or path-dependent',
       );
     },
     timeout: const Timeout(Duration(minutes: 5)),

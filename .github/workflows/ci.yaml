@@ -176,10 +176,15 @@ jobs:
       - name: Determine whether the mutation sweep is required
         id: mutation_scope
         run: |
+          # github.base_ref is set only for pull_request events; a push to
+          # master or a workflow_dispatch leaves it empty and `origin/` is not
+          # a ref. Fall back to the default branch (the gate script's own
+          # default) so the diff-gate resolves on every trigger.
           base="origin/${{ github.base_ref }}"
+          [ -n "${{ github.base_ref }}" ] || base="origin/master"
           changed="$(git diff --name-only "$base"...HEAD)"
           if printf '%s\n' "$changed" | grep -Eq \
-              '^(zuraffa/lib/|tool/zuraffa_oracle/|mutation-scope\.xml$|scripts/mutation_gate\.sh$)'; then
+              '^(zuraffa/lib/|zuraffa/test/|tool/zuraffa_oracle/|mutation-scope\.xml$|scripts/mutation_gate\.sh$)'; then
             echo "required=true" >> "$GITHUB_OUTPUT"
           else
             echo "required=false" >> "$GITHUB_OUTPUT"
@@ -211,11 +216,12 @@ jobs:
               grep -o '<file>[^<]*</file>' shard-config.xml \
                 | sed 's:^<file>\(.*\)</file>$:\1:' \
                 | while IFS= read -r f; do
-                    printf '<tr><td width="60%%" class="FileLink">' \
-                      '<a href="%s.html">%s</a></td>' \
-                      '<td class="ItemReportHigh" width="10%%">0 / 0</td>' \
-                      '<td class="ItemReportHigh" width="10%%">0 / 0</td>' \
-                      '</tr>\n' "$f" "$f"
+                    # ONE format string: bash printf takes only the first
+                    # argument as the format and ignores the rest, so a
+                    # concatenated form silently emits rows with no path and
+                    # no 0 / 0 cells (a zero-mutant shard would then fail the
+                    # gate instead of passing its waiver).
+                    printf '<tr><td width="60%%" class="FileLink"><a href="%s.html">%s</a></td><td class="ItemReportHigh" width="10%%">0 / 0</td><td class="ItemReportHigh" width="10%%">0 / 0</td></tr>\n' "$f" "$f"
                   done
               echo '</tbody></table></body></html>'
             } > shard-out/mutation-test-report.html
@@ -230,7 +236,7 @@ jobs:
         if: steps.mutation_scope.outputs.required == 'true'
         run: |
           bash scripts/mutation_gate.sh \
-            --base "origin/${{ github.base_ref }}" --head HEAD \
+            --base "${{ github.base_ref && format('origin/{0}', github.base_ref) || 'origin/master' }}" --head HEAD \
             --report shard-out/mutation-test.xunit.xml \
             --require-report \
             --shard "${{ matrix.shard }}/$SHARD_COUNT"
@@ -257,10 +263,15 @@ jobs:
       - name: Determine whether the mutation sweep is required
         id: mutation_scope
         run: |
+          # github.base_ref is set only for pull_request events; a push to
+          # master or a workflow_dispatch leaves it empty and `origin/` is not
+          # a ref. Fall back to the default branch (the gate script's own
+          # default) so the diff-gate resolves on every trigger.
           base="origin/${{ github.base_ref }}"
+          [ -n "${{ github.base_ref }}" ] || base="origin/master"
           changed="$(git diff --name-only "$base"...HEAD)"
           if printf '%s\n' "$changed" | grep -Eq \
-              '^(zuraffa/lib/|tool/zuraffa_oracle/|mutation-scope\.xml$|scripts/mutation_gate\.sh$)'; then
+              '^(zuraffa/lib/|zuraffa/test/|tool/zuraffa_oracle/|mutation-scope\.xml$|scripts/mutation_gate\.sh$)'; then
             echo "required=true" >> "$GITHUB_OUTPUT"
           else
             echo "required=false" >> "$GITHUB_OUTPUT"
