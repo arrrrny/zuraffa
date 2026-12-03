@@ -35,6 +35,23 @@ void main() {
     'archive',
   };
 
+  test('pubspec and lock pin zorphy packages to hosted 3.0.2', () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    expect(pubspec, contains('  zorphy: ^3.0.2'));
+    expect(pubspec, contains('  zorphy_annotation: ^3.0.2'));
+
+    final lock = File('pubspec.lock').readAsStringSync();
+    for (final package in ['zorphy', 'zorphy_annotation']) {
+      expect(lock, contains('  $package:\n'), reason: '$package lock entry');
+      expect(
+        lock,
+        contains('version: "3.0.2"'),
+        reason: '$package lock version',
+      );
+      expect(lock, contains('source: hosted'), reason: '$package lock source');
+    }
+  });
+
   test('no forbidden package is a direct dependency', () {
     final result = Process.runSync('dart', ['pub', 'deps', '--json']);
     expect(

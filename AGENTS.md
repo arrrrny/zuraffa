@@ -302,7 +302,7 @@ roadmap item into a shipped claim — link its issue and status instead.
   (issue #2157), the `ZfaCachePolicy` / `ZfaPersistenceAdapter` /
   `CacheAndPersistenceMiddleware` (issue #2158), and identity/query correctness
   invariants (issue #2223).
-- **Zorphy v3 codegen** — `zorphy` / `zorphy_annotation` `^3.0.0-dev.6`,
+- **Zorphy v3 codegen** — `zorphy` / `zorphy_annotation` `^3.0.2`,
   colocated `.zorphy.dart` parts (issue #2212).
 
 ### Planned / under review — NOT shipped

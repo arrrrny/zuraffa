@@ -1,0 +1,15 @@
+<!--
+  ZFA-001 (arrrrny/zuraffa#2325) — the mutation gate config, parsed by the
+  published zuraffa_codegen gate (ZCG-001): `<targets>` lists the dirs held to
+  the audit, `<test-command>` is run from the repo root (zuraffa/) for every
+  mutant. 100.0% target: `--strict` requires 0 survivors and full TDD pairing.
+
+  The oracle resolver is tool/zuraffa_oracle (the emitted pubspec cannot carry
+  a `test` dev dep — it is byte-locked by `zfa self-host verify --strict`).
+-->
+<mutation-scope>
+  <targets>
+    <target>test/capabilities</target>
+  </targets>
+  <test-command>cd ../tool/zuraffa_oracle && dart test ../../zuraffa/test</test-command>
+</mutation-scope>
