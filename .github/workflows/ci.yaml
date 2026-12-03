@@ -91,6 +91,39 @@ jobs:
             dart test test/regression/parallel_isolation_overlap_test.dart --concurrency=2 || exit 1
           done
 
+  self_host_gate:
+    # ZFA-001 (arrrrny/zuraffa#2325): the emitted Layer 3 package under
+    # `zuraffa/` is generator-owned. This job holds the three release gates
+    # that prove it: the runtime dependency boundary, strict byte-determinism
+    # against `zfa self-host verify --strict`, the no-Impl naming scan, and the
+    # 100% mutation kill gate (TDD pairing + strict). The two `tool/` packages
+    # are resolvers: the gate package depends on the hosted `zuraffa_codegen`
+    # (never the root graph's path core), and the oracle package runs the
+    # hand-authored tests against the emitted package as a real consumer.
+    # scripts/local_ci.sh reads this workflow at runtime and reproduces it.
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configuring Dart environment
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: "3.13.3"
+      - name: "Get dependencies (root)"
+        run: dart pub get --enforce-lockfile --no-example
+      - name: "Get dependencies (gate + oracle resolvers)"
+        run: |
+          (cd tool/zfa_self_host_gate && dart pub get)
+          (cd tool/zuraffa_oracle && dart pub get)
+      - name: "Release tests: dependency boundary, byte determinism, no-Impl scan"
+        run: dart test test/release --concurrency=1
+      - name: "Oracle suite (hand-authored tests against the emitted package)"
+        run: cd tool/zuraffa_oracle && dart test ../../zuraffa/test
+      - name: "Mutation gate: TDD pairing"
+        run: dart run tool/mutation_gate.dart --check-tdd-pairing
+      - name: "Mutation gate: strict (100% kill, 0 survivors)"
+        run: dart run tool/mutation_gate.dart --strict
+
   proof_smoke:
     # Issue #807 (proof-carrying generation): generate a sandbox project,
     # then fail on unprovenanced or tampered generated-code paths.

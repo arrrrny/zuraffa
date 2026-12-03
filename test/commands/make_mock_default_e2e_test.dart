@@ -277,7 +277,7 @@ environment:
 dependencies:
   zuraffa:
     path: ${jsonEncode(projectRoot)}
-  zorphy_annotation: ^3.0.0-dev.3
+  zorphy_annotation: ^3.0.2
 dev_dependencies:
   build_runner: ^2.15.2
 ''');

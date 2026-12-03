@@ -509,17 +509,17 @@ packages:
     dependency: "direct main"
     description:
       name: zorphy
-      sha256: "988794dbe529458f9c9e93bcb091dfb21d248666501ef31773ebddccec72a4b3"
+      sha256: a3b9469ac0d70fdeac1b9a15f8c0c627cab31c79cb5f92458752136f3b686514
       url: "https://pub.dev"
     source: hosted
-    version: "3.0.0-dev.10"
+    version: "3.0.2"
   zorphy_annotation:
     dependency: "direct main"
     description:
       name: zorphy_annotation
-      sha256: "7e98c0d546ca4c1663c86589ae5202f9355b3f31df87b24b24ce6f3792ac0211"
+      sha256: "020bf607e932ce0f17633a2f8ea42245baac4d1c8bd28742b931944400c4b7b2"
       url: "https://pub.dev"
     source: hosted
-    version: "3.0.0-dev.10"
+    version: "3.0.2"
 sdks:
   dart: ">=3.13.0 <4.0.0"

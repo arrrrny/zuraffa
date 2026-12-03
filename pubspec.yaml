@@ -22,14 +22,11 @@ dependencies:
   path: ^1.9.1
   yaml: ^3.1.4
   uuid: ^4.6.0
-  # Issue #2322: zorphy_annotation 3.0.1 made `schemaVersion`/`migrateWire`
-  # abstract on ZorphyEntityDescriptor. The committed *.zorphy.dart parts have
-  # been regenerated with the zorphy 3.0.1 generator (which emits both
-  # members), so a fresh consumer resolve on the 3.0.1 pair now compiles —
-  # proven by tools/flutter_smoke_gate.sh stage 3 (zorphy 3.0.1 +
-  # zorphy_annotation 3.0.1, zero dependency_overrides).
-  zorphy: ^3.0.1
-  zorphy_annotation: ^3.0.1
+  # Zorphy 3.0.2 + zorphy_annotation 3.0.2 are both hosted, with no
+  # dependency_overrides. The committed *.zorphy.dart parts are regenerated
+  # against this stable pair; the smoke gate keeps the consumer on hosted deps.
+  zorphy: ^3.0.2
+  zorphy_annotation: ^3.0.2
   # v8 kernel carve-out (issue #2260): the hand-written runtime kernel
   # (Result, UseCase, ZfaStore, Signals, Outbox, WAL, wire, ZfaLink) lives in
   # zuraffa_core and is re-exported from lib/zuraffa.dart.

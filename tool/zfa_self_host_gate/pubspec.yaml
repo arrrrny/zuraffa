@@ -1,0 +1,19 @@
+# ZFA-001 (issue #2325) — the self-host gate's resolver.
+#
+# `zuraffa_codegen` is the ONLY generator this repo's Layer 3 facade is built
+# with, and it cannot live in the ROOT package's graph: the root pins
+# `zuraffa_core` as a path dependency (the in-repo `zuraffa_core/` kernel)
+# while every published `zuraffa_codegen` depends on the hosted
+# `zuraffa_core`, and pub refuses one package sourced two ways in a graph
+# ("zuraffa_codegen is forbidden"). This package depends on the hosted pair
+# only, so `dart run zuraffa_codegen:zfa self-host …` resolves from here.
+#
+# Hosted on purpose — never a path override (CI has no sibling checkouts).
+# Never a runtime dependency of anything: it exists so the release gate in
+# `test/release/self_host_byte_determinism_test.dart` has a resolver.
+name: zfa_self_host_gate
+publish_to: none
+environment:
+  sdk: ^3.11.0
+dependencies:
+  zuraffa_codegen: 8.0.0-dev.4
