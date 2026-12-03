@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  mutation-scope.xml — the 100% mutation gate's sweep config (ZFA-001,
+  arrrrny/zuraffa#2325; the fleet pattern shared with zuraffa_core ZFC-017
+  and zorphy #415/#423).
+
+  The mutation scope is the whole of the emitted Layer 3 facade
+  `zuraffa/lib/**` — the package `zuraffa_codegen` emits via `zfa self-host
+  emit` and `zfa self-host verify --strict` byte-locks. Every emitted lib
+  source is pure-unit (runtime-only adapters, no process spawns), so every
+  one of them is mutation-testable. As the facade grows — ZFA-003 persistence
+  adapters (#2327) and after — every new emitted `zuraffa/lib/**/*.dart`
+  source MUST be added here in the same change that emits it:
+  test/release/mutation_scope_inventory_test.dart fails closed on a lib file
+  the manifest does not list, so a file missing here is never swept.
+
+  The emitted package is byte-locked and cannot carry a `test` dev
+  dependency, so its tests live in `zuraffa/test/` and run through the
+  `tool/zuraffa_oracle` resolver package (a real consumer of the emitted
+  package). The sweep's test command therefore runs FROM the oracle package.
+
+  Run from the repo root:
+    dart run mutation_test -f all -o mutation-out mutation-scope.xml
+
+  Each mutant is verified against the oracle suite; every mutant must be
+  killed (scripts/mutation_gate.sh reads the xunit report and fails closed
+  below 100%). An emitted source with no mutable construct (today's adapters
+  are empty `final class`es) records a 0 / 0 row and is accepted by the gate's
+  zero-mutant waiver — reported as such, never counted as a kill.
+-->
+<mutations version="1.2">
+  <files>
+    <file>zuraffa/lib/zuraffa.dart</file>
+    <file>zuraffa/lib/src/capabilities/app_update_adapter.dart</file>
+    <file>zuraffa/lib/src/capabilities/biometrics_adapter.dart</file>
+    <file>zuraffa/lib/src/capabilities/clipboard_adapter.dart</file>
+    <file>zuraffa/lib/src/capabilities/device_adapter.dart</file>
+    <file>zuraffa/lib/src/capabilities/i18n_adapter.dart</file>
+    <file>zuraffa/lib/src/capabilities/mcp_adapter.dart</file>
+    <file>zuraffa/lib/src/capabilities/secure_storage_adapter.dart</file>
+    <file>zuraffa/lib/src/capabilities/session_adapter.dart</file>
+    <file>zuraffa/lib/src/capabilities/share_adapter.dart</file>
+  </files>
+  <commands>
+    <!--
+      The oracle suite is the only coverage for the emitted package: the
+      package is byte-locked with no `test` dev dep, so the tests run from
+      the resolver package that depends on it. mutation_test counts a
+      non-zero exit as "mutant killed", so an empty selection would report
+      100% over nothing — the oracle suite MUST select tests (36 today).
+    -->
+    <command group="test" expected-return="0" working-directory="tool/zuraffa_oracle" timeout="120">dart test ../../zuraffa/test</command>
+  </commands>
+  <!-- failure="100": the tool itself fails the run below a 100% kill rate. -->
+  <threshold failure="100">
+    <rating over="99" name="A"/>
+  </threshold>
+</mutations>
