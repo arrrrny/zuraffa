@@ -10,7 +10,7 @@ packages:
     source: hosted
     version: "111.0.0"
   analyzer:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: analyzer
       sha256: "6c39bd5486a310e56217bed7cb1691377959f31be4227e41750107db7e6dd55c"
@@ -453,10 +453,10 @@ packages:
     dependency: transitive
     description:
       name: zorphy_annotation
-      sha256: "181e524adf2fb1bb4256791e5f2605e764c3b99966609b35bbc27aeea877bb58"
+      sha256: "896017576c0d441efb77979921c9bc8333ecaa7251cf5f23d85ec21bf9a997b9"
       url: "https://pub.dev"
     source: hosted
-    version: "3.0.1"
+    version: "3.0.3"
   zuraffa:
     dependency: "direct main"
     description:

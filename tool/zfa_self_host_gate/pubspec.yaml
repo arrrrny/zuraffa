@@ -9,10 +9,13 @@
 # package depends on the hosted pair only, so `dart run zuraffa_codegen:zfa
 # self-host …` resolves from here.
 #
-# Pinned exactly to the codegen release whose self-host emitter pins
-# `zuraffa_core 8.0.0-dev.3` (arrrrny/zuraffa_codegen#111): dev.4 still emits
-# dev.1 and fails `verify --strict` against this package. Raise this pin with
-# every codegen release the emitter default moves in.
+# Pinned exactly to the codegen release whose self-host emitter emits the
+# curated Layer 3 barrel (`Layer3BarrelFactory` from `ZfaLayerSpec.publicExports`
+# — arrrrny/zuraffa_codegen#116, ZFA-002) and pins `zuraffa_core 8.0.0-dev.3`
+# (arrrrny/zuraffa_codegen#111). Earlier releases either emit dev.1 (dev.4) or
+# a blanket core re-export that leaks the compiler-only `Zfa*Descriptor` types
+# (<=dev.5), both of which fail `verify --strict` against this package. Raise
+# this pin with every codegen release the emitter default moves in.
 #
 # Hosted on purpose — never a path override (CI has no sibling checkouts).
 # Never a runtime dependency of anything: it exists so the release gate in
@@ -22,4 +25,4 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen: 8.0.0-dev.5
+  zuraffa_codegen: 8.0.0-dev.6
