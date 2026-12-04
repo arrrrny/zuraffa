@@ -16,4 +16,5 @@ dependencies:
   zuraffa:
     path: ../../zuraffa
 dev_dependencies:
+  analyzer: ^14.4.0
   test: ^1.32.0
