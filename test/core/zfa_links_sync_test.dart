@@ -713,5 +713,102 @@ void main() {
       await mainChannel.close();
       await backgroundChannel.close();
     });
+
+    test('unwraps extensionData from a VM-service Extension event', () async {
+      final mainChannel = StreamController<Map<String, Object?>>.broadcast();
+      final backgroundChannel =
+          StreamController<Map<String, Object?>>.broadcast();
+
+      final mainLink = VmServiceRpcZfaLink(
+        incoming: mainChannel.stream,
+        outgoing: backgroundChannel.sink,
+      );
+
+      final registry = _registry();
+      final store = ZfaStore(registry: registry);
+      final binding = ZfaLinkBinding<_Product>(
+        link: mainLink,
+        registry: registry,
+        store: store,
+      )..start();
+
+      // A VM-service Extension event wraps the envelope payload under
+      // extensionData; the link must unwrap it before decoding.
+      final patched = const _Product(id: 'sku-1', name: 'Widget', price: 19.99);
+      mainChannel.add(<String, Object?>{
+        'jsonrpc': '2.0',
+        'method': 'streamNotify',
+        'params': <String, Object?>{
+          'event': <String, Object?>{
+            'kind': 'Extension',
+            'extensionKind': 'zuraffa.link',
+            'extensionData': ZfaLinkEnvelope(
+              typeName: '_Product',
+              id: 'sku-1',
+              revision: 1,
+              snapshotWire: patched.toWire(),
+            ).toWire(),
+          },
+        },
+      });
+      await _pump();
+
+      expect(store.get<_Product>('sku-1')?.value.price, 19.99);
+      expect(binding.rejected, 0);
+
+      await binding.close();
+      await mainLink.close();
+      await mainChannel.close();
+      await backgroundChannel.close();
+    });
+  });
+
+  group('ZfaLinkBinding restart', () {
+    test('close clears the subscription so start can re-subscribe', () async {
+      final mainChannel = StreamController<Map<String, Object?>>.broadcast();
+      final backgroundChannel =
+          StreamController<Map<String, Object?>>.broadcast();
+
+      final mainLink = VmServiceZfaLink(
+        incoming: mainChannel.stream,
+        outgoing: backgroundChannel.sink,
+      );
+      final backgroundLink = VmServiceZfaLink(
+        incoming: backgroundChannel.stream,
+        outgoing: mainChannel.sink,
+      );
+
+      final registry = _registry();
+      final store = ZfaStore(registry: registry);
+      final binding = ZfaLinkBinding<_Product>(
+        link: mainLink,
+        registry: registry,
+        store: store,
+      )..start();
+
+      // Close and restart the binding.
+      await binding.close();
+      binding.start();
+
+      // A snapshot sent after restart is received and applied.
+      final patched = const _Product(id: 'sku-1', name: 'Widget', price: 19.99);
+      backgroundLink.send(
+        ZfaLinkEnvelope(
+          typeName: '_Product',
+          id: 'sku-1',
+          revision: 1,
+          snapshotWire: patched.toWire(),
+        ),
+      );
+      await _pump();
+
+      expect(store.get<_Product>('sku-1')?.value.price, 19.99);
+
+      await binding.close();
+      await mainLink.close();
+      await backgroundLink.close();
+      await mainChannel.close();
+      await backgroundChannel.close();
+    });
   });
 }
