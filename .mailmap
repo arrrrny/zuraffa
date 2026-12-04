@@ -1,0 +1,26 @@
+# .mailmap — canonical commit attribution.
+#
+# GitHub credits a commit to an account by EMAIL, never by the author name, so
+# every stray address in history is a mis-credit waiting to happen. The review
+# bot has committed under several identities; one run used a human's personal
+# GitHub noreply address, which credited the unrelated account Arcadya with
+# 68487404. The canonical identities are on the left of each line.
+#
+# `git shortlog -sne`, `git log`, `git blame` and `git format-patch` all honour
+# this file. It does not rewrite history and does not change past commits.
+
+# ── Maintainer ──────────────────────────────────────────────────────────────
+Ahmet TOK <48218623+arrrrny@users.noreply.github.com> <ahmettok@gmail.com>
+Ahmet TOK <48218623+arrrrny@users.noreply.github.com> <arrrrny@users.noreply.github.com>
+Ahmet TOK <48218623+arrrrny@users.noreply.github.com> <z@container>
+
+# ── The review bot ──────────────────────────────────────────────────────────
+# The first address is the real, properly namespaced bot account. The rest are
+# ad-hoc identities the bot picked up before its identity was pinned (Hard
+# rules); the Arcadya address is the one that leaked into the contributor list.
+zuraffa-review[bot] <326983185+zuraffa-review[bot]@users.noreply.github.com> <arcadya@users.noreply.github.com>
+zuraffa-review[bot] <326983185+zuraffa-review[bot]@users.noreply.github.com> <zuraffa-review[bot]@users.noreply.github.com>
+zuraffa-review[bot] <326983185+zuraffa-review[bot]@users.noreply.github.com> <zuraffa-review@users.noreply.github.com>
+zuraffa-review[bot] <326983185+zuraffa-review[bot]@users.noreply.github.com> <bot@zuraffa-review.local>
+zuraffa-review[bot] <326983185+zuraffa-review[bot]@users.noreply.github.com> <bot@zuraffa-review>
+zuraffa-review[bot] <326983185+zuraffa-review[bot]@users.noreply.github.com> <noreply@zuzu.dev>

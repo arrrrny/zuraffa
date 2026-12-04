@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# commit-msg hook — a commit carries no co-author trailer (Hard rules).
+#
+# A `Co-Authored-By:` trailer credits a second GitHub account on the commit,
+# which is an attribution claim this repo does not make automatically: every
+# commit is authored by the maintainer or the review bot, and both identities
+# are pinned. Install with scripts/install_hooks.sh.
+#
+# Bypass a single commit with `git commit --no-verify`.
+set -euo pipefail
+
+message_file="${1:?commit-msg hook: missing commit message file}"
+
+if grep -qiE '^[[:space:]]*co-authored-by:' "$message_file"; then
+    echo "commit-msg: Co-Authored-By: trailers are disabled in this repo." >&2
+    echo "            Remove the trailer from the commit message (AGENTS.md hard rules)." >&2
+    exit 1
+fi
