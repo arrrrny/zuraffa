@@ -1,4 +1,4 @@
-@Tags(['spawn'])
+@Tags(['e2e'])
 library;
 
 // Finding on PR #2231 (follow-up issue #2343):
