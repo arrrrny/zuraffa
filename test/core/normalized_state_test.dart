@@ -160,17 +160,20 @@ void main() {
     });
 
     // #2222 requirement 6 (wire round trips for failed slices) is NARROWED
-    // here, with the reason recorded (follow-up issue #2343): `AsyncSlice<T>`
+    // here as a PROPOSAL pending the #2222 owner's approval — issue #2222
+    // accepts a narrowing only with that approval, and none is recorded yet,
+    // so this is proposed, not satisfied or approved. The reason: `AsyncSlice<T>`
     // is declared with `@ZorphyUnion` / `@ZorphyValue`, NOT `@ZorphyEntity`,
     // so `zfa build` emits no `toWire`/`fromWire`/`ZorphyBoundaryResult`
-    // surface for it — there is no slice wire codec to round-trip. The
-    // boundary that DOES exist for the failed variant is the `AppFailure`
-    // codec it carries, so requirement 6 is satisfied at that boundary: a
+    // surface for it — there is no slice wire codec to round-trip. The proposed
+    // boundary for the failed variant is the `AppFailure` codec it carries: a
     // corrupt `failure` payload (bad `message` type, unknown discriminator)
     // decodes to a structured `BoundaryErr` of `FieldViolation`s, never a raw
     // `TypeError`/`CastError` escaping (test/core/failure_test.dart 'wire
-    // round-trip'). A future `@ZorphyEntity`-backed slice wire surface would
-    // re-open requirement 6 with the full round-trip + corrupt-payload matrix.
+    // round-trip'). The full wire round trips #2222 requires stay tracked in
+    // follow-up issue #2343; a future `@ZorphyEntity`-backed slice wire surface
+    // would re-open requirement 6 with the full round-trip + corrupt-payload
+    // matrix.
     group('boundary', () {
       test('corrupt AppFailure payload yields structured violations', () {
         final result = AppFailure.fromWire(<String, Object?>{
