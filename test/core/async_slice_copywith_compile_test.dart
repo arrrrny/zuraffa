@@ -1,78 +1,127 @@
-@Tags(['slow'])
-// #2343 (review finding on #2231) — compile-time rejection of an invalid
-// `staleData` in `AsyncSliceFailed.copyWith`.
-//
-// The generated `AsyncSliceFailedCopyWith<T>` interface types `staleData` as
-// `T?`, so `AsyncSliceFailed<int>.copyWith(staleData: 'wrong')` is a
-// COMPILE-time error (zorphy#432). The carrier method widens the same
-// parameter to `Object? = _sentinel` — a valid contravariant override — to
-// keep the three-way distinction (omitted / explicit null / valid `T?`).
-//
-// This suite pins that contract with the real analyzer (in-process, via
-// `SnippetCompileCheck`): the invalid call must FAIL to compile, while the
-// omitted, explicit-null, and valid-`T?` forms must all compile.
+@Tags(['e2e'])
 library;
 
+// Finding on PR #2231 (follow-up issue #2343):
+// `AsyncSliceFailed<T>.copyWith` must reject an invalid `staleData` value at
+// COMPILE time, while still distinguishing the three cases the generated
+// entrypoint has to tell apart:
+//
+//   1. an omitted argument          -> keep the current value;
+//   2. an explicit `null`           -> clear the value;
+//   3. a valid `T?` replacement      -> take the new value.
+//
+// The generated `copyWith` getter returns the typed
+// `AsyncSliceFailedCopyWith<T>` interface (`call({AppFailure? failure, T?
+// staleData})`), produced by the Zorphy emitter fix for zorphy#432
+// (zorphy PR #436/#437, shipped in zorphy 3.0.0). The private carrier keeps
+// an `Object? staleData = _sentinel` parameter behind that interface, so the
+// omitted-vs-explicit-null distinction survives without leaking `Object?` to
+// the call site.
+//
+// A passing `dart test` cannot assert a compile ERROR inline, so this suite
+// drives a real `dart analyze` subprocess (the `spawn` tag's relaxed ceiling)
+// over a throwaway snippet placed under `.dart_tool/` — gitignored, outside
+// the `lib test` analyze scope, but still under the package root so
+// `package:zuraffa` resolves without a second `pub get`.
+
+import 'dart:io';
+
 import 'package:test/test.dart';
-import 'package:zuraffa/src/plugins/tdd/services/ci_referee/snippet_compile_check.dart';
+
+import '../helpers/project_root.dart';
 
 void main() {
-  // The snippet's reachable surface is the public barrel, exactly as a
-  // consumer sees it.
-  const imports = <String>['package:zuraffa/zuraffa.dart'];
+  late Directory root;
+  late Directory scratch;
 
-  Future<SnippetValidationResult> check(String body) =>
-      SnippetCompileCheck(imports: imports).compileCheck(body);
+  setUpAll(() async {
+    root = Directory(await findProjectRoot());
+  });
 
-  group('AsyncSliceFailed.copyWith staleData compile-time contract (#2343)', () {
-    test("copyWith(staleData: 'wrong') on AsyncSliceFailed<int> does NOT "
-        'compile', () async {
-      const snippet = '''
-final slice = AsyncSliceFailed<int>.fromTrusted(
-  failure: AppFailure.network(message: 'boom'),
-  staleData: 1,
-);
-final invalid = slice.copyWith(staleData: 'wrong');
-''';
-      final result = await check(snippet);
-      expect(
-        result.passed,
-        isFalse,
-        reason:
-            "a String is not an int? — the invalid staleData must be a "
-            'compile-time error, not a runtime TypeError: '
-            '${result.issues.map((i) => "[${i.code}] ${i.message}").join("\n")}',
-      );
-      expect(
-        result.errors
-            .where((e) => e.errorType == 'COMPILE_TIME_ERROR')
-            .toList(),
-        isNotEmpty,
-        reason: 'the rejection must be a compile-time error',
-      );
-    }, timeout: const Timeout(Duration(minutes: 3)));
+  setUp(() async {
+    scratch = Directory(
+      '${root.path}/.dart_tool/_neg_copywith_${DateTime.now().microsecondsSinceEpoch}_$pid',
+    );
+    await scratch.create(recursive: true);
+  });
 
-    test('the omitted, explicit-null, and valid-T? forms all compile', () async {
-      const snippet = '''
-final slice = AsyncSliceFailed<int>.fromTrusted(
-  failure: AppFailure.network(message: 'boom'),
-  staleData: 1,
-);
-// omitted — keeps the existing staleData
-final a = slice.copyWith();
-// explicit null — clears the staleData
-final b = slice.copyWith(staleData: null);
-// valid T? replacement
-final c = slice.copyWith(staleData: 2);
-''';
-      final result = await check(snippet);
-      expect(
-        result.passed,
-        isTrue,
-        reason:
-            'omitted / explicit-null / valid-T? must all compile — '
-            '${result.issues.map((i) => "[${i.code}] ${i.message}").join("\n")}',
-      );
-    }, timeout: const Timeout(Duration(minutes: 3)));
+  tearDown(() async {
+    if (scratch.existsSync()) {
+      try {
+        await scratch.delete(recursive: true);
+      } on FileSystemException {
+        // Already gone.
+      }
+    }
+  });
+
+  Future<ProcessResult> analyze(String name, String source) async {
+    final file = File('${scratch.path}/$name.dart');
+    await file.writeAsString(source);
+    return Process.run(Platform.resolvedExecutable, ['analyze', file.path]);
+  }
+
+  test('copyWith(staleData: <wrong type>) is a compile-time error', () async {
+    final result = await analyze('negative', '''
+import 'package:zuraffa/zuraffa.dart';
+
+void main() {
+  final failed = AsyncSlice<int>.failed(
+    AppFailure.network(message: 'boom'),
+  );
+  (failed as AsyncSliceFailed<int>).copyWith(staleData: 'wrong');
+}
+''');
+
+    final output = '${result.stdout}\n${result.stderr}';
+    expect(
+      result.exitCode,
+      isNonZero,
+      reason: 'an invalid staleData must fail analysis:\n$output',
+    );
+    expect(
+      output,
+      contains('argument_type_not_assignable'),
+      reason: 'the failure must be the staleData type mismatch:\n$output',
+    );
+    expect(
+      output,
+      contains("can't be assigned to the parameter type 'int?'"),
+      reason:
+          'the rejected parameter must be statically int? (T?), not '
+          'Object?:\n$output',
+    );
+  });
+
+  test('the three valid copyWith forms analyze clean', () async {
+    final result = await analyze('positive', '''
+import 'package:zuraffa/zuraffa.dart';
+
+void main() {
+  final failed = AsyncSlice<int>.failed(
+    AppFailure.network(message: 'boom'),
+    staleData: 7,
+  );
+  final typed = failed as AsyncSliceFailed<int>;
+
+  // 1. omitted argument -> keep the current staleData.
+  final kept = typed.copyWith();
+  // 2. explicit null -> clear the staleData.
+  final cleared = typed.copyWith(staleData: null);
+  // 3. valid T? replacement -> take the new value.
+  final replaced = typed.copyWith(staleData: 9);
+
+  print(kept.staleData);
+  print(cleared.staleData);
+  print(replaced.staleData);
+}
+''');
+
+    final output = '${result.stdout}\n${result.stderr}';
+    expect(
+      result.exitCode,
+      isZero,
+      reason: 'all three valid copyWith forms must analyze clean:\n$output',
+    );
   });
 }
