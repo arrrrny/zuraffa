@@ -7,7 +7,9 @@ import 'package:yaml/yaml.dart';
 ///
 /// The generated `zuraffa` package (emitted by `zuraffa_codegen`'s
 /// `zfa self-host emit` into `zuraffa/`) must depend on the Layer 3 runtime
-/// set ONLY: `zuraffa_core, hive_ce, sqlite3, get_it, uuid, crypto`. No
+/// set ONLY: `zuraffa_core, hive_ce, sqlite3, get_it, uuid, crypto,
+/// zorphy_annotation` (the last added in ZFA-002 to surface the `@Zorphy*`
+/// archetype annotations through the curated barrel). No
 /// tool-time package (`analyzer`, `code_builder`, `dart_style`, `args`,
 /// `vm_service`, `build_runner`) and no Flutter package (`flutter`,
 /// `go_router`) may appear as a runtime dependency — those belong to Layer 2
@@ -24,6 +26,10 @@ void main() {
     'get_it',
     'uuid',
     'crypto',
+    // ZFA-002 (arrrrny/zuraffa#2326): the curated facade barrel re-exports the
+    // `@Zorphy*` v3 archetype annotations, so `zorphy_annotation` is a genuine
+    // Layer 3 runtime dependency, not a tool-time package.
+    'zorphy_annotation',
   };
 
   /// Tool-time packages the boundary bans from the runtime dependency set.
@@ -40,7 +46,6 @@ void main() {
     'path',
     'meta',
     'zorphy',
-    'zorphy_annotation',
   };
 
   /// Flutter-concern packages the boundary bans from the pure-Dart runtime.
