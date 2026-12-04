@@ -11,6 +11,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:zuraffa/zuraffa.dart';
 import 'package:zuraffa/src/domain/entities/feature_contract/feature_contract.dart';
 import 'package:zuraffa/src/domain/entities/feature_contract/feature_contract_registry.dart';
 import 'package:zuraffa/src/plugins/slice/models/slice_boundary.dart';
@@ -111,6 +112,35 @@ void main() {
         throwsArgumentError,
         reason: 'an unvalidated layer string is the bug this spec fixes',
       );
+    });
+
+    // #2343 (review finding on #2231): a `null` value inside an `argSchema`
+    // map (e.g. `{'const': null}`) is legal JSON schema. The patch value
+    // decoder must accept it — `ZorphyPatchWire.as` is emitted with
+    // `nullable: true` — so a valid `argSchema` payload round-trips instead
+    // of recording a `FieldViolation` and collapsing `fromWire` to
+    // `BoundaryErr`.
+    test('argSchema with a null map value round-trips through the patch wire '
+        '(#2343)', () {
+      final patch = FeatureContractPatch().withArgSchema(<String, dynamic>{
+        'const': null,
+      });
+
+      final decoded = FeatureContractPatch.fromWire(patch.toEnvelope());
+
+      expect(
+        decoded,
+        isA<BoundaryOk<FeatureContractPatch>>(),
+        reason:
+            'a null argSchema value is valid and must not yield a '
+            'BoundaryErr: $decoded',
+      );
+      final schema = (decoded as BoundaryOk<FeatureContractPatch>)
+          .value
+          .argSchema
+          .valueOrNull;
+      expect(schema, isNotNull, reason: 'the argSchema entry must survive');
+      expect(schema, containsPair('const', null));
     });
   });
 
