@@ -502,6 +502,195 @@ _Product _setId(_Product p, String v) => p.copyWith(id: v);
 _Product _setName(_Product p, String v) => p.copyWith(name: v);
 _Product _setPrice(_Product p, double v) => p.copyWith(price: v);
 
+/// A product fixture whose equality is **value-based over the non-key fields**
+/// (`name` and `price`) and deliberately excludes `id` (issue #2218 review).
+///
+/// The generated `@ZorphyEntity` classes hash every field including the
+/// principal key, so two documents that survive `upsert` never compare equal.
+/// A hand-written fixture that excludes the key is what makes the "query keeps
+/// equal-valued documents distinct" test actually exercise equal values: under
+/// the old value-keyed reconstruction the two `==` instances collapse to one
+/// document, so the test fails on the regression it names instead of passing
+/// on identity equality.
+class _ValueKeyedProduct implements ZorphyEntityBase<String> {
+  const _ValueKeyedProduct({
+    required this.id,
+    required this.name,
+    required this.price,
+  });
+
+  final String id;
+  final String name;
+  final double price;
+
+  _ValueKeyedProduct copyWith({String? id, String? name, double? price}) =>
+      _ValueKeyedProduct(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        price: price ?? this.price,
+      );
+
+  Map<String, Object?> toWire() => {'id': id, 'name': name, 'price': price};
+
+  static ZorphyBoundaryResult<_ValueKeyedProduct> fromWire(
+    Map<String, Object?> raw,
+  ) {
+    final id = raw['id'];
+    final name = raw['name'];
+    final price = raw['price'];
+    if (id is! String || name is! String || price is! double) {
+      return const BoundaryErr<_ValueKeyedProduct>(
+        targetType: '_ValueKeyedProduct',
+        violations: [],
+      );
+    }
+    return BoundaryOk<_ValueKeyedProduct>(
+      _ValueKeyedProduct(id: id, name: name, price: price),
+    );
+  }
+
+  static const ZorphyEntityDescriptor<_ValueKeyedProduct> descriptor =
+      _ValueKeyedProductDescriptor();
+
+  // Equality excludes `id` on purpose — this is the value-keyed collision the
+  // query test must survive.
+  @override
+  bool operator ==(Object other) =>
+      other is _ValueKeyedProduct && other.name == name && other.price == price;
+
+  @override
+  int get hashCode => Object.hash(name, price);
+}
+
+final class _ValueKeyedProductDescriptor
+    implements ZorphyEntityDescriptor<_ValueKeyedProduct> {
+  const _ValueKeyedProductDescriptor();
+
+  @override
+  String get typeName => '_ValueKeyedProduct';
+  @override
+  int get schemaVersion => 1;
+  @override
+  Map<String, Object?> Function(Map<String, Object?> raw, int fromVersion)?
+  get migrateWire => null;
+
+  @override
+  Field<_ValueKeyedProduct, Object?> get principalKeyField =>
+      Field<_ValueKeyedProduct, Object?>(
+        'id',
+        (p) => p.id,
+        (p, v) => p.copyWith(id: v! as String),
+      );
+
+  @override
+  List<Field<_ValueKeyedProduct, Object?>> get fields => [
+    Field<_ValueKeyedProduct, Object?>(
+      'id',
+      (p) => p.id,
+      (p, v) => p.copyWith(id: v! as String),
+    ),
+    Field<_ValueKeyedProduct, Object?>(
+      'name',
+      (p) => p.name,
+      (p, v) => p.copyWith(name: v! as String),
+    ),
+    Field<_ValueKeyedProduct, Object?>(
+      'price',
+      (p) => p.price,
+      (p, v) => p.copyWith(price: v! as double),
+    ),
+  ];
+
+  @override
+  ZorphyPatch<_ValueKeyedProduct> diff(
+    _ValueKeyedProduct previous,
+    _ValueKeyedProduct next,
+  ) => const _ValueKeyedProductPatch();
+
+  @override
+  _ValueKeyedProduct applyPatch(
+    _ValueKeyedProduct entity,
+    ZorphyPatch<_ValueKeyedProduct> patch,
+  ) => patch.apply(entity);
+
+  @override
+  Map<String, Object?> toWire(_ValueKeyedProduct entity) => entity.toWire();
+
+  @override
+  ZorphyBoundaryResult<_ValueKeyedProduct> fromWire(Map<String, Object?> raw) =>
+      _ValueKeyedProduct.fromWire(raw);
+
+  @override
+  Object principalKeyOf(_ValueKeyedProduct entity) => entity.id;
+
+  @override
+  Field<_ValueKeyedProduct, Object?>? fieldByPath(String jsonPointer) {
+    final name = jsonPointer.startsWith('/')
+        ? jsonPointer.substring(1)
+        : jsonPointer;
+    for (final field in fields) {
+      if (field.name == name) return field;
+    }
+    return null;
+  }
+
+  @override
+  Set<String> conflictingPaths(
+    ZorphyPatch<_ValueKeyedProduct> a,
+    ZorphyPatch<_ValueKeyedProduct> b,
+  ) => a.conflictingPaths(b);
+
+  @override
+  ZorphyPatch<_ValueKeyedProduct> composePatches(
+    ZorphyPatch<_ValueKeyedProduct> base,
+    ZorphyPatch<_ValueKeyedProduct> next,
+  ) => base.compose(next);
+}
+
+/// The always-empty patch for [_ValueKeyedProduct] — the value-equality query
+/// fixture only proves cardinality, it never patches.
+final class _ValueKeyedProductPatch implements ZorphyPatch<_ValueKeyedProduct> {
+  const _ValueKeyedProductPatch();
+
+  @override
+  bool get isEmpty => true;
+
+  @override
+  bool get isNotEmpty => false;
+
+  @override
+  _ValueKeyedProduct apply(_ValueKeyedProduct target) => target;
+
+  @override
+  ZorphyPatch<_ValueKeyedProduct> compose(
+    covariant ZorphyPatch<_ValueKeyedProduct> next,
+  ) => next;
+
+  @override
+  ZorphyPatch<_ValueKeyedProduct> invert(_ValueKeyedProduct before) =>
+      const _ValueKeyedProductPatch();
+
+  @override
+  Map<String, Object?> toWire() => const {};
+}
+
+/// The generated `<Entity>Fields` equivalent for the [_ValueKeyedProduct]
+/// fixture — only `price` is needed, for the query ordering.
+abstract final class _ValueKeyedProductFields {
+  static const ZorphyField<_ValueKeyedProduct, double> price =
+      ZorphyField<_ValueKeyedProduct, double>(
+        name: 'price',
+        jsonKey: 'price',
+        pointer: '/price',
+        get: _valueKeyedGetPrice,
+        set: _valueKeyedSetPrice,
+      );
+}
+
+double _valueKeyedGetPrice(_ValueKeyedProduct p) => p.price;
+_ValueKeyedProduct _valueKeyedSetPrice(_ValueKeyedProduct p, double v) =>
+    p.copyWith(price: v);
+
 void main() {
   group('ZfaTypeRegistry', () {
     test('registers and resolves a descriptor by type', () {
@@ -570,6 +759,7 @@ void main() {
       registry = ZfaTypeRegistry()..register<_Product>(_Product.descriptor);
       registry.register<_OtherProduct>(_OtherProduct.descriptor);
       registry.register<_ArbitraryKeyed>(_ArbitraryKeyed.descriptor);
+      registry.register<_ValueKeyedProduct>(_ValueKeyedProduct.descriptor);
       store = ZfaStore(registry: registry);
     });
 
@@ -633,11 +823,21 @@ void main() {
     });
 
     test('query keeps equal-valued documents distinct', () {
-      store.upsert(const _Product(id: 'a', name: 'Widget', price: 10.0));
-      store.upsert(const _Product(id: 'b', name: 'Widget', price: 10.0));
+      // The two instances are `==` (equality excludes `id`), so under the old
+      // value-keyed reconstruction they would collapse to one document — this
+      // test fails on the regression it names rather than passing on identity
+      // equality (issue #2218 review).
+      const first = _ValueKeyedProduct(id: 'a', name: 'Widget', price: 10.0);
+      const second = _ValueKeyedProduct(id: 'b', name: 'Widget', price: 10.0);
+      expect(first == second, isTrue);
+
+      store.upsert(first);
+      store.upsert(second);
 
       final results = store.query(
-        ZfaQuery<_Product>(orderBy: [_ProductFields.price.asc()]),
+        ZfaQuery<_ValueKeyedProduct>(
+          orderBy: [_ValueKeyedProductFields.price.asc()],
+        ),
       );
       expect(results.map((d) => d.key).toSet(), {'a', 'b'});
     });
