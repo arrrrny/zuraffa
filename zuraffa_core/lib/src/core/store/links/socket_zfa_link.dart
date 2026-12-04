@@ -103,6 +103,14 @@ final class SocketZfaLink implements ZfaLink {
     _socket.writeln(jsonEncode(envelope.toWire()));
   }
 
+  /// Destroys the socket, shutting down BOTH directions.
+  ///
+  /// [Socket.close] only half-closes the write direction; a peer that keeps its
+  /// sending direction open would leave [incoming] delivering and retain the
+  /// socket. [Socket.destroy] tears down both directions so reception ends and
+  /// the resource is released.
   @override
-  Future<void> close() => _socket.close();
+  Future<void> close() async {
+    _socket.destroy();
+  }
 }
