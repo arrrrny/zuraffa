@@ -1,23 +1,37 @@
 # .mailmap — canonical commit attribution.
 #
 # GitHub credits a commit to an account by EMAIL, never by the author name, so
-# every stray address in history is a mis-credit waiting to happen. The review
-# bot has committed under several identities; one run used a human's personal
-# GitHub noreply address, which credited the unrelated account Arcadya with
-# 68487404. The canonical identities are on the left of each line.
+# every stray address in history is a mis-credit waiting to happen. The
+# canonical identity is `ARRRRNY <ahmettok@gmail.com>`; every address on the
+# right of a line below is one the maintainer or an agent committed under.
 #
-# `git shortlog -sne`, `git log`, `git blame` and `git format-patch` all honour
-# this file. It does not rewrite history and does not change past commits.
+# `git shortlog -sne`, `git log`, `git blame` and `git format-patch` honour this
+# file. It does NOT rewrite history: the raw address stays in the object
+# database and on GitHub, so this fixes attribution in tooling, not the raw
+# bytes. Removing an address from the archive itself requires a history rewrite.
+#
+# Third-party identities (Copilot, CodeRabbit, ZikZak AI, upstream authors) are
+# deliberately absent: they are their own accounts and are correctly credited.
 
 # ── Maintainer ──────────────────────────────────────────────────────────────
-ARRRRNY <48218623+arrrrny@users.noreply.github.com> <ahmettok@gmail.com>
-ARRRRNY <48218623+arrrrny@users.noreply.github.com> <arrrrny@users.noreply.github.com>
-ARRRRNY <48218623+arrrrny@users.noreply.github.com> <z@container>
+ARRRRNY <ahmettok@gmail.com> <matthewmcarthy@gmail.com>
+ARRRRNY <ahmettok@gmail.com> Ahmet TOK <48218623+arrrrny@users.noreply.github.com>
+ARRRRNY <ahmettok@gmail.com> arrrrny <48218623+arrrrny@users.noreply.github.com>
+ARRRRNY <ahmettok@gmail.com> <48218623+arrrrny@users.noreply.github.com>
+ARRRRNY <ahmettok@gmail.com> arrrrny <arrrrny@users.noreply.github.com>
+ARRRRNY <ahmettok@gmail.com> <arrrrny@users.noreply.github.com>
+ARRRRNY <ahmettok@gmail.com> Ahmet TOK <ahmettok@gmail.com>
+ARRRRNY <ahmettok@gmail.com> Z User <z@container>
+ARRRRNY <ahmettok@gmail.com> <z@container>
+ARRRRNY <ahmettok@gmail.com> zikzak-ai <ahmet@zikzak.dev>
+ARRRRNY <ahmettok@gmail.com> <ahmet@zikzak.dev>
 
 # ── The review bot ──────────────────────────────────────────────────────────
-# The first address is the real, properly namespaced bot account. The rest are
-# ad-hoc identities the bot picked up before its identity was pinned (Hard
-# rules); the Arcadya address is the one that leaked into the contributor list.
+# The first address is the real, namespaced bot account. The rest are ad-hoc
+# identities the bot picked up before its identity was pinned (AGENTS.md hard
+# rules). `arcadya@` is the one that leaked: the bot committed under a human's
+# personal GitHub noreply address, which credited the unrelated account Arcadya
+# with 68487404 in this repo's contributor list.
 zuraffa-review[bot] <326983185+zuraffa-review[bot]@users.noreply.github.com> <arcadya@users.noreply.github.com>
 zuraffa-review[bot] <326983185+zuraffa-review[bot]@users.noreply.github.com> <zuraffa-review[bot]@users.noreply.github.com>
 zuraffa-review[bot] <326983185+zuraffa-review[bot]@users.noreply.github.com> <zuraffa-review@users.noreply.github.com>
