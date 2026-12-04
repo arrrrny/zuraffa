@@ -353,8 +353,8 @@ final class ZfaLinkBinding<T extends ZorphyEntityBase<Object?>> {
     }
   }
 
-  /// Cancels the subscription and clears it so a subsequent [start] can
-  /// re-subscribe. Closing the underlying link is the caller's job.
+  /// Cancels the subscription and clears it so a later [start] re-subscribes.
+  /// Closing the underlying link is the caller's job.
   Future<void> close() async {
     final subscription = _subscription;
     _subscription = null;

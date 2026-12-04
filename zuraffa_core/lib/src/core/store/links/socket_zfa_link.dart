@@ -40,10 +40,15 @@ final class SocketZfaLink implements ZfaLink {
 
   /// The maximum number of bytes an unterminated frame may accumulate.
   final int maxFrameLength;
-  Stream<ZfaLinkEnvelope>? _incoming;
+
+  /// The decoded envelope stream, built once as a broadcast stream so a
+  /// [ZfaLinkBinding] that `close()`s and `start()`s again can re-listen. The
+  /// socket itself is single-subscription; this view fans its decoded envelopes
+  /// out to whatever listener is current.
+  late final Stream<ZfaLinkEnvelope> _incoming = _decode().asBroadcastStream();
 
   @override
-  Stream<ZfaLinkEnvelope> get incoming => _incoming ??= _decode();
+  Stream<ZfaLinkEnvelope> get incoming => _incoming;
 
   Stream<ZfaLinkEnvelope> _decode() {
     var buffer = '';
@@ -103,6 +108,14 @@ final class SocketZfaLink implements ZfaLink {
     _socket.writeln(jsonEncode(envelope.toWire()));
   }
 
+  /// Destroys the socket, shutting down BOTH directions.
+  ///
+  /// [Socket.close] only half-closes the write direction; a peer that keeps its
+  /// sending direction open would leave [incoming] delivering and retain the
+  /// socket. [Socket.destroy] tears down both directions so reception ends and
+  /// the resource is released.
   @override
-  Future<void> close() async => _socket.destroy();
+  Future<void> close() async {
+    _socket.destroy();
+  }
 }

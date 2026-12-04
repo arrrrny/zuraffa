@@ -302,6 +302,53 @@ void main() {
       mainToBackground.close();
       backgroundToMain.close();
     });
+
+    test('start() re-subscribes after close() on the single-subscription '
+        'receive port', () async {
+      final registry = _registry();
+      final store = ZfaStore(registry: registry);
+
+      final mainToBackground = ReceivePort();
+      final backgroundToMain = ReceivePort();
+      final mainLink = IsolateZfaLink(
+        receive: backgroundToMain,
+        send: mainToBackground.sendPort,
+      );
+      final backgroundLink = IsolateZfaLink(
+        receive: mainToBackground,
+        send: backgroundToMain.sendPort,
+      );
+
+      final binding = ZfaLinkBinding<_Product>(
+        link: mainLink,
+        registry: registry,
+        store: store,
+      )..start();
+
+      // Cancel then restart: a ReceivePort is single-subscription, so close()
+      // must leave the link re-listenable for the second start() to work.
+      await binding.close();
+      binding.start();
+
+      final patched = const _Product(id: 'sku-1', name: 'Widget', price: 19.99);
+      backgroundLink.send(
+        ZfaLinkEnvelope(
+          typeName: '_Product',
+          id: 'sku-1',
+          revision: 1,
+          snapshotWire: patched.toWire(),
+        ),
+      );
+      await _pumpUntil(() => store.get<_Product>('sku-1') != null);
+
+      expect(store.get<_Product>('sku-1')?.value.price, 19.99);
+
+      await binding.close();
+      await mainLink.close();
+      await backgroundLink.close();
+      mainToBackground.close();
+      backgroundToMain.close();
+    });
   });
 
   group('SocketZfaLink', () {
@@ -429,6 +476,185 @@ void main() {
       await backgroundLink.close();
       await mainChannel.close();
       await backgroundChannel.close();
+    });
+  });
+
+  group('VmServiceRpcZfaLink Extension events', () {
+    test('unwraps extensionData from a VM-service Extension event before '
+        'envelope decoding', () async {
+      final mainChannel = StreamController<Map<String, Object?>>.broadcast();
+      final backgroundChannel =
+          StreamController<Map<String, Object?>>.broadcast();
+
+      final mainLink = VmServiceRpcZfaLink(
+        incoming: mainChannel.stream,
+        outgoing: backgroundChannel.sink,
+      );
+
+      final registry = _registry();
+      final store = ZfaStore(registry: registry);
+      final binding = ZfaLinkBinding<_Product>(
+        link: mainLink,
+        registry: registry,
+        store: store,
+      )..start();
+
+      // A real VM-service `Extension` event wraps the link payload under
+      // `extensionData`; the Event object itself has no top-level typeName/id/
+      // revision/snapshot, so it must be unwrapped before fromWire.
+      final patched = const _Product(id: 'sku-1', name: 'Widget', price: 19.99);
+      mainChannel.add(<String, Object?>{
+        'jsonrpc': '2.0',
+        'method': 'streamNotify',
+        'params': <String, Object?>{
+          'streamId': 'zuraffa',
+          'event': <String, Object?>{
+            'kind': 'Extension',
+            'extensionKind': 'zuraffa.link',
+            'extensionData': ZfaLinkEnvelope(
+              typeName: '_Product',
+              id: 'sku-1',
+              revision: 1,
+              snapshotWire: patched.toWire(),
+            ).toWire(),
+          },
+        },
+      });
+      await _pumpUntil(() => store.get<_Product>('sku-1') != null);
+
+      expect(store.get<_Product>('sku-1')?.value.price, 19.99);
+      expect(binding.rejected, 0);
+
+      await binding.close();
+      await mainLink.close();
+      await mainChannel.close();
+      await backgroundChannel.close();
+    });
+  });
+
+  group('ZfaLinkBinding restart', () {
+    test('start() re-subscribes after close() on a reusable stream', () async {
+      final mainChannel = StreamController<Map<String, Object?>>.broadcast();
+      final backgroundChannel =
+          StreamController<Map<String, Object?>>.broadcast();
+
+      final mainLink = VmServiceZfaLink(
+        incoming: mainChannel.stream,
+        outgoing: backgroundChannel.sink,
+      );
+      final backgroundLink = VmServiceZfaLink(
+        incoming: backgroundChannel.stream,
+        outgoing: mainChannel.sink,
+      );
+
+      final registry = _registry();
+      final store = ZfaStore(registry: registry);
+      final binding = ZfaLinkBinding<_Product>(
+        link: mainLink,
+        registry: registry,
+        store: store,
+      )..start();
+
+      // Cancel then restart on the reusable broadcast stream: close() must clear
+      // the subscription so the second start() actually re-listens.
+      await binding.close();
+      binding.start();
+
+      final patched = const _Product(id: 'sku-1', name: 'Widget', price: 19.99);
+      backgroundLink.send(
+        ZfaLinkEnvelope(
+          typeName: '_Product',
+          id: 'sku-1',
+          revision: 1,
+          snapshotWire: patched.toWire(),
+        ),
+      );
+      await _pumpUntil(() => store.get<_Product>('sku-1') != null);
+
+      expect(store.get<_Product>('sku-1')?.value.price, 19.99);
+
+      await binding.close();
+      await mainLink.close();
+      await backgroundLink.close();
+      await mainChannel.close();
+      await backgroundChannel.close();
+    });
+  });
+
+  group('SocketZfaLink close', () {
+    test('close() shuts down both directions so incoming completes even when '
+        'the peer keeps its sending direction open', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final accepted = server.first;
+      final client = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        server.port,
+      );
+      final serverSide = await accepted;
+
+      final receiver = SocketZfaLink(socket: serverSide);
+      var done = false;
+      receiver.incoming.listen(
+        (_) {},
+        onDone: () => done = true,
+        onError: (_) => fail('unexpected error on incoming'),
+      );
+      await _pump(1);
+
+      // The peer (client) stays open: a half-close of the write direction would
+      // leave the read side (incoming) open, so `done` would never flip.
+      await receiver.close();
+      await _pumpUntil(() => done, timeout: const Duration(seconds: 2));
+
+      expect(done, isTrue);
+
+      await client.close();
+      await server.close();
+    });
+
+    test('start() re-subscribes after close() on the single-subscription '
+        'socket', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final accepted = server.first;
+      final client = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        server.port,
+      );
+      final serverSide = await accepted;
+
+      final registry = _registry();
+      final store = ZfaStore(registry: registry);
+      final receiver = SocketZfaLink(socket: serverSide);
+      final sender = SocketZfaLink(socket: client);
+      final binding = ZfaLinkBinding<_Product>(
+        link: receiver,
+        registry: registry,
+        store: store,
+      )..start();
+
+      // Cancel then restart: a socket is single-subscription, so close() must
+      // leave the link re-listenable for the second start() to work.
+      await binding.close();
+      binding.start();
+
+      final patched = const _Product(id: 'sku-1', name: 'Widget', price: 19.99);
+      sender.send(
+        ZfaLinkEnvelope(
+          typeName: '_Product',
+          id: 'sku-1',
+          revision: 1,
+          snapshotWire: patched.toWire(),
+        ),
+      );
+      await _pumpUntil(() => store.get<_Product>('sku-1') != null);
+
+      expect(store.get<_Product>('sku-1')?.value.price, 19.99);
+
+      await binding.close();
+      await receiver.close();
+      await sender.close();
+      await client.close();
+      await server.close();
     });
   });
 
