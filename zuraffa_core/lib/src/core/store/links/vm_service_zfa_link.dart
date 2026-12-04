@@ -101,7 +101,17 @@ final class VmServiceRpcZfaLink implements ZfaLink {
         final params = message['params'];
         if (params is! Map) return null;
         final event = params['event'];
-        return event is Map<String, Object?> ? event : null;
+        if (event is! Map<String, Object?>) return null;
+        // A VM-service `Extension` event wraps the payload under
+        // `extensionData` (the event object has `kind`, `extensionKind`, etc.
+        // but no top-level envelope fields). Unwrap it so the envelope decoder
+        // sees the actual payload; events in the adapter's own framing pass
+        // through unchanged.
+        if (event['kind'] == 'Extension') {
+          final extensionData = event['extensionData'];
+          return extensionData is Map<String, Object?> ? extensionData : null;
+        }
+        return event;
       })
       .where((event) => event != null)
       .cast<Map<String, Object?>>()

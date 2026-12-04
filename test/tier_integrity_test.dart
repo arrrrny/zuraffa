@@ -1111,6 +1111,71 @@ Future<void> main() async {
           'so build_runner never deletes that tracked placeholder (#1540)',
     );
   });
+
+  test('B20: build.yaml keeps the zorphy and source_gen:combining_builder '
+      'output sets disjoint so zfa build exits 0 (#2348)', () {
+    // Regression for #2348: `zfa build` (build_runner) aborted on a clean
+    // master checkout, before any generation, with
+    //   Builders zorphy and source_gen:combining_builder outputs collide:
+    //   asset:zuraffa/test/fixes/bug_1962_config_json_roundtrip_test.g.dart
+    // build_runner's BuildStepPlan.compute rejects two build phases whose
+    // DECLARED build_extensions overlap for a shared input. The zorphy
+    // builder declares `.g.dart` unconditionally (its colocated v3 scaffold
+    // part), and `source_gen:combining_builder` also declares `.g.dart`.
+    // With both enabled over `test/**`, the `.g.dart` output set overlaps on
+    // every test source and the plan never loads — `--build-filter` cannot
+    // help because the collision is detected at plan time, before filtering.
+    //
+    // This repo has ZERO real `@JsonSerializable` classes and ZERO committed
+    // `.g.dart` / `.g.part` files (the only `part '.g.dart'` /
+    // `@JsonSerializable` occurrences live inside `'''` test-fixture
+    // strings), so json_serializable / the combining builder generate
+    // nothing real here — the combiner is dead weight whose only effect is
+    // the plan-time collision. zorphy's OWN build.yaml disables
+    // `source_gen|combining_builder` for exactly this reason ("its
+    // auto-applied combiner would otherwise claim the same files"); this pin
+    // holds zuraffa's build.yaml to the same disjoint-output contract. It
+    // fails if the combiner is ever re-enabled while zorphy owns `.g.dart`.
+    final doc = loadYaml(_buildYamlFile.readAsStringSync()) as YamlMap;
+    final targets = doc['targets'] as YamlMap;
+    final defaultTarget = targets['\$default'] as YamlMap;
+    final builders = defaultTarget['builders'] as YamlMap;
+
+    final combiner = builders['source_gen:combining_builder'];
+    // Require the override to be PRESENT and explicitly disabled: a missing
+    // `source_gen:combining_builder` entry (or one without `enabled`) must
+    // fail, not pass. json_serializable applies `source_gen|combining_builder`
+    // transitively, so an absent override silently restores the `.g.dart`
+    // collision B20 exists to reject (#2348). Bind the assertion to the exact
+    // field and required value: a YamlMap whose `enabled` is `false`.
+    expect(
+      combiner is YamlMap && combiner['enabled'] == false,
+      isTrue,
+      reason:
+          'build.yaml must EXPLICITLY disable source_gen:combining_builder '
+          '(a YamlMap with `enabled: false`) while zorphy:zorphy owns the '
+          '`.g.dart` extension — a missing override lets json_serializable '
+          're-apply the combiner, and the two declared output sets then '
+          'overlap on every `test/**` source so build_runner aborts at plan '
+          'time with "Builders zorphy and source_gen:combining_builder '
+          'outputs collide" before any generation (#2348). Keep the combiner '
+          'explicitly disabled (json_serializable has no real consumer here) '
+          'to keep the output sets disjoint.',
+    );
+
+    // The zorphy builder must stay enabled over test/** — the fix is to
+    // disable the redundant combiner, NOT to drop zorphy's test coverage
+    // (the #2265 pins above depend on the zorphy builder reading test/**).
+    final zorphy = builders['zorphy:zorphy'];
+    expect(
+      zorphy is YamlMap && zorphy['enabled'] == true,
+      isTrue,
+      reason:
+          'zorphy:zorphy must stay enabled — it owns the colocated '
+          '`.zorphy.dart` / `.g.dart` parts that the v8 generation contract '
+          'and the #2265 pins rely on (#2348)',
+    );
+  });
 }
 
 /// Every `_test.dart` file under `test/` whose suite-level `@Tags`
