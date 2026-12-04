@@ -191,7 +191,15 @@ rm -rf "$ZED_CLONE_DIR"
 echo "   zuraffa-zed pinned to: $ZED_NEW_SHA"
 
 # ============================================================
-# Step 3: Commit and push main repo (now includes correct submodule pointer)
+# Step 3: Generated-output freshness gate (issue #2351).
+# Regenerate tracked outputs and refuse to publish stale generated code.
+# ============================================================
+echo "🧪 Checking generated outputs are fresh..."
+scripts/zfa build --check
+echo "✅ Generated outputs are fresh"
+
+# ============================================================
+# Step 4: Commit and push main repo (now includes correct submodule pointer)
 # ============================================================
 echo "🔨 Committing and tagging main repo..."
 git add pubspec.yaml CHANGELOG.md lib/src/version.dart README.md PUBLISH.md
@@ -213,7 +221,7 @@ git push origin "v$VERSION"
 echo "⚙️  GitHub Actions will now build and upload binaries for all platforms."
 
 # ============================================================
-# Step 4: Publish zuraffa (core, pure-Dart) to $PUB_HOSTED_URL — first in the
+# Step 5: Publish zuraffa (core, pure-Dart) to $PUB_HOSTED_URL — first in the
 # dependency order, because zuraffa_flutter depends on `zuraffa: ^$VERSION`.
 # ============================================================
 if pubdev_resolvable zuraffa "$VERSION"; then
@@ -225,7 +233,7 @@ else
 fi
 
 # ============================================================
-# Step 5: Publish zuraffa_flutter from its OWN repo (split since 6.1.0).
+# Step 6: Publish zuraffa_flutter from its OWN repo (split since 6.1.0).
 # It depends on the freshly published `zuraffa: ^$VERSION`, so we await zuraffa
 # being resolvable, bump zuraffa_flutter to $VERSION, pin the zuraffa dep to
 # ^$VERSION, strip the dev-only dependency_overrides block, publish, then

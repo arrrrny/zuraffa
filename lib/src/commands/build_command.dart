@@ -52,6 +52,13 @@ class BuildCommand extends Command {
       help: 'Preview what would change without writing files',
     );
     argParser.addFlag(
+      'check',
+      negatable: false,
+      help:
+          'Regenerate and fail when git-tracked generated outputs change '
+          '(publish freshness gate for issue #2351).',
+    );
+    argParser.addFlag(
       'force',
       negatable: false,
       help: 'Bypass AST merge and regenerate all files from scratch',
@@ -88,6 +95,7 @@ class BuildCommand extends Command {
     final dartFileCount = await countDartFiles();
     final clean = argResults!['clean'] as bool;
     final dryRun = argResults!['dry-run'] as bool;
+    final check = argResults!['check'] as bool;
     final force = argResults!['force'] as bool;
     final analyze = argResults!['analyze'] as bool;
     final ddaRoutes = argResults!['dda-routes'] as bool;
@@ -148,6 +156,11 @@ class BuildCommand extends Command {
     if (dryRun) {
       print('🔍 Dry-run mode: previewing changes...');
       print('   Entities: $entityCount, Dart files: $dartFileCount');
+      if (check) {
+        print(
+          '   🧪 Check mode: will fail if tracked generated outputs change',
+        );
+      }
       if (force) {
         print('   ⚠️  --force: will regenerate all files from scratch');
       } else {
@@ -238,7 +251,11 @@ class BuildCommand extends Command {
       // produces 0 outputs — this catches that residual class of misconfig.
       if (!dryRun) {
         if (!verifyOutputsOrFail(buildOutput: build.output) ||
-            !verifyDeclaredPartsOrFail()) {
+            !verifyDeclaredPartsOrFail() ||
+            (check &&
+                !await verifyGeneratedOutputsFreshOrFail(
+                  snapshot: trackedSnapshot,
+                ))) {
           exit(1);
         }
         if (analyze && !await verifyAnalyzeOrFail()) {
@@ -299,7 +316,11 @@ class BuildCommand extends Command {
       }
       if (retryCode == 0) {
         if (!verifyOutputsOrFail(buildOutput: retry.output) ||
-            !verifyDeclaredPartsOrFail()) {
+            !verifyDeclaredPartsOrFail() ||
+            (check &&
+                !await verifyGeneratedOutputsFreshOrFail(
+                  snapshot: trackedSnapshot,
+                ))) {
           exit(1);
         }
         if (analyze && !await verifyAnalyzeOrFail()) {
@@ -809,6 +830,49 @@ class BuildCommand extends Command {
       // in the detection path itself.
     }
     return true;
+  }
+
+  /// Returns `true` when git-tracked generated outputs still have the exact
+  /// bytes captured by [snapshot]. A changed tracked output means the package
+  /// would publish stale generated code (issue #2351); the pre-build bytes are
+  /// restored before returning false so a publish check never leaves a dirty
+  /// tree.
+  @visibleForTesting
+  Future<bool> verifyGeneratedOutputsFreshOrFail({
+    String? projectRoot,
+    required TrackedGeneratedSnapshot snapshot,
+  }) async {
+    if (!snapshot.enabled) return true;
+    final root = projectRoot ?? ProjectRoot.safeCurrentPath();
+    final guard = TrackedGeneratedOutputGuard(projectRoot: root);
+    final changed = guard.detectRewritten(snapshot);
+    if (changed.isEmpty) return true;
+
+    final restored = await guard.restore(snapshot, changed);
+    print(
+      '\n❌ Generated output freshness check failed: ${changed.length} '
+      'git-tracked generated file(s) changed during regeneration.',
+    );
+    for (final path in changed) {
+      print('     - $path');
+    }
+    if (restored.restored.isNotEmpty) {
+      print(
+        '   The stale tracked bytes were restored; regenerate and commit the '
+        'generated outputs before publishing.',
+      );
+    }
+    if (restored.failed.isNotEmpty) {
+      print(
+        '   Could not restore: ${restored.failed.join(', ')}. Restore them '
+        'manually before publishing.',
+      );
+    }
+    print(
+      '   Run `zfa build`, commit the regenerated files, then re-run the '
+      'publish command.',
+    );
+    return false;
   }
 
   /// Returns `true` when every generated part declared by a source file under
