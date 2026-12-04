@@ -23,6 +23,26 @@ import 'package:zuraffa/zuraffa.dart';
 ///   over source) and asserted to carry a `show` allowlist on every `package:`
 ///   export, to show exactly the curated set, and to show no `*Descriptor`.
 void main() {
+  // The emitted barrel lives at a fixed path beside the oracle package, but
+  // this gate is launched from more than one CWD (CI runs it from
+  // `tool/zuraffa_oracle`; an IDE or the repo root runs it elsewhere). Resolve
+  // against the first candidate that exists instead of a single CWD-relative
+  // path, so the gate survives every launch point.
+  File resolveBarrel() {
+    const candidates = <String>[
+      '../../zuraffa/lib/zuraffa.dart', // from tool/zuraffa_oracle (CI)
+      'zuraffa/lib/zuraffa.dart', // from the repo root
+    ];
+    for (final candidate in candidates) {
+      final file = File(candidate);
+      if (file.existsSync()) return file;
+    }
+    fail(
+      'could not locate zuraffa/lib/zuraffa.dart from ${Directory.current.path}; '
+      'tried $candidates',
+    );
+  }
+
   // Compile-time visibility: every curated symbol must resolve through the
   // facade barrel. A missing re-export breaks compilation of this test file.
   final curatedTypes = <Type>[
@@ -42,7 +62,7 @@ void main() {
     ZorphyIntent,
   ];
 
-  final barrel = File('../../zuraffa/lib/zuraffa.dart').readAsStringSync();
+  final barrel = resolveBarrel().readAsStringSync();
   final unit = parseString(content: barrel).unit;
   final exports = unit.directives.whereType<ExportDirective>().toList();
 
