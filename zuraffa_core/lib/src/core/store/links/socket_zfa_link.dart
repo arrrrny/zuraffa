@@ -104,5 +104,5 @@ final class SocketZfaLink implements ZfaLink {
   }
 
   @override
-  Future<void> close() => _socket.close();
+  Future<void> close() async => _socket.destroy();
 }
