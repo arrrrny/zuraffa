@@ -159,11 +159,18 @@ void main() {
       });
     });
 
-    // #2222: `AsyncSlice` has no generated wire codec — the boundary
-    // coverage for the failed variant's typed fields is the `AppFailure`
-    // codec it carries (test/core/failure_test.dart 'wire round-trip'):
-    // a corrupt failure payload decodes to a structured `BoundaryErr` of
-    // `FieldViolation`s, never a raw `TypeError`/`CastError`.
+    // #2222 requirement 6 (wire round trips for failed slices) is NARROWED
+    // here, with the reason recorded (follow-up issue #2343): `AsyncSlice<T>`
+    // is declared with `@ZorphyUnion` / `@ZorphyValue`, NOT `@ZorphyEntity`,
+    // so `zfa build` emits no `toWire`/`fromWire`/`ZorphyBoundaryResult`
+    // surface for it — there is no slice wire codec to round-trip. The
+    // boundary that DOES exist for the failed variant is the `AppFailure`
+    // codec it carries, so requirement 6 is satisfied at that boundary: a
+    // corrupt `failure` payload (bad `message` type, unknown discriminator)
+    // decodes to a structured `BoundaryErr` of `FieldViolation`s, never a raw
+    // `TypeError`/`CastError` escaping (test/core/failure_test.dart 'wire
+    // round-trip'). A future `@ZorphyEntity`-backed slice wire surface would
+    // re-open requirement 6 with the full round-trip + corrupt-payload matrix.
     group('boundary', () {
       test('corrupt AppFailure payload yields structured violations', () {
         final result = AppFailure.fromWire(<String, Object?>{
