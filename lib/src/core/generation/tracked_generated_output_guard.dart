@@ -62,12 +62,12 @@ const String kHandAuthoredPlaceholderDoc =
 /// The generated-name suffixes the build step already special-cases
 /// (`verifyDeclaredPartsOrFail`, `hasGeneratedOutputs`).
 ///
-/// `.g.dart` only: json_serializable reserves `<lib>.g.dart` for every
-/// library in `generate_for`, which is what makes a hand-authored one
-/// indistinguishable from an orphaned output. The zorphy v3 builder
-/// writes only build_runner-managed `_br_/` shared parts, which are never
-/// hand-authored — so no zorphy suffix belongs here.
-const List<String> kGeneratedSuffixes = <String>['.g.dart'];
+/// `.g.dart` and `.zorphy.dart`: json_serializable reserves `<lib>.g.dart`
+/// for every library in `generate_for`, which is what makes a hand-authored
+/// one indistinguishable from an orphaned output. Zorphy v3 emits colocated
+/// `<library>.zorphy.dart` parts that are committed and must be regenerated
+/// before publish (issue #2351).
+const List<String> kGeneratedSuffixes = <String>['.g.dart', '.zorphy.dart'];
 
 /// The Hive registrar host file (`lib/src/cache/hive_registrar.dart` in the
 /// canonical layout): build_runner output in projects that enable
@@ -203,9 +203,12 @@ class TrackedGeneratedOutputGuard {
   /// captured pre-build bytes — rewritten by the build (issue #1953).
   ///
   /// Deletions are NOT rewrites (they belong to [detectDeleted]); a
-  /// byte-identical rewrite is not a rewrite. Meaningful only for a FAILED
-  /// build: on success a rewrite is a generator legitimately producing its
-  /// output and is never flagged (the spec-1540 A4 contract).
+  /// byte-identical rewrite is not a rewrite. On a FAILED build a rewrite is
+  /// the half-applied clobber of a tracked placeholder, so the caller restores
+  /// the pre-build bytes (the spec-1540 A4 contract). On a SUCCESSFUL build
+  /// the publish-freshness gate (`--check`, issue #2351) also calls this to
+  /// flag a tracked output a regeneration changed but the operator did not
+  /// commit — there a rewrite is the stale-output signal, not a clobber.
   List<String> detectRewritten(TrackedGeneratedSnapshot snapshot) {
     final rewritten = <String>[];
     for (final entry in snapshot.files.entries) {

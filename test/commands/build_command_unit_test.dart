@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 
 import 'package:zuraffa/src/commands/build_command.dart';
 import 'package:zuraffa/src/core/dependencies/dependency_wirer.dart';
+import 'package:zuraffa/src/core/generation/tracked_generated_output_guard.dart';
 import 'package:zuraffa/src/utils/zorphy_annotations.dart';
 
 import '../helpers/project_root.dart';
@@ -96,6 +97,29 @@ Future<String> capturePrint(Future<void> Function() action) async {
     ),
   );
   return buf.join('\n');
+}
+
+void _gitInit(Directory root) {
+  final result = Process.runSync('git', ['init'], workingDirectory: root.path);
+  expect(result.exitCode, 0, reason: result.stderr.toString());
+}
+
+void _gitAddCommit(Directory root) {
+  for (final args in const <List<String>>[
+    ['add', '-A'],
+    [
+      '-c',
+      'user.name=test',
+      '-c',
+      'user.email=test@example.com',
+      'commit',
+      '-m',
+      'init',
+    ],
+  ]) {
+    final result = Process.runSync('git', args, workingDirectory: root.path);
+    expect(result.exitCode, 0, reason: result.stderr.toString());
+  }
 }
 
 void main() {
@@ -607,6 +631,102 @@ void main() {
         await File(p.join(sandbox.path, 'lib/src/b.dart')).writeAsString('');
         await File(p.join(sandbox.path, 'lib/src/c.dart')).writeAsString('');
         expect(await command.countDartFiles(projectRoot: sandbox.path), 3);
+      });
+    });
+
+    group('verifyGeneratedOutputsFreshOrFail (#2351)', () {
+      test(
+        'false when a tracked generated part changed during the build',
+        () async {
+          await Directory(
+            p.join(sandbox.path, 'lib/src'),
+          ).create(recursive: true);
+          final generated = File(
+            p.join(sandbox.path, 'lib/src/foo.zorphy.dart'),
+          );
+          await generated.writeAsString('// stale generated output\n');
+          _gitInit(sandbox);
+          _gitAddCommit(sandbox);
+
+          final guard = TrackedGeneratedOutputGuard(projectRoot: sandbox.path);
+          final snapshot = await guard.capture();
+          await generated.writeAsString('// regenerated output\n');
+
+          late bool result;
+          final output = await capturePrint(() async {
+            result = await command.verifyGeneratedOutputsFreshOrFail(
+              projectRoot: sandbox.path,
+              snapshot: snapshot,
+            );
+          });
+
+          expect(result, isFalse);
+          expect(output, contains('lib/src/foo.zorphy.dart'));
+          expect(output, contains('regenerate and commit'));
+          expect(generated.readAsStringSync(), '// stale generated output\n');
+        },
+      );
+
+      test('true when tracked generated outputs are unchanged', () async {
+        await Directory(
+          p.join(sandbox.path, 'lib/src'),
+        ).create(recursive: true);
+        await File(
+          p.join(sandbox.path, 'lib/src/foo.zorphy.dart'),
+        ).writeAsString('// generated\n');
+        _gitInit(sandbox);
+        _gitAddCommit(sandbox);
+
+        final guard = TrackedGeneratedOutputGuard(projectRoot: sandbox.path);
+        final snapshot = await guard.capture();
+
+        expect(
+          await command.verifyGeneratedOutputsFreshOrFail(
+            projectRoot: sandbox.path,
+            snapshot: snapshot,
+          ),
+          isTrue,
+        );
+      });
+
+      test(
+        'false when the build deleted a tracked generated file (#2351)',
+        () async {
+          await Directory(
+            p.join(sandbox.path, 'lib/src'),
+          ).create(recursive: true);
+          final generated = File(
+            p.join(sandbox.path, 'lib/src/foo.zorphy.dart'),
+          );
+          await generated.writeAsString('// generated\n');
+          _gitInit(sandbox);
+          _gitAddCommit(sandbox);
+
+          final guard = TrackedGeneratedOutputGuard(projectRoot: sandbox.path);
+          final snapshot = await guard.capture();
+          // The build deletes the tracked file; spec-1540 recovery restores it
+          // before the freshness verdict, so the on-disk bytes match the
+          // snapshot — only deletedByBuild carries the deletion forward.
+          await generated.delete();
+          await generated.writeAsString('// generated\n');
+
+          late bool result;
+          final output = await capturePrint(() async {
+            result = await command.verifyGeneratedOutputsFreshOrFail(
+              projectRoot: sandbox.path,
+              snapshot: snapshot,
+              deletedByBuild: const <String>['lib/src/foo.zorphy.dart'],
+            );
+          });
+
+          expect(result, isFalse);
+          expect(output, contains('DELETED'));
+          expect(output, contains('lib/src/foo.zorphy.dart'));
+        },
+      );
+
+      test('exposes the --check flag (publish freshness gate, #2351)', () {
+        expect(command.argParser.options.containsKey('check'), isTrue);
       });
     });
 
