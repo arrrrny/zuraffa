@@ -1,3 +1,4 @@
+@Tags(['slow'])
 // #2343 (review finding on #2231) — compile-time rejection of an invalid
 // `staleData` in `AsyncSliceFailed.copyWith`.
 //
