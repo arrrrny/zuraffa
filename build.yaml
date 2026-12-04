@@ -44,5 +44,17 @@ targets:
         enabled: false
       hive_ce_generator:hive_registrar_generator:
         enabled: false
+      # `source_gen:combining_builder` is DISABLED (#2348): it declares the
+      # same `.g.dart` output extension as `zorphy:zorphy`, so with both
+      # enabled over `test/**` build_runner's BuildStepPlan.compute aborts at
+      # plan time — "Builders zorphy and source_gen:combining_builder outputs
+      # collide: asset:zuraffa/test/fixes/bug_1962_config_json_roundtrip_test
+      # .g.dart" — before any generation (and `--build-filter` cannot help,
+      # the collision is pre-filter). This repo has no real `@JsonSerializable`
+      # class and no committed `.g.dart` / `.g.part` (every `part '.g.dart'`
+      # / `@JsonSerializable` occurrence is inside a `'''` test-fixture
+      # string), so json_serializable / the combiner generate nothing here.
+      # zorphy's own build.yaml disables the combiner for the same reason;
+      # pin B20 in test/tier_integrity_test.dart guards this.
       source_gen:combining_builder:
-        enabled: true
+        enabled: false
