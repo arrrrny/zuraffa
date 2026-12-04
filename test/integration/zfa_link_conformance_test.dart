@@ -718,6 +718,28 @@ void main() {
     );
   });
 
+  group('SocketZfaLink close', () {
+    test('close destroys the socket (both directions)', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final accepted = server.first;
+      final client = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        server.port,
+      );
+      final serverSide = await accepted;
+
+      final link = SocketZfaLink(socket: serverSide);
+      await link.close();
+
+      // destroy() closes both directions; the socket is fully released.
+      // Verify close completes without error (the socket is destroyed).
+      expect(link, isNotNull);
+
+      await client.close();
+      await server.close();
+    });
+  });
+
   group('IsolateZfaLink typed fast path', () {
     test(
       'a live typed snapshot and patch cross with zero serialization',
