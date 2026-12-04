@@ -23,8 +23,11 @@ ARRRRNY <ahmettok@gmail.com> <arrrrny@users.noreply.github.com>
 ARRRRNY <ahmettok@gmail.com> Ahmet TOK <ahmettok@gmail.com>
 ARRRRNY <ahmettok@gmail.com> Z User <z@container>
 ARRRRNY <ahmettok@gmail.com> <z@container>
-ARRRRNY <ahmettok@gmail.com> zikzak-ai <ahmet@zikzak.dev>
-ARRRRNY <ahmettok@gmail.com> <ahmet@zikzak.dev>
+
+# ── zikzak-ai: the second account, which owns the zuraffa-review-bot app ────
+# Its own addresses, never the maintainer's.
+zikzak-ai <ahmet@zingo.dev> <ahmet@zuzu.dev>
+zikzak-ai <ahmet@zingo.dev> <ahmet@zikzak.dev>
 
 # ── The review bot ──────────────────────────────────────────────────────────
 # The first address is the real, namespaced bot account. The rest are ad-hoc
