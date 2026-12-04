@@ -1142,18 +1142,25 @@ Future<void> main() async {
     final builders = defaultTarget['builders'] as YamlMap;
 
     final combiner = builders['source_gen:combining_builder'];
-    final combinerEnabled = combiner is YamlMap && combiner['enabled'] == true;
+    // Require the override to be PRESENT and explicitly disabled: a missing
+    // `source_gen:combining_builder` entry (or one without `enabled`) must
+    // fail, not pass. json_serializable applies `source_gen|combining_builder`
+    // transitively, so an absent override silently restores the `.g.dart`
+    // collision B20 exists to reject (#2348). Bind the assertion to the exact
+    // field and required value: a YamlMap whose `enabled` is `false`.
     expect(
-      combinerEnabled,
-      isFalse,
+      combiner is YamlMap && combiner['enabled'] == false,
+      isTrue,
       reason:
-          'build.yaml must NOT enable source_gen:combining_builder while '
-          'zorphy:zorphy owns the `.g.dart` extension — the two declared '
-          'output sets overlap on every `test/**` source and build_runner '
-          'aborts at plan time with "Builders zorphy and '
-          'source_gen:combining_builder outputs collide" before any '
-          'generation (#2348). Disable the combiner (json_serializable has '
-          'no real consumer in this repo) to keep the output sets disjoint.',
+          'build.yaml must EXPLICITLY disable source_gen:combining_builder '
+          '(a YamlMap with `enabled: false`) while zorphy:zorphy owns the '
+          '`.g.dart` extension — a missing override lets json_serializable '
+          're-apply the combiner, and the two declared output sets then '
+          'overlap on every `test/**` source so build_runner aborts at plan '
+          'time with "Builders zorphy and source_gen:combining_builder '
+          'outputs collide" before any generation (#2348). Keep the combiner '
+          'explicitly disabled (json_serializable has no real consumer here) '
+          'to keep the output sets disjoint.',
     );
 
     // The zorphy builder must stay enabled over test/** — the fix is to
