@@ -11,6 +11,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:zorphy_annotation/zorphy_annotation.dart';
 import 'package:zuraffa/src/domain/entities/feature_contract/feature_contract.dart';
 import 'package:zuraffa/src/domain/entities/feature_contract/feature_contract_registry.dart';
 import 'package:zuraffa/src/plugins/slice/models/slice_boundary.dart';
@@ -258,6 +259,40 @@ boundary:
       final dir = Directory(p.join(workspace.path, 'specs', 'nope'));
       dir.createSync(recursive: true);
       expect(FeatureContractRegistry.loadFromSpecDir(dir.path), isNull);
+    });
+  });
+
+  // Finding on PR #2231 (follow-up issue #2343): the generated `argSchema`
+  // patch value decoder must accept a legal JSON-schema `null` map value
+  // (e.g. `{'const': null}`). The Zorphy emitter fix for zorphy#435 (merged
+  // before zorphy 3.0.0) passes `nullable: true` to the value decoder so a
+  // `null` entry is retained instead of recording a violation that collapses
+  // the whole `mapValue` to `null` and rejects a valid patch at the boundary.
+  group('FeatureContractPatch wire — argSchema null values', () {
+    test('a patch argSchema with {"const": null} round-trips and keeps the '
+        'entry', () {
+      final patch = FeatureContractPatch().withArgSchema(const {
+        'const': null,
+        'type': 'object',
+      });
+
+      final result = FeatureContractPatch.fromWire(patch.toWire());
+
+      expect(
+        result,
+        isA<BoundaryOk<FeatureContractPatch>>(),
+        reason:
+            'a legal null argSchema value must not be rejected at the '
+            'boundary',
+      );
+      final decoded = (result as BoundaryOk<FeatureContractPatch>)
+          .value
+          .argSchema
+          .valueOrNull;
+      expect(decoded, isNotNull);
+      expect(decoded!['const'], isNull);
+      expect(decoded.containsKey('const'), isTrue);
+      expect(decoded['type'], 'object');
     });
   });
 }
