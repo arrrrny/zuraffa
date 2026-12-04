@@ -688,6 +688,46 @@ void main() {
           isTrue,
         );
       });
+
+      test(
+        'false when the build deleted a tracked generated file (#2351)',
+        () async {
+          await Directory(
+            p.join(sandbox.path, 'lib/src'),
+          ).create(recursive: true);
+          final generated = File(
+            p.join(sandbox.path, 'lib/src/foo.zorphy.dart'),
+          );
+          await generated.writeAsString('// generated\n');
+          _gitInit(sandbox);
+          _gitAddCommit(sandbox);
+
+          final guard = TrackedGeneratedOutputGuard(projectRoot: sandbox.path);
+          final snapshot = await guard.capture();
+          // The build deletes the tracked file; spec-1540 recovery restores it
+          // before the freshness verdict, so the on-disk bytes match the
+          // snapshot — only deletedByBuild carries the deletion forward.
+          await generated.delete();
+          await generated.writeAsString('// generated\n');
+
+          late bool result;
+          final output = await capturePrint(() async {
+            result = await command.verifyGeneratedOutputsFreshOrFail(
+              projectRoot: sandbox.path,
+              snapshot: snapshot,
+              deletedByBuild: const <String>['lib/src/foo.zorphy.dart'],
+            );
+          });
+
+          expect(result, isFalse);
+          expect(output, contains('DELETED'));
+          expect(output, contains('lib/src/foo.zorphy.dart'));
+        },
+      );
+
+      test('exposes the --check flag (publish freshness gate, #2351)', () {
+        expect(command.argParser.options.containsKey('check'), isTrue);
+      });
     });
 
     group('verifyDeclaredPartsOrFail (#379)', () {

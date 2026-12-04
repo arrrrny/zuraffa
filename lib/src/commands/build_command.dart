@@ -111,6 +111,19 @@ class BuildCommand extends Command {
       return;
     }
 
+    // Issue #2351 (review): the publish-freshness baseline is captured BEFORE
+    // any generating stage — the DDA route stage and emitFeatureFlagsRegistry
+    // both rewrite git-tracked generated files (e.g. feature_flags.g.dart), so
+    // a snapshot taken after them would compare a regenerated file against
+    // itself and pass while leaving that tracked file changed. The spec-1540
+    // recovery snapshot (trackedSnapshot) keeps its own, later boundary below.
+    final trackedGuard = TrackedGeneratedOutputGuard(
+      projectRoot: ProjectRoot.safeCurrentPath(),
+    );
+    final freshnessSnapshot = dryRun
+        ? TrackedGeneratedSnapshot.disabled
+        : await trackedGuard.capture();
+
     // ── DDA @Route stage (spec 033 / issue #187) ──
     // Runs FIRST so route misconfigurations fail fast, before any
     // expensive build_runner work.
@@ -225,14 +238,21 @@ class BuildCommand extends Command {
     // Spec 1540 (restore-or-refuse): snapshot every git-tracked
     // generated-name file (tracked ∧ present) BEFORE build_runner runs, so
     // its stale-output cleanup cannot silently orphan a hand-authored
-    // placeholder (issue #1540). Disabled (no-op snapshot) outside git.
-    final trackedGuard = TrackedGeneratedOutputGuard(
-      projectRoot: ProjectRoot.safeCurrentPath(),
-    );
+    // placeholder (issue #1540). Disabled (no-op snapshot) outside git. The
+    // guard is created above (before the generating stages) and shared with
+    // the freshness baseline; this is the later recovery boundary.
     final trackedSnapshot = await trackedGuard.capture();
 
     final build = await _runBuild();
     final exitCode = build.exitCode;
+
+    // Issue #2351 (review): a tracked generated file the build DELETED is
+    // stale-by-deletion. Capture that set against the pre-generation baseline
+    // BEFORE the spec-1540 restore below puts the bytes back, so --check can
+    // fail on it while placeholder restoration keeps the tree healthy.
+    final deletedByBuild = check
+        ? trackedGuard.detectDeleted(freshnessSnapshot)
+        : const <String>[];
 
     // Spec 1540: restore-or-refuse BEFORE any gate or failure verdict —
     // a deletion the build caused must never be the reason the build's own
@@ -254,7 +274,8 @@ class BuildCommand extends Command {
             !verifyDeclaredPartsOrFail() ||
             (check &&
                 !await verifyGeneratedOutputsFreshOrFail(
-                  snapshot: trackedSnapshot,
+                  snapshot: freshnessSnapshot,
+                  deletedByBuild: deletedByBuild,
                 ))) {
           exit(1);
         }
@@ -306,6 +327,13 @@ class BuildCommand extends Command {
       await _cleanBuildCache();
       final retry = await _runBuild();
       final retryCode = retry.exitCode;
+      // Issue #2351 (review): the retry build can delete tracked outputs
+      // exactly like the initial one — capture that set against the
+      // pre-generation baseline before the restore below, so --check fails on
+      // a deletion even after placeholder restoration.
+      final retryDeletedByBuild = check
+          ? trackedGuard.detectDeleted(freshnessSnapshot)
+          : const <String>[];
       // Spec 1540: the retry build can delete tracked outputs exactly like
       // the initial one — restore-or-refuse again before any verdict.
       if (!await recoverTrackedGeneratedOutputs(
@@ -319,7 +347,8 @@ class BuildCommand extends Command {
             !verifyDeclaredPartsOrFail() ||
             (check &&
                 !await verifyGeneratedOutputsFreshOrFail(
-                  snapshot: trackedSnapshot,
+                  snapshot: freshnessSnapshot,
+                  deletedByBuild: retryDeletedByBuild,
                 ))) {
           exit(1);
         }
@@ -837,24 +866,41 @@ class BuildCommand extends Command {
   /// would publish stale generated code (issue #2351); the pre-build bytes are
   /// restored before returning false so a publish check never leaves a dirty
   /// tree.
+  ///
+  /// [deletedByBuild] names tracked generated files the build DELETED (already
+  /// restored by the spec-1540 recovery before this runs): a tracked output a
+  /// fresh build removes is stale-by-deletion, so a non-empty set fails the
+  /// check even though restoration kept the tree byte-identical (issue #2351,
+  /// review). Placeholder restoration keeps working — the verdict fails, the
+  /// tree does not.
   @visibleForTesting
   Future<bool> verifyGeneratedOutputsFreshOrFail({
     String? projectRoot,
     required TrackedGeneratedSnapshot snapshot,
+    List<String> deletedByBuild = const <String>[],
   }) async {
     if (!snapshot.enabled) return true;
     final root = projectRoot ?? ProjectRoot.safeCurrentPath();
     final guard = TrackedGeneratedOutputGuard(projectRoot: root);
-    final changed = guard.detectRewritten(snapshot);
+    final rewritten = guard.detectRewritten(snapshot);
+    final changed = <String>{...rewritten, ...deletedByBuild}.toList()..sort();
     if (changed.isEmpty) return true;
 
-    final restored = await guard.restore(snapshot, changed);
+    final restored = await guard.restore(snapshot, rewritten);
     print(
       '\n❌ Generated output freshness check failed: ${changed.length} '
       'git-tracked generated file(s) changed during regeneration.',
     );
     for (final path in changed) {
       print('     - $path');
+    }
+    if (deletedByBuild.isNotEmpty) {
+      print(
+        '   ${deletedByBuild.length} tracked generated file(s) were DELETED '
+        'by the build (and restored); a tracked output a fresh build removes '
+        'is stale — regenerate and commit the generated outputs before '
+        'publishing.',
+      );
     }
     if (restored.restored.isNotEmpty) {
       print(

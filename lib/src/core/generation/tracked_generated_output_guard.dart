@@ -203,9 +203,12 @@ class TrackedGeneratedOutputGuard {
   /// captured pre-build bytes — rewritten by the build (issue #1953).
   ///
   /// Deletions are NOT rewrites (they belong to [detectDeleted]); a
-  /// byte-identical rewrite is not a rewrite. Meaningful only for a FAILED
-  /// build: on success a rewrite is a generator legitimately producing its
-  /// output and is never flagged (the spec-1540 A4 contract).
+  /// byte-identical rewrite is not a rewrite. On a FAILED build a rewrite is
+  /// the half-applied clobber of a tracked placeholder, so the caller restores
+  /// the pre-build bytes (the spec-1540 A4 contract). On a SUCCESSFUL build
+  /// the publish-freshness gate (`--check`, issue #2351) also calls this to
+  /// flag a tracked output a regeneration changed but the operator did not
+  /// commit — there a rewrite is the stale-output signal, not a clobber.
   List<String> detectRewritten(TrackedGeneratedSnapshot snapshot) {
     final rewritten = <String>[];
     for (final entry in snapshot.files.entries) {
