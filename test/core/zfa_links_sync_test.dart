@@ -302,6 +302,53 @@ void main() {
       mainToBackground.close();
       backgroundToMain.close();
     });
+
+    test('start() re-subscribes after close() on the single-subscription '
+        'receive port', () async {
+      final registry = _registry();
+      final store = ZfaStore(registry: registry);
+
+      final mainToBackground = ReceivePort();
+      final backgroundToMain = ReceivePort();
+      final mainLink = IsolateZfaLink(
+        receive: backgroundToMain,
+        send: mainToBackground.sendPort,
+      );
+      final backgroundLink = IsolateZfaLink(
+        receive: mainToBackground,
+        send: backgroundToMain.sendPort,
+      );
+
+      final binding = ZfaLinkBinding<_Product>(
+        link: mainLink,
+        registry: registry,
+        store: store,
+      )..start();
+
+      // Cancel then restart: a ReceivePort is single-subscription, so close()
+      // must leave the link re-listenable for the second start() to work.
+      await binding.close();
+      binding.start();
+
+      final patched = const _Product(id: 'sku-1', name: 'Widget', price: 19.99);
+      backgroundLink.send(
+        ZfaLinkEnvelope(
+          typeName: '_Product',
+          id: 'sku-1',
+          revision: 1,
+          snapshotWire: patched.toWire(),
+        ),
+      );
+      await _pumpUntil(() => store.get<_Product>('sku-1') != null);
+
+      expect(store.get<_Product>('sku-1')?.value.price, 19.99);
+
+      await binding.close();
+      await mainLink.close();
+      await backgroundLink.close();
+      mainToBackground.close();
+      backgroundToMain.close();
+    });
   });
 
   group('SocketZfaLink', () {
@@ -550,7 +597,7 @@ void main() {
       receiver.incoming.listen(
         (_) {},
         onDone: () => done = true,
-        onError: (_) => done = true,
+        onError: (_) => fail('unexpected error on incoming'),
       );
       await _pump(1);
 
@@ -561,6 +608,51 @@ void main() {
 
       expect(done, isTrue);
 
+      await client.close();
+      await server.close();
+    });
+
+    test('start() re-subscribes after close() on the single-subscription '
+        'socket', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final accepted = server.first;
+      final client = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        server.port,
+      );
+      final serverSide = await accepted;
+
+      final registry = _registry();
+      final store = ZfaStore(registry: registry);
+      final receiver = SocketZfaLink(socket: serverSide);
+      final sender = SocketZfaLink(socket: client);
+      final binding = ZfaLinkBinding<_Product>(
+        link: receiver,
+        registry: registry,
+        store: store,
+      )..start();
+
+      // Cancel then restart: a socket is single-subscription, so close() must
+      // leave the link re-listenable for the second start() to work.
+      await binding.close();
+      binding.start();
+
+      final patched = const _Product(id: 'sku-1', name: 'Widget', price: 19.99);
+      sender.send(
+        ZfaLinkEnvelope(
+          typeName: '_Product',
+          id: 'sku-1',
+          revision: 1,
+          snapshotWire: patched.toWire(),
+        ),
+      );
+      await _pumpUntil(() => store.get<_Product>('sku-1') != null);
+
+      expect(store.get<_Product>('sku-1')?.value.price, 19.99);
+
+      await binding.close();
+      await receiver.close();
+      await sender.close();
       await client.close();
       await server.close();
     });

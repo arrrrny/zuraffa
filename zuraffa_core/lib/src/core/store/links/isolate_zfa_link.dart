@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:isolate';
 
 import 'zfa_link.dart';
@@ -29,13 +30,20 @@ final class IsolateZfaLink implements ZfaLink {
 
   final ReceivePort _receive;
   final SendPort _send;
-  Stream<ZfaLinkEnvelope>? _incoming;
 
-  @override
-  Stream<ZfaLinkEnvelope> get incoming => _incoming ??= _receive
+  /// The broadcast view of the receive port, built once and reused. A
+  /// broadcast stream accepts a fresh listener after a prior subscription is
+  /// cancelled, so a [ZfaLinkBinding] that `close()`s and `start()`s again can
+  /// re-listen. The underlying [ReceivePort] is single-subscription, so this
+  /// view fans its events out to whatever listener is current.
+  late final Stream<ZfaLinkEnvelope> _incoming = _receive
       .map<ZfaLinkEnvelope?>((m) => m is ZfaLinkEnvelope ? m : null)
       .where((m) => m != null)
-      .cast<ZfaLinkEnvelope>();
+      .cast<ZfaLinkEnvelope>()
+      .asBroadcastStream();
+
+  @override
+  Stream<ZfaLinkEnvelope> get incoming => _incoming;
 
   @override
   void send(ZfaLinkEnvelope envelope) => _send.send(envelope);

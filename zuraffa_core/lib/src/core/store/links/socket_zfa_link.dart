@@ -40,10 +40,15 @@ final class SocketZfaLink implements ZfaLink {
 
   /// The maximum number of bytes an unterminated frame may accumulate.
   final int maxFrameLength;
-  Stream<ZfaLinkEnvelope>? _incoming;
+
+  /// The decoded envelope stream, built once as a broadcast stream so a
+  /// [ZfaLinkBinding] that `close()`s and `start()`s again can re-listen. The
+  /// socket itself is single-subscription; this view fans its decoded envelopes
+  /// out to whatever listener is current.
+  late final Stream<ZfaLinkEnvelope> _incoming = _decode().asBroadcastStream();
 
   @override
-  Stream<ZfaLinkEnvelope> get incoming => _incoming ??= _decode();
+  Stream<ZfaLinkEnvelope> get incoming => _incoming;
 
   Stream<ZfaLinkEnvelope> _decode() {
     var buffer = '';
