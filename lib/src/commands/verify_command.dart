@@ -29,7 +29,15 @@ Future<int> _defaultProcess(
   List<String> args,
   String dir,
 ) async {
-  final result = await Process.run(executable, args, workingDirectory: dir);
+  final result = await Process.run(
+    executable,
+    args,
+    workingDirectory: dir,
+    // Windows ships the Flutter SDK launcher as `flutter.bat`, which can only
+    // start through a shell; a POSIX shell would change process behaviour, so
+    // the shell is enabled on Windows only (issue #2359).
+    runInShell: Platform.isWindows,
+  );
   if (result.exitCode != 0) {
     // Surface the failing step's output so the user sees WHY it failed
     // (issue #2359); on success the child's chatter is suppressed.
