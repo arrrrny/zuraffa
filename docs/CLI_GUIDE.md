@@ -395,6 +395,28 @@ zfa build --clean
 
 ---
 
+## `zfa verify`
+
+`zfa verify` runs the project's own gate — `pub get`, `analyze`, then its
+test suite — and picks the driver from the package: a Flutter package (its
+`pubspec.yaml` declares `flutter:`/`flutter_test:`) runs `flutter pub get` /
+`flutter analyze` / `flutter test`, because a Flutter suite only runs under
+`flutter test` (`dart test` cannot resolve `flutter_test` from the SDK). A
+non-Flutter package runs the `dart` driver.
+
+```bash
+zfa verify            # verify the current directory
+zfa verify -C <dir>   # verify <dir> (scoped; the CWD is restored after)
+zfa verify --strict   # exit 3 when there is no test/ directory
+```
+
+A package with no `test/` directory declares no suite: `zfa verify` reports
+`skipped: no test/ directory` and exits 0 (or 3 under `--strict`) instead of
+failing on a raw `dart test` "Could not find package `test`". Every command
+that ran is printed, and so is every command that was skipped and why.
+
+---
+
 ## `.zfa.json` and `.zfa/`
 
 ### `.zfa.json`

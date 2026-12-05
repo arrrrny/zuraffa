@@ -1,3 +1,14 @@
+## [Unreleased]
+
+### Added
+
+- **`zfa verify`** — a project-level verify that runs `pub get`, `analyze`, then
+  the real test suite, choosing the driver from the package: `flutter` for a
+  Flutter package (`flutter pub get` / `flutter analyze` / `flutter test`), `dart`
+  otherwise. A package with no `test/` directory reports
+  `skipped: no test/ directory` and exits 0 — or 3 under `--strict` — instead of
+  failing on a raw `dart test` "Could not find package `test`" (issue #2357).
+
 ## 8.0.0-dev.1 - 2026-11-28
 
 Zuraffa v8 is a Zorphy v3-first major prerelease. It ships a new typed
