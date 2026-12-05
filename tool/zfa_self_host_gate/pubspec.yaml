@@ -17,6 +17,13 @@
 # (<=dev.5), both of which fail `verify --strict` against this package. Raise
 # this pin with every codegen release the emitter default moves in.
 #
+# Raised dev.6 -> dev.7 for arrrrny/zuraffa#2356: dev.7 carries the #129 fix
+# (arrrrny/zuraffa_codegen#136) that makes `self-host verify` refuse a non-v8
+# Layer 3 target with exit 2 instead of reporting permanent false drift (exit 3)
+# against a v7 checkout. The dev.7 emitter is byte-identical to dev.6 for the
+# committed `zuraffa/` facade (the byte-determinism gate stays green), so the
+# bump only adds the wrong-target/exit-code split on top of the same output.
+#
 # Hosted on purpose — never a path override (CI has no sibling checkouts).
 # Never a runtime dependency of anything: it exists so the release gate in
 # `test/release/self_host_byte_determinism_test.dart` has a resolver.
@@ -25,4 +32,4 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen: 8.0.0-dev.6
+  zuraffa_codegen: 8.0.0-dev.7
