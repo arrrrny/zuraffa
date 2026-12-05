@@ -3,24 +3,39 @@ import 'dart:io';
 import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 
+import '../cli/exit_protocol.dart';
 import '../plugins/slice/verifier/suite_command.dart';
 
 /// A process invocation seam: runs [executable] with [args] in
 /// [workingDirectory] and returns its exit code. Injectable so the verify
 /// contract is testable without spawning a real `flutter`/`dart` child.
+///
+/// Returns a [Future] so the caller awaits the child asynchronously: a
+/// synchronous wait would block the isolate's event loop and stop the CWD
+/// lock heartbeat (`Timer.periodic`) from refreshing the lock while a long
+/// child runs, letting a second invocation break the lock (issue #2359).
 typedef VerifyProcess =
-    int Function(String executable, List<String> args, String workingDirectory);
+    Future<int> Function(
+      String executable,
+      List<String> args,
+      String workingDirectory,
+    );
 
 /// A log sink; defaults to [print] in the CLI, collected in tests.
 typedef VerifyLog = void Function(String line);
 
-int _defaultProcess(String executable, List<String> args, String dir) {
-  final result = Process.runSync(
-    executable,
-    args,
-    workingDirectory: dir,
-    runInShell: true,
-  );
+Future<int> _defaultProcess(
+  String executable,
+  List<String> args,
+  String dir,
+) async {
+  final result = await Process.run(executable, args, workingDirectory: dir);
+  if (result.exitCode != 0) {
+    // Surface the failing step's output so the user sees WHY it failed
+    // (issue #2359); on success the child's chatter is suppressed.
+    stdout.write(result.stdout);
+    stderr.write(result.stderr);
+  }
   return result.exitCode;
 }
 
@@ -78,16 +93,27 @@ class VerifyCommand extends Command<void> {
     final driver = suiteCommandFor(root);
     _log('verify $name');
 
-    final pubGet = _process(driver, ['pub', 'get'], root);
+    final pubGet = await _process(driver, ['pub', 'get'], root);
     if (pubGet != 0) {
       _log('  $driver pub get failed (exit $pubGet)');
+      _log(
+        ExitProtocol.fixLine(
+          'fix the pubspec.yaml / dependency resolution above, then re-run '
+          '`zfa verify`',
+        ),
+      );
       return pubGet;
     }
     _log('  $driver pub get');
 
-    final analyze = _process(driver, ['analyze'], root);
+    final analyze = await _process(driver, ['analyze'], root);
     if (analyze != 0) {
       _log('  $driver analyze failed (exit $analyze)');
+      _log(
+        ExitProtocol.fixLine(
+          'resolve the analyzer errors above, then re-run `zfa verify`',
+        ),
+      );
       return analyze;
     }
     _log('  $driver analyze');
@@ -97,18 +123,28 @@ class VerifyCommand extends Command<void> {
       _log('  skipped: no test/ directory');
       if (strict) {
         _log('verify failed (strict: no test/ directory)');
+        _log(
+          ExitProtocol.fixLine(
+            'add a test/ directory with tests, or re-run without `--strict`',
+          ),
+        );
         return 3;
       }
       _log('verify passed');
       return 0;
     }
 
-    final test = _process(driver, ['test'], root);
-    _log('  $driver test');
+    final test = await _process(driver, ['test'], root);
     if (test != 0) {
       _log('  $driver test failed (exit $test)');
+      _log(
+        ExitProtocol.fixLine(
+          'fix the failing tests above, then re-run `zfa verify`',
+        ),
+      );
       return test;
     }
+    _log('  $driver test');
 
     _log('verify passed');
     return 0;

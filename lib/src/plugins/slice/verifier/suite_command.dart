@@ -24,13 +24,18 @@ bool isFlutterPackage(String dir) {
     if (line.isEmpty || line.startsWith('#')) continue;
     final isTopLevel = rawLine.startsWith(RegExp(r'\S'));
     if (isTopLevel) {
-      inDependencies = line == 'dependencies:';
-      inDevDependencies = line == 'dev_dependencies:';
+      // Compare the heading with any trailing inline comment stripped, so a
+      // valid `dependencies: # SDK` / `dev_dependencies: # tests` is still
+      // recognized (issue #2359).
+      final heading = line.split('#').first.trim();
+      inDependencies = heading == 'dependencies:';
+      inDevDependencies = heading == 'dev_dependencies:';
       continue;
     }
     if (inDependencies &&
         (line == 'flutter:' ||
-            (line.startsWith('flutter:') && line.contains('sdk')))) {
+            (line.startsWith('flutter:') && line.contains('sdk')) ||
+            line.startsWith('flutter_test:'))) {
       return true;
     }
     if (inDevDependencies && line.startsWith('flutter_test:')) return true;

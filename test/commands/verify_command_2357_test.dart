@@ -24,8 +24,10 @@ void main() {
 
   /// A fake process runner: records each `driver args` invocation and
   /// answers with the configured exit code per step.
-  int Function(String, List<String>, String) runnerFor(Map<String, int> codes) {
-    return (executable, args, _) {
+  Future<int> Function(String, List<String>, String) runnerFor(
+    Map<String, int> codes,
+  ) {
+    return (executable, args, _) async {
       calls.add('$executable ${args.join(' ')}');
       final key = args.isEmpty ? '' : args.first;
       return codes[key] ?? 0;
@@ -151,6 +153,95 @@ environment:
 
       expect(code, 0);
       expect(calls, <String>['dart pub get', 'dart analyze', 'dart test']);
+    });
+  });
+
+  group('Flutter detection edge cases (issue #2359)', () {
+    test('commented dependency headings still select flutter', () async {
+      writePubspec('''
+name: flutter_app
+dependencies: # SDK
+  flutter:
+    sdk: flutter
+''');
+      Directory(p.join(project.path, 'test')).createSync();
+      command = VerifyCommand(
+        process: runnerFor(<String, int>{}),
+        log: lines.add,
+      );
+
+      final code = await command.verifyProject(project.path, strict: false);
+
+      expect(code, 0);
+      expect(calls, <String>[
+        'flutter pub get',
+        'flutter analyze',
+        'flutter test',
+      ]);
+    });
+
+    test('flutter_test under dependencies selects flutter', () async {
+      writePubspec('''
+name: flutter_app
+dependencies:
+  flutter_test:
+    sdk: flutter
+''');
+      Directory(p.join(project.path, 'test')).createSync();
+      command = VerifyCommand(
+        process: runnerFor(<String, int>{}),
+        log: lines.add,
+      );
+
+      final code = await command.verifyProject(project.path, strict: false);
+
+      expect(code, 0);
+      expect(calls, <String>[
+        'flutter pub get',
+        'flutter analyze',
+        'flutter test',
+      ]);
+    });
+  });
+
+  group('nonzero results print a remediation fix line (issue #2359)', () {
+    test('a failing suite logs a --> fix: line', () async {
+      writePubspec('''
+name: pure_dart
+environment:
+  sdk: ^3.11.0
+''');
+      Directory(p.join(project.path, 'test')).createSync();
+      command = VerifyCommand(
+        process: runnerFor(<String, int>{'test': 1}),
+        log: lines.add,
+      );
+
+      final code = await command.verifyProject(project.path, strict: false);
+
+      expect(code, isNonZero);
+      expect(
+        lines.any((l) => l.startsWith('--> fix:')),
+        isTrue,
+        reason: 'expected a --> fix: remediation line, got $lines',
+      );
+    });
+
+    test('strict mode without a suite logs a --> fix: line', () async {
+      writePubspec('''
+name: pure_dart
+environment:
+  sdk: ^3.11.0
+''');
+      command = VerifyCommand(
+        process: runnerFor(<String, int>{}),
+        log: lines.add,
+      );
+
+      final code = await command.verifyProject(project.path, strict: true);
+
+      expect(code, 3);
+      expect(lines.any((l) => l.startsWith('--> fix:')), isTrue);
     });
   });
 }
