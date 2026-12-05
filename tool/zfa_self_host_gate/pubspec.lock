@@ -333,10 +333,10 @@ packages:
     dependency: "direct main"
     description:
       name: zuraffa_codegen
-      sha256: ef5b86988f7c57095746628d0de1299e2cac7d915c1f9c844508b371081d52c0
+      sha256: "44229af848ba52a4c45d1f69580a7733695314ad7438ecfaf891293f5fe4c73b"
       url: "https://pub.dev"
     source: hosted
-    version: "8.0.0-dev.6"
+    version: "8.0.0-dev.7"
   zuraffa_core:
     dependency: transitive
     description:
