@@ -76,8 +76,8 @@ class VerifyCommand extends Command<void> {
       'json',
       negatable: false,
       help:
-          'Emit a single canonical zuraffa.verdict.v1 envelope as the last '
-          'stdout line (CI-able, SPEC 1106).',
+          'Emit a single canonical VerdictEnvelope as the last stdout line '
+          '(CI-able, SPEC 1106).',
     );
   }
 
