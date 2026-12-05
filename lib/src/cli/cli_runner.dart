@@ -36,6 +36,7 @@ import '../commands/module_command.dart';
 import '../commands/xray_command.dart';
 import '../commands/observer_removed_command.dart';
 import '../commands/setup_command.dart';
+import '../commands/verify_command.dart';
 import '../commands/replay_command.dart';
 import '../commands/spec_command.dart';
 import '../commands/tdd_command.dart';
@@ -264,6 +265,7 @@ class CliRunner {
     _runner.addCommand(ObserverRemovedCommand());
     _runner.addCommand(UpdateCommand());
     _runner.addCommand(SetupCommand());
+    _runner.addCommand(VerifyCommand());
     _runner.addCommand(CorpusCommand());
     _runner.addCommand(TddCommand(TddPlugin()));
     // Spec 0967: the spec-mutation arena (`zfa spec fuzz`) — the
