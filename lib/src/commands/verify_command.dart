@@ -4,6 +4,7 @@ import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 
 import '../cli/exit_protocol.dart';
+import '../core/verdict_envelope.dart';
 import '../plugins/slice/verifier/suite_command.dart';
 
 /// A process invocation seam: runs [executable] with [args] in
@@ -71,6 +72,13 @@ class VerifyCommand extends Command<void> {
           'Exit 3 when the project declares no suite (no test/ directory) '
           'instead of 0.',
     );
+    argParser.addFlag(
+      'json',
+      negatable: false,
+      help:
+          'Emit a single canonical zuraffa.verdict.v1 envelope as the last '
+          'stdout line (CI-able, SPEC 1106).',
+    );
   }
 
   final VerifyProcess _process;
@@ -90,7 +98,22 @@ class VerifyCommand extends Command<void> {
   @override
   Future<void> run() async {
     final strict = argResults?['strict'] as bool? ?? false;
-    exitCode = await verifyProject(Directory.current.path, strict: strict);
+    final json = argResults?['json'] as bool? ?? false;
+    final root = Directory.current.path;
+    final code = await verifyProject(root, strict: strict);
+    exitCode = code;
+    if (json) {
+      final ok = code == 0;
+      VerdictEnvelope.emit(
+        VerdictEnvelope(
+          command: 'zfa verify',
+          verdict: ok ? VerdictKind.pass : VerdictKind.fail,
+          exitClass: code,
+          subject: VerdictSubject(kind: 'project', id: _projectName(root)),
+          details: <String, Object?>{'strict': strict},
+        ),
+      );
+    }
   }
 
   /// Runs the verify flow against [root] and returns the process exit code:
