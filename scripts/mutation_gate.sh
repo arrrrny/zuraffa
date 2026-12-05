@@ -168,10 +168,15 @@ if [ -z "$BASE" ]; then
     fi
 fi
 
-# The lib tree whose behavior the gate protects: the emitted Layer 3 facade.
-# A change under it without a 100% report for the mutation scope fails the
-# gate. `--lib-path` replaces the default for a per-package invocation.
-LIB_PATHS=("zuraffa/lib")
+# The protected tree whose behavior the gate defends: the emitted Layer 3
+# facade AND the oracle suite that proves its kill rate. A change under any of
+# these without a 100% report for the mutation scope fails the gate — a PR that
+# deletes or weakens an oracle test in `zuraffa/test/` (or the generator in
+# `tool/zuraffa_oracle/`) must re-sweep, not slip through because `zuraffa/lib/`
+# is untouched (the kill result depends on the oracle, so weakening it is a real
+# change to what the gate proves). `--lib-path` replaces the default for a
+# per-package invocation.
+LIB_PATHS=("zuraffa/lib" "zuraffa/test" "tool/zuraffa_oracle")
 if [ -n "${LIB_PATHS_OVERRIDE[*]:-}" ]; then
     LIB_PATHS=("${LIB_PATHS_OVERRIDE[@]}")
 fi
