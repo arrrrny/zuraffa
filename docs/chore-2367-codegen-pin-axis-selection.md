@@ -141,11 +141,14 @@ list — a reviewable PR with a 100 %-kill test set for one axis, not five.
 Folding ZFA-003…ZFA-007 into one issue means one PR carrying all 26 emitted files
 and 100 %-kill paired tests for five axes — 2172 lines, 1013 of them the durable
 storage drivers — in a single change gated by the same aggregate sweep. That is
-the shape the fleet already knows fails: an aggregate mutation sweep of this size
-is cancelled at GitHub's job cap, and the change is unreviewable regardless. It
-also throws away the per-axis release notes and per-axis attribution the epic
-exists to provide, and it does not reduce the test-writing work — it only makes
-one PR that cannot be gated in time. Fix it once, at the package level.
+the shape the fleet already knows fails: five axes' worth of new sources in one
+aggregate sweep risks exceeding GitHub's default 360-minute job cap — neither
+`mutation_gate_shards` nor `mutation_gate` carries a `timeout-minutes` in
+`.github/workflows/ci.yaml:150-319`, so the default applies — and the change is
+unreviewable regardless. It also throws away the per-axis release notes and
+per-axis attribution the epic exists to provide, and it does not reduce the
+test-writing work — it only makes one PR that cannot be gated in time. Fix it
+once, at the package level.
 
 ## What this run changed (metadata only)
 
