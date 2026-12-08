@@ -1,3 +1,12 @@
+## 8.0.0-dev.14
+
+- **Re-emitted against `zuraffa_codegen 8.0.0-dev.14`** (capability axis now
+  load-bearing) and carries the `PersistentStoreRows` seam: the four `ZfaStore`
+  data sources take it and `lib/src/persistence/persistent_rows.dart` joins the
+  facade, so persistence is exercised rather than stubbed. The manifest now
+  declares five capabilities — `clock`, `crypto_hash`, `i18n`, `random_id`,
+  `session` — and the barrel exports exactly the providers those produce.
+
 ## 8.0.0-dev.13
 
 - **`zuraffa` is the emitted Layer 3 facade.** `master` is now exactly what
