@@ -94,9 +94,9 @@ barrels 2). The two durable drivers alone are 1013 of the 2172 lines.
   turns `required=true` when the PR diff touches `^(zuraffa/lib/|zuraffa/test/|
   …|mutation-scope\.xml$|scripts/mutation_gate\.sh$)`, and each shard grades its
   slice through `scripts/mutation_gate.sh` (`.github/workflows/ci.yaml:245-253`).
-- `scripts/mutation_gate.sh:6-9` — "enforced, not baselined … it fails closed —
-  a missing, stale or gapped report is a gap, never an assumption": there is no
-  exemption/baseline mechanism to carry a not-yet-tested axis.
+- `scripts/mutation_gate.sh:6,10-11` — "enforced, not baselined … it fails
+  closed — a missing, stale or gapped report is a gap, never an assumption":
+  there is no exemption/baseline mechanism to carry a not-yet-tested axis.
 
 So the PR that adds one axis must also carry 100 %-kill paired tests for every
 other axis already in the tree. At dev.7 that is only the capability axis, and
@@ -111,9 +111,13 @@ Filed as `arrrrny/zuraffa_codegen#201` (`feat(self-host): axis-selectable emit +
 verify (--axes) so one Layer 3 axis can land on its own`), with the measured
 evidence above and these acceptance criteria: `emit --axes capability` writes
 only that axis; `emit` with no `--axes` stays byte-identical to today's output;
-`verify --strict --axes <subset>` grades exactly that subset (unselected axes are
-neither expected nor drift); an unknown axis exits 2; 100 % mutation gate on the
-touched files.
+the committed manifest drives `verify --strict` with no flag, and with no
+committed selection all five axes are graded; `verify --strict --axes <subset>`
+grades exactly that subset (unselected axes are neither expected nor drift), and
+is **rejected** (exit 2, naming the omitted axis) when the subset drops an axis
+the committed manifest selects — so a narrower flag can never report success
+while a committed axis has drift; an unknown axis exits 2; 100 % mutation gate on
+the touched files.
 
 **Landing order changes: the capability axis goes first.** The dev.7 → dev.12
 delta *is* the capability-axis rewrite — the drift list proves the emitter no
@@ -127,10 +131,10 @@ capability (ZFA-004 #2328) → persistence (ZFA-003 #2327) → link (ZFA-005 #23
   → DI (ZFA-006 #2330) → testing (ZFA-007 #2331) → lockstep release (ZFA-008 #2332)
 ```
 
-With the gate package pinning the committed axis set (the `axes:` key the codegen
-CLI consumes), each step in that order touches only its own files plus the
-barrel, `pubspec.yaml`, `mutation-scope.xml` and the `axes:` list — a reviewable
-PR with a 100 %-kill test set for one axis, not five.
+With `tool/zfa_self_host_gate/pubspec.yaml` pinning the committed axis set (the
+`axes:` key the codegen CLI consumes), each step in that order touches only its
+own files plus the barrel, `pubspec.yaml`, `mutation-scope.xml` and the `axes:`
+list — a reviewable PR with a 100 %-kill test set for one axis, not five.
 
 ## Why not option 2
 
@@ -145,8 +149,7 @@ one PR that cannot be gated in time. Fix it once, at the package level.
 
 ## What this run changed (metadata only)
 
-`Depends on:` edges, applied to the issue bodies the pool's dependency sweep
-reads (`POST /tasks/<id>/dependencies` re-sync, forklift#1155):
+`Depends on:` edges, written into the issue bodies:
 
 | Issue | Before | After |
 |-------|--------|-------|
@@ -156,9 +159,60 @@ reads (`POST /tasks/<id>/dependencies` re-sync, forklift#1155):
 | #2330 ZFA-006 DI | `Depends on: arrrrny/zuraffa#2329` | `Depends on: arrrrny/zuraffa#2329, arrrrny/zuraffa_codegen#201` |
 | #2331 ZFA-007 testing | `Depends on: arrrrny/zuraffa#2330` | `Depends on: arrrrny/zuraffa#2330, arrrrny/zuraffa_codegen#201` |
 
+Those edges are **not in force until they are re-pointed onto the minted pool
+rows**, and this run does not assume the body sync does it: the pool applies a
+row's set from the body on a **best-effort** post-mint sync, not
+unconditionally — an operator edit wins over the body, a write that would create
+a cycle is refused and retried, and terminal rows are never re-synced
+(`_depSyncSkipStatuses = {running, dispatched, inReview, done, failed,
+cancelled}`, forklift `lib/src/agent/issue_poller.dart:1127`). At review time
+all five rows still carried the superseded sets, `#2328`'s row waiting on
+`#2327` while `#2327`'s body waits on `#2328` — the deadlock this record exists
+to remove, one layer below it:
+
+| Issue | Minted row | `dependencies` on the row | What the body declares |
+|---|---|---|---|
+| #2328 ZFA-004 | `ecd64ee5-efad-426e-beaa-e111796e75b8` | `arrrrny/zuraffa#2327` | `#2326, codegen#201` |
+| #2327 ZFA-003 | `9aa86726-cda3-478b-adf8-54a4f1375230` | `codegen#192, codegen#201` | `#2328, codegen#201` |
+| #2329 ZFA-005 | `d7d7ba47-ca9e-423f-bb02-46bc382ecfa8` | `arrrrny/zuraffa#2328` | `#2327, codegen#201` |
+| #2330 ZFA-006 | `9c4c7c88-1ec2-4cc1-a09e-35f636a6aed8` | `arrrrny/zuraffa#2329` | `#2329, codegen#201` |
+| #2331 ZFA-007 | `d85bb71e-1197-4fec-b0b7-545ad5886026` | `arrrrny/zuraffa#2330` | `#2330, codegen#201` |
+
+Re-pointing is a replace write per row: the stored set becomes exactly what the
+call sends, `[]` clears it and releases at once, and an omitted `source` stamps
+the write as an operator edit — which then wins over the next body sync. So the
+rows are corrected explicitly rather than waited for, one call per row; a row
+left alone keeps honouring the old order:
+
+```bash
+curl -s -X POST "$POOL_URL/tasks/9aa86726-cda3-478b-adf8-54a4f1375230/dependencies" \
+  -H "Authorization: Bearer $POOL_TOKEN" -H 'Content-Type: application/json' \
+  -d @- <<'JSON'   # #2327 — replace semantics
+{"dependencies": ["arrrrny/zuraffa#2328", "arrrrny/zuraffa_codegen#201"]}
+JSON
+```
+
 `#2326` is CLOSED, so the ZFA-004 edge on it is satisfied; `#2332` (ZFA-008
 release) is unchanged — it depends on `#2331` and inherits the chain. No cycle
 is introduced: `#2328 → #2327 → #2329 → #2330 → #2331`.
+
+### Supersedes: the prose mirrors still encode the old chain
+
+Only the machine `Depends on:` line was rewritten. Four prose statements still
+read in the superseded order, so **this record — not an issue header — is the
+single source of truth for the landing order** until they are refreshed in the
+same metadata write:
+
+| Where | Still says | The order this record fixes |
+|---|---|---|
+| `#2328` header | `Requires: ZFA-003 (#2327) \| Unblocks: ZFA-005` | requires `#2326` + `codegen#201`; unblocks `#2327` (ZFA-003) |
+| `#2327` header | `Requires: ZFA-002 (#2326) \| Unblocks: ZFA-004` | requires `#2328` (ZFA-004) + `codegen#201`; unblocks `#2329` (ZFA-005) |
+| `#2329` header | `Requires: ZFA-004 (#2328) \| Unblocks: ZFA-006` | requires `#2327` (ZFA-003) + `codegen#201`; unblocks `#2330` (ZFA-006) |
+| `#2324` epic | `Execution: STRICTLY SEQUENTIAL` … `ZFA-003 (persistence) → ZFA-004 (capabilities)` | `ZFA-002` → `ZFA-004 (capability)` → `ZFA-003 (persistence)` → `ZFA-005` … |
+
+A reader who trusts a header block waits on the wrong step — exactly the failure
+mode this record exists to end. The three headers and the epic's order sentence
+belong to the same metadata write as the `Depends on:` edges above.
 
 ## Acceptance criteria — result
 
