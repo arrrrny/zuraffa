@@ -141,18 +141,25 @@ list — a reviewable PR with a 100 %-kill test set for one axis, not five.
 Folding ZFA-003…ZFA-007 into one issue means one PR carrying all 26 emitted files
 and 100 %-kill paired tests for five axes — 2172 lines, 1013 of them the durable
 storage drivers — in a single change gated by the same aggregate sweep. That is
-the shape the fleet already knows fails: five axes' worth of new sources in one
-aggregate sweep risks exceeding GitHub's default 360-minute job cap — neither
-`mutation_gate_shards` nor `mutation_gate` carries a `timeout-minutes` in
-`.github/workflows/ci.yaml:150-319`, so the default applies — and the change is
-unreviewable regardless. It also throws away the per-axis release notes and
-per-axis attribution the epic exists to provide, and it does not reduce the
-test-writing work — it only makes one PR that cannot be gated in time. Fix it
-once, at the package level.
+the shape the fleet already knows fails: the sweep is a fixed six-way shard
+fan-out (`mutation_gate_shards`, matrix `[0..5]`) and neither it nor the
+`mutation_gate` aggregate carries a `timeout-minutes` in
+`.github/workflows/ci.yaml:150-319`, so each shard is bounded only by GitHub's
+default 360-minute job cap. Five axes' worth of new sources in one scope makes
+every shard's slice proportionally larger, so exhausting that cap is a **risk
+this record does not claim as measured** — the shards run in parallel and the
+aggregate job only unions their artifacts, so no shard is shown to overrun the
+cap today. What the coupling does establish is that one axis' overrun holds the
+other four, and the change is unreviewable regardless. It also throws away the
+per-axis release notes and per-axis attribution the epic exists to provide, and
+it does not reduce the test-writing work. Fix it once, at the package level.
 
 ## What this run changed (metadata only)
 
-`Depends on:` edges, written into the issue bodies:
+`Depends on:` edges, written into the issue bodies as **issue metadata, outside
+this PR's diff** — the commit carries this record alone. Each "after" below was
+read back from the live body (`gh api repos/arrrrny/zuraffa/issues/<n>`) while
+revising this record, so it states a verified edit, not one this diff performs:
 
 | Issue | Before | After |
 |-------|--------|-------|
@@ -232,8 +239,11 @@ belong to the same metadata write as the `Depends on:` edges above.
       `--axes` rejected with exit 2 today.
 - [x] One of the two options is chosen, with the reason the other one fails.
 - [x] The chosen option has an owner outside this repo and a declared edge:
-      `arrrrny/zuraffa_codegen#201`, carried by every axis issue that depends on
-      it.
+      `arrrrny/zuraffa_codegen#201` (OPEN — the `--axes` capability itself),
+      carried by every axis issue that depends on it. Read from the five live
+      bodies, which this PR does not touch: the edge is verified, not asserted,
+      and the body edits that carry it are issue metadata this diff never
+      contains.
 - [x] The axis that can actually go first is named, and the chain order the
       edges encode is the one that lands — not the order that reproduces this
       deadlock.
