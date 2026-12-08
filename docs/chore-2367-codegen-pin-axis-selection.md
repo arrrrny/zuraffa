@@ -188,9 +188,16 @@ left alone keeps honouring the old order:
 curl -s -X POST "$POOL_URL/tasks/9aa86726-cda3-478b-adf8-54a4f1375230/dependencies" \
   -H "Authorization: Bearer $POOL_TOKEN" -H 'Content-Type: application/json' \
   -d @- <<'JSON'   # #2327 — replace semantics
-{"dependencies": ["arrrrny/zuraffa#2328", "arrrrny/zuraffa_codegen#201"]}
+{"dependencies": ["arrrrny/zuraffa#2328", "arrrrny/zuraffa_codegen#192", "arrrrny/zuraffa_codegen#201"]}
 JSON
 ```
+
+`arrrrny/zuraffa_codegen#192` stays in that set on purpose: it is the
+persistence prerequisite (emitted `_persist` is a no-op, `load()` decodes an
+empty snapshot, still OPEN), and the `Depends on:` line above — a body this run
+does not re-open — omits it, so the replace write is the only place it is
+pinned. Dropping it here would release the persistence axis before the behavior
+it emits works.
 
 `#2326` is CLOSED, so the ZFA-004 edge on it is satisfied; `#2332` (ZFA-008
 release) is unchanged — it depends on `#2331` and inherits the chain. No cycle
