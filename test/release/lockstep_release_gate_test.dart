@@ -62,6 +62,10 @@ void main() {
         final result = await runGate([
           '--gate',
           'parity',
+          // Pin the line the fixtures encode: without it the gate reads the
+          // emitted pubspec.yaml version and goes red at the next emit.
+          '--version',
+          '8.0.0-dev.14',
           '--parity-from',
           parity,
         ]);
@@ -87,6 +91,8 @@ void main() {
       final result = await runGate([
         '--gate',
         'parity',
+        '--version',
+        '8.0.0-dev.14',
         '--parity-from',
         parity,
       ]);
@@ -111,6 +117,8 @@ void main() {
         final result = await runGate([
           '--gate',
           'parity',
+          '--version',
+          '8.0.0-dev.14',
           '--parity-from',
           parity,
         ]);
@@ -118,6 +126,25 @@ void main() {
         expect(result.exitCode, 1);
         expect(output(result), contains('zuraffa_flutter'));
         expect(output(result), contains('v8.0.0-dev.14'));
+      },
+    );
+
+    test(
+      'fails on an empty row list instead of reading it as a pass',
+      () async {
+        final parity = fixture('empty.txt', '');
+
+        final result = await runGate([
+          '--gate',
+          'parity',
+          '--version',
+          '8.0.0-dev.14',
+          '--parity-from',
+          parity,
+        ]);
+
+        expect(result.exitCode, 1);
+        expect(output(result), contains('lockstep parity: FAIL'));
       },
     );
   });
@@ -227,6 +254,26 @@ transitive dependencies:
 
       expect(result.exitCode, 2);
       expect(output(result), contains('unknown gate: everything'));
+    });
+
+    test('refuses --tag with only a subset of the gates', () async {
+      final parity = fixture(
+        'aligned-for-tag.txt',
+        _packages.map((p) => '$p 8.0.0-dev.14 v8.0.0-dev.14').join('\n'),
+      );
+
+      final result = await runGate([
+        '--gate',
+        'parity',
+        '--version',
+        '8.0.0-dev.14',
+        '--parity-from',
+        parity,
+        '--tag',
+      ]);
+
+      expect(result.exitCode, 2);
+      expect(output(result), contains('--tag needs'));
     });
 
     test(

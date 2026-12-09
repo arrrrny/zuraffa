@@ -41,8 +41,9 @@
 #                      `version:`, which the emitter writes)
 #   --gate <name>      run one gate: parity | verify | mutation | consumer |
 #                      publish. Repeatable. Default: all of them.
-#   --tag              after parity passes, create and push this repo's
-#                      v<version> tag when it is missing. Never tags the other
+#   --tag              after the whole line passes, create and push this
+#                      repo's v<version> tag when it is missing. Requires
+#                      every gate (no --gate subset). Never tags the other
 #                      three repos: each owns its own release flow.
 #   --parity-from <f>  read parity rows (`<package> <version> <tag>`) from <f>
 #                      instead of pub.dev + git ls-remote. The hermetic seam
@@ -115,6 +116,18 @@ fi
 [ -n "$TARGET_VERSION" ] || die_usage "no --version given and none in $ROOT/pubspec.yaml"
 
 [ ${#GATES[@]} -eq 0 ] && GATES=("${ALL_GATES[@]}")
+
+# A tag is the release action and it is not cheap to undo, so it only runs
+# once the WHOLE line has been gated. `--gate` narrows the set, so refuse
+# --tag with a subset instead of pushing v<version> on the strength of one gate.
+if [ "$WANT_TAG" -eq 1 ]; then
+  for gate in "${ALL_GATES[@]}"; do
+    case " ${GATES[*]} " in
+      *" $gate "*) ;;
+      *) die_usage "--tag needs the whole line gated: $gate did not run (drop --gate to run all of: ${ALL_GATES[*]})" ;;
+    esac
+  done
+fi
 
 # --- helpers ---------------------------------------------------------------
 
@@ -189,12 +202,14 @@ gate_parity() {
     fi
   done < <(parity_rows)
 
-  if [ "$failures" -gt 0 ]; then
+  # Zero graded rows is not an aligned line: `failures` only counts rows, so an
+  # empty row list would otherwise fall straight through to OK.
+  if [ "$failures" -gt 0 ] || [ "$graded" -eq 0 ]; then
     echo "lockstep parity: FAIL ($failures of $graded package(s) off the $TARGET_VERSION line)" >&2
     return 1
   fi
-  # The count is the rows actually graded, never the constant: a short row list
-  # must not read as a full line (issue #2332's own suite asserts this).
+  # The count is the rows actually graded, never the constant (issue #2332's
+  # own suite asserts an empty list fails).
   echo "lockstep parity: OK ($graded packages at $TARGET_VERSION, tagged v$TARGET_VERSION)"
 }
 
