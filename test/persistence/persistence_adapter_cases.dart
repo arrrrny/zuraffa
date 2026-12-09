@@ -55,11 +55,17 @@ void runAdapterContract<A extends Object>({
   late A built;
   late ZfaStoreAdapter<Product> adapter;
 
+  /// Disposes [value] when the test ends, even if an assertion fails first.
+  void track(A value) {
+    addTearDown(() => dispose(value));
+  }
+
   setUp(() {
     store = newStore();
     rows = FakePersistentRows();
     built = build(store, Product.descriptor, rows);
     adapter = calls(built);
+    track(built);
   });
 
   group('descriptor', () {
@@ -118,7 +124,10 @@ void runAdapterContract<A extends Object>({
     });
 
     test('upcasts a v1 payload through migrateWire before fromWire', () async {
-      final result = await adapter.decode(
+      final descriptor = FaultyProductDescriptor.recording();
+      final decoding = calls(build(store, descriptor, rows));
+
+      final result = await decoding.decode(
         v1Wire('p1', title: 'legacy widget', priceCents: 250),
       );
 
@@ -126,6 +135,33 @@ void runAdapterContract<A extends Object>({
       expect(result.valueOrNull!.id, 'p1');
       expect(result.valueOrNull!.name, 'legacy widget');
       expect(result.valueOrNull!.price, 2.5);
+      // fromWire receives the already-migrated, version-stamped map, so this
+      // pins ZfaStore.decode's migration rather than Product.fromWire's own.
+      final seen = descriptor.fromWireInputs.single;
+      expect(seen['schemaVersion'], 2);
+      expect(seen['name'], 'legacy widget');
+      expect(seen['price'], 2.5);
+      expect(seen.containsKey('title'), isFalse);
+      expect(seen.containsKey('priceCents'), isFalse);
+    });
+
+    test('strict wire mode accepts a migrated payload and rejects an extra '
+        'key', () {
+      final legacy = v1Wire('p1', title: 'legacy widget', priceCents: 250);
+
+      expect(
+        Product.fromWire(legacy, mode: ZorphyWireMode.strict).isOk,
+        isTrue,
+      );
+      expect(
+        Product.fromWire(<String, Object?>{
+          ...legacy,
+          'legacyExtra': 'x',
+        }, mode: ZorphyWireMode.strict).isOk,
+        isFalse,
+      );
+      // The adapter path stays tolerant until the generated descriptor selects
+      // strict mode (arrrrny/zuraffa#2386).
     });
 
     test('answers a typed boundary failure for a malformed payload', () async {
@@ -401,6 +437,7 @@ void runAdapterContract<A extends Object>({
     test('re-emits the snapshot after every mutation', () async {
       final emissions = <List<Product>>[];
       final subscription = watch(built).listen(emissions.add);
+      addTearDown(subscription.cancel);
       await Future<void>.delayed(Duration.zero);
       expect(emissions.single, isEmpty);
 
@@ -415,6 +452,17 @@ void runAdapterContract<A extends Object>({
         <String>['p1', 'p2'],
       );
 
+      final p1 = (await adapter.read('p1')).valueOrNull!;
+      await adapter.patch(
+        'p1',
+        ProductPatch.diff(p1, product('p1', name: 'patched')),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        emissions.last.firstWhere((entity) => entity.id == 'p1').name,
+        'patched',
+      );
+
       await adapter.delete('p1');
       await Future<void>.delayed(Duration.zero);
       expect(emissions.last.map((entity) => entity.id), <String>['p2']);
@@ -423,17 +471,24 @@ void runAdapterContract<A extends Object>({
     });
 
     test('honours the predicate on every emission', () async {
+      await adapter.upsert(product('p0', name: 'dropped'));
+
       final emissions = <List<Product>>[];
       final subscription = watch(
         built,
         where: ProductFields.name.equals('kept'),
       ).listen(emissions.add);
+      addTearDown(subscription.cancel);
       await Future<void>.delayed(Duration.zero);
+      // The initial snapshot is filtered too, not only post-mutation emissions.
+      expect(emissions.single, isEmpty);
 
       await adapter.upsert(product('p1', name: 'kept'));
+      await Future<void>.delayed(Duration.zero);
+      expect(emissions.last.map((entity) => entity.id), <String>['p1']);
+
       await adapter.upsert(product('p2', name: 'dropped'));
       await Future<void>.delayed(Duration.zero);
-
       expect(emissions.last.map((entity) => entity.id), <String>['p1']);
       await subscription.cancel();
     });
@@ -441,6 +496,7 @@ void runAdapterContract<A extends Object>({
     test('stops emitting once the subscription is cancelled', () async {
       final emissions = <List<Product>>[];
       final subscription = watch(built).listen(emissions.add);
+      addTearDown(subscription.cancel);
       await Future<void>.delayed(Duration.zero);
       await subscription.cancel();
       final delivered = emissions.length;
@@ -461,6 +517,7 @@ void runAdapterContract<A extends Object>({
           closed = true;
         },
       );
+      addTearDown(subscription.cancel);
       await Future<void>.delayed(Duration.zero);
 
       await dispose(built);
@@ -492,6 +549,7 @@ void runAdapterContract<A extends Object>({
         );
         built = build(store, Product.descriptor, rows);
         adapter = calls(built);
+        track(built);
 
         final result = await load!(built);
 
@@ -509,6 +567,16 @@ void runAdapterContract<A extends Object>({
       });
 
       test('drops store rows the persisted rows no longer hold', () async {
+        rows = FakePersistentRows(
+          seed: <String, Map<String, Map<String, Object?>>>{
+            'Product': <String, Map<String, Object?>>{
+              'kept': product('kept').toWire(),
+            },
+          },
+        );
+        built = build(store, Product.descriptor, rows);
+        adapter = calls(built);
+        track(built);
         // Seeded straight into the store: an adapter upsert would also persist
         // the row, and then it would be loaded back.
         store.upsert(Product.descriptor, product('stale'));
@@ -517,6 +585,7 @@ void runAdapterContract<A extends Object>({
         final result = await load!(built);
         expect(result.isOk, isTrue);
         expect((await adapter.read('stale')).valueOrNull, isNull);
+        expect((await adapter.read('kept')).valueOrNull, isNotNull);
       });
 
       test('answers an empty list when nothing is persisted', () async {
@@ -544,6 +613,7 @@ void runAdapterContract<A extends Object>({
       );
 
       test('answers the decode failure of the first unreadable row', () async {
+        store.upsert(Product.descriptor, product('kept'));
         rows = FakePersistentRows(
           seed: <String, Map<String, Map<String, Object?>>>{
             'Product': <String, Map<String, Object?>>{
@@ -553,10 +623,14 @@ void runAdapterContract<A extends Object>({
         );
         built = build(store, Product.descriptor, rows);
         adapter = calls(built);
+        track(built);
 
         final result = await load!(built);
         expect(result.isErr, isTrue);
         expect(result.errorOrNull!.message, 'decode failed for Product');
+        // load() decodes every row before mirroring any, so a corrupt segment
+        // must leave the store untouched.
+        expect((await adapter.read('kept')).valueOrNull, isNotNull);
       });
 
       test('re-emits through the watcher once the rows are hydrated', () async {
@@ -569,8 +643,10 @@ void runAdapterContract<A extends Object>({
         );
         built = build(store, Product.descriptor, rows);
         adapter = calls(built);
+        track(built);
         final emissions = <List<Product>>[];
         final subscription = watch(built).listen(emissions.add);
+        addTearDown(subscription.cancel);
         await Future<void>.delayed(Duration.zero);
 
         await load!(built);

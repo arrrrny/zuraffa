@@ -1,5 +1,9 @@
 import 'package:zorphy_annotation/zorphy_annotation.dart';
 
+// `product.zorphy.dart` is zorphy v3 generated output (zorphy_annotation
+// 3.3.1). After changing the entity, regenerate it with `zfa build` in a
+// fixture package configured with this entity, then copy the emitted part
+// back; never edit the generated part by hand.
 part 'product.zorphy.dart';
 
 /// A legacy v1 payload renamed `title` -> `name` and moved `price` from an int

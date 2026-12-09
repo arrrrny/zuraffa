@@ -55,8 +55,13 @@ Map<String, Object?> currentWire(
   return Product.fromTrusted(id: id, name: name, price: price).toWire();
 }
 
-/// A `PersistentStoreRows` that keeps rows in memory, records every call and
-/// can be armed to throw on a single operation.
+/// A `PersistentStoreRows` that keeps rows in memory, records calls and can be
+/// armed to throw on a single operation.
+///
+/// Recording is asymmetric by design: [rows] records the read before checking
+/// [throwOnRows], while [put] and [erase] throw before recording when
+/// [throwOnPut] / [throwOnErase] is set. An empty [puts] or [erases] log is
+/// therefore not proof that the adapter never attempted the write.
 final class FakePersistentRows implements PersistentStoreRows {
   FakePersistentRows({Map<String, Map<String, Map<String, Object?>>>? seed}) {
     if (seed != null) {
@@ -133,9 +138,15 @@ final class FakePersistentRows implements PersistentStoreRows {
 final class FaultyProductDescriptor implements ZorphyEntityDescriptor<Product> {
   FaultyProductDescriptor._();
 
-  /// Throws from [principalKeyOf] and every other seam.
+  /// Throws from [principalKeyOf]; every other seam delegates to
+  /// [Product.descriptor].
   factory FaultyProductDescriptor.principalKeyOf([Object? error]) {
     return FaultyProductDescriptor._().._principalKeyOfError = error ?? _boom;
+  }
+
+  /// Records every map passed to [fromWire] and throws from no seam.
+  factory FaultyProductDescriptor.recording() {
+    return FaultyProductDescriptor._();
   }
 
   /// Throws from [applyPatch].
@@ -157,6 +168,9 @@ final class FaultyProductDescriptor implements ZorphyEntityDescriptor<Product> {
   static final StateError _boom = StateError('faulty descriptor');
 
   final ZorphyEntityDescriptor<Product> _delegate = Product.descriptor;
+
+  /// Maps passed to [fromWire], in call order.
+  final List<Map<String, Object?>> fromWireInputs = <Map<String, Object?>>[];
 
   Object? _principalKeyOfError;
 
@@ -207,6 +221,7 @@ final class FaultyProductDescriptor implements ZorphyEntityDescriptor<Product> {
 
   @override
   ZorphyBoundaryResult<Product> fromWire(Map<String, Object?> raw) {
+    fromWireInputs.add(raw);
     return _delegate.fromWire(raw);
   }
 
