@@ -10,14 +10,13 @@
 # scope and reads the committed mutation-test xunit report; it fails closed —
 # a missing, stale or gapped report is a gap, never an assumption.
 #
-# Scope: the whole of `zuraffa/lib/` is the emitted runtime facade (pure-unit
+# Scope: the whole of `lib/` is the emitted runtime facade (pure-unit
 # runtime-only adapters, byte-locked by `zfa self-host verify --strict`), so
 # every emitted lib source is in mutation scope. The single source of truth for
 # what is mutated is `mutation-scope.xml`; a PR touching only files outside it
-# is exempt. Its tests live in `zuraffa/test/` and run through the
-# `tool/zuraffa_oracle` resolver (the emitted package is byte-locked and
-# carries no `test` dev dep), which is why the sweep's test command sets its
-# own working-directory in the manifest.
+# is exempt. Its tests live under `test/` in this same package — the facade
+# carries `test` as a dev dependency — which is why the sweep's test command
+# runs `dart test` from the repo root.
 #
 # Usage:
 #   bash scripts/mutation_gate.sh --base <ref> --head <ref> [--report <path>]
@@ -30,7 +29,7 @@
 # `--report` defaults to `mutation-out/mutation-test.xunit.xml` at the repo root.
 # `--scope` overrides the scope manifest (default `mutation-scope.xml`).
 # `--lib-path` (repeatable) replaces the default protected lib tree
-# (`zuraffa/lib`), so the same gate can be invoked per package.
+# (`lib`), so the same gate can be invoked per package.
 # `--shard i/n` restricts the completeness pass to shard i of n (sorted files,
 # entry k -> shard k % n); `--emit-shard-config i/n <out>` writes the matching
 # per-shard sweep manifest so the sweep and the gate agree by construction.
@@ -169,14 +168,13 @@ if [ -z "$BASE" ]; then
 fi
 
 # The protected tree whose behavior the gate defends: the emitted Layer 3
-# facade AND the oracle suite that proves its kill rate. A change under any of
-# these without a 100% report for the mutation scope fails the gate — a PR that
-# deletes or weakens an oracle test in `zuraffa/test/` (or the generator in
-# `tool/zuraffa_oracle/`) must re-sweep, not slip through because `zuraffa/lib/`
-# is untouched (the kill result depends on the oracle, so weakening it is a real
-# change to what the gate proves). `--lib-path` replaces the default for a
-# per-package invocation.
-LIB_PATHS=("zuraffa/lib" "zuraffa/test" "tool/zuraffa_oracle")
+# facade AND the suites that prove its kill rate. A change under any of these
+# without a 100% report for the mutation scope fails the gate — a PR that
+# deletes or weakens a transport suite under `test/` must re-sweep, not slip
+# through because `lib/` is untouched (the kill result depends on the suite, so
+# weakening it is a real change to what the gate proves). `--lib-path` replaces
+# the default for a per-package invocation.
+LIB_PATHS=("lib" "test")
 if [ -n "${LIB_PATHS_OVERRIDE[*]:-}" ]; then
     LIB_PATHS=("${LIB_PATHS_OVERRIDE[@]}")
 fi
