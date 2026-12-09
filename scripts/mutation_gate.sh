@@ -10,14 +10,16 @@
 # scope and reads the committed mutation-test xunit report; it fails closed —
 # a missing, stale or gapped report is a gap, never an assumption.
 #
-# Scope: the whole of `zuraffa/lib/` is the emitted runtime facade (pure-unit
-# runtime-only adapters, byte-locked by `zfa self-host verify --strict`), so
-# every emitted lib source is in mutation scope. The single source of truth for
-# what is mutated is `mutation-scope.xml`; a PR touching only files outside it
-# is exempt. Its tests live in `zuraffa/test/` and run through the
-# `tool/zuraffa_oracle` resolver (the emitted package is byte-locked and
-# carries no `test` dev dep), which is why the sweep's test command sets its
-# own working-directory in the manifest.
+# Scope: `lib/` is the emitted runtime facade (pure-unit runtime-only
+# adapters, byte-locked by `zfa self-host verify --strict`) and `test/` holds
+# its suites (the facade carries `test` as a dev dependency, so the sweep's test
+# command runs `dart test` from the repo root). What is actually mutated is
+# `mutation-scope.xml`, the single source of truth, and today it covers the link
+# axis only (ZFA-005): a changed lib source the manifest does not list is NOT
+# mutated, so this gate proves nothing about it yet. Adding a source (with its
+# suite) to the manifest is how an axis joins the gate. The manifest itself is
+# one of the gated paths, so narrowing or widening the scope also requires a
+# fresh report.
 #
 # Usage:
 #   bash scripts/mutation_gate.sh --base <ref> --head <ref> [--report <path>]
@@ -29,8 +31,8 @@
 # branch and HEAD, so CI can call it with no arguments on a PR checkout.
 # `--report` defaults to `mutation-out/mutation-test.xunit.xml` at the repo root.
 # `--scope` overrides the scope manifest (default `mutation-scope.xml`).
-# `--lib-path` (repeatable) replaces the default protected lib tree
-# (`zuraffa/lib`), so the same gate can be invoked per package.
+# `--lib-path` (repeatable) replaces the default protected trees
+# (`lib` and `test`), so the same gate can be invoked per package.
 # `--shard i/n` restricts the completeness pass to shard i of n (sorted files,
 # entry k -> shard k % n); `--emit-shard-config i/n <out>` writes the matching
 # per-shard sweep manifest so the sweep and the gate agree by construction.
@@ -169,31 +171,32 @@ if [ -z "$BASE" ]; then
 fi
 
 # The protected tree whose behavior the gate defends: the emitted Layer 3
-# facade AND the oracle suite that proves its kill rate. A change under any of
-# these without a 100% report for the mutation scope fails the gate — a PR that
-# deletes or weakens an oracle test in `zuraffa/test/` (or the generator in
-# `tool/zuraffa_oracle/`) must re-sweep, not slip through because `zuraffa/lib/`
-# is untouched (the kill result depends on the oracle, so weakening it is a real
-# change to what the gate proves). `--lib-path` replaces the default for a
-# per-package invocation.
-LIB_PATHS=("zuraffa/lib" "zuraffa/test" "tool/zuraffa_oracle")
+# facade AND the suites that prove its kill rate. A change under any of these
+# without a 100% report for the mutation scope fails the gate — a PR that
+# deletes or weakens a transport suite under `test/` must re-sweep, not slip
+# through because `lib/` is untouched (the kill result depends on the suite, so
+# weakening it is a real change to what the gate proves). `--lib-path` replaces
+# the default for a per-package invocation.
+LIB_PATHS=("lib" "test")
 if [ -n "${LIB_PATHS_OVERRIDE[*]:-}" ]; then
     LIB_PATHS=("${LIB_PATHS_OVERRIDE[@]}")
 fi
 
-# Changed paths in the PR (base..head), scoped to the lib tree. A failed
+# Changed paths in the PR (base..head), scoped to the protected trees plus the
+# scope manifest itself: a manifest-only change narrows or widens what the gate
+# proves, so it must carry a fresh report exactly like a lib change. A failed
 # comparison (an invalid base ref, a git error) is propagated as a hard error —
 # never suppressed into an empty result that would silently pass the gate.
-if ! CHANGED_LIB="$(
-    git -C "$ROOT_DIR" diff --name-only "$BASE..$HEAD" -- "${LIB_PATHS[@]}"
+if ! CHANGED_PATHS="$(
+    git -C "$ROOT_DIR" diff --name-only "$BASE..$HEAD" -- "${LIB_PATHS[@]}" "$SCOPE_FILE"
 )"; then
     echo "mutation_gate: FAIL — git diff $BASE..$HEAD failed (invalid base ref?)." >&2
     exit 2
 fi
 
-# No lib change → nothing to gate (unless a report is explicitly required).
-if [ -z "$CHANGED_LIB" ] && [ "$REQUIRE_REPORT" -eq 0 ]; then
-    echo "mutation_gate: no lib/ change in $BASE..$HEAD — pass"
+# No gated change → nothing to gate (unless a report is explicitly required).
+if [ -z "$CHANGED_PATHS" ] && [ "$REQUIRE_REPORT" -eq 0 ]; then
+    echo "mutation_gate: no lib/, test/ or scope-manifest change in $BASE..$HEAD — pass"
     exit 0
 fi
 
@@ -201,10 +204,10 @@ fi
 # an assumption. The path is relative to the repo (cwd), matching the committed
 # `mutation-out/mutation-test.xunit.xml` the CI job generates.
 if [ ! -f "$REPORT" ]; then
-    echo "mutation_gate: FAIL — lib/ changed but no mutation report at $REPORT." >&2
-    echo "  Changed lib paths:" >&2
-    printf '%s\n' "$CHANGED_LIB" | sed 's/^/    /' >&2
-    echo "  Generate one with the scoped sweep (mutation-scope.xml) and commit it." >&2
+    echo "mutation_gate: FAIL — protected paths changed but no mutation report at $REPORT." >&2
+    echo "  Changed paths:" >&2
+    printf '%s\n' "$CHANGED_PATHS" | sed 's/^/    /' >&2
+    echo "  Generate one at the commit under review, as described in mutation-scope.xml. Do not commit it: mutation-out/ is git-ignored, and a commit moves HEAD away from the run marker." >&2
     exit 1
 fi
 
@@ -342,8 +345,8 @@ NOT_KILLED=$(( FAILURES + ERRORS ))
 if [ "$NOT_KILLED" -ne 0 ]; then
     echo "mutation_gate: FAIL — $NOT_KILLED mutant(s) of $TESTS NOT killed in the mutation scope" >&2
     echo "  ($FAILURES undetected survivor(s) + $ERRORS blocked/timeout(s))." >&2
-    echo "  Changed lib paths:" >&2
-    printf '%s\n' "$CHANGED_LIB" | sed 's/^/    /' >&2
+    echo "  Changed paths:" >&2
+    printf '%s\n' "$CHANGED_PATHS" | sed 's/^/    /' >&2
     echo "  Every lib mutant must be killed; see $REPORT for the survivors." >&2
     exit 1
 fi

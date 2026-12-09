@@ -4,44 +4,48 @@
   arrrrny/zuraffa#2325; the fleet pattern shared with zuraffa_core ZFC-017
   and zorphy #415/#423).
 
-  Scope: the emitted Layer 3 facade zuraffa/lib plus the hand-authored
-  oracle tool/zuraffa_oracle. Every emitted lib source is pure-unit and
-  mutation-testable; the oracle is the only hand-written logic. As the
-  facade grows (ZFA-003 persistence adapters and after) every new source
-  MUST be added here in the same change:
-  test/release/mutation_scope_inventory_test.dart fails closed on a source
-  the manifest does not list.
+  Layout: `master` IS the emitted Layer 3 facade — `lib/` is exactly what
+  `zuraffa_codegen` produces from `zuraffa_core`, byte-locked by
+  `zfa self-host verify --strict`. Every emitted lib source is pure-unit and
+  mutation-testable, so every new source MUST be added here in the same change
+  that emits it; a source this manifest does not list is never swept, so its
+  mutants are neither killed nor reported.
 
-  The emitted package is byte-locked and carries no test dev dependency, so
-  its tests live in zuraffa/test and run through the tool/zuraffa_oracle
-  resolver package. The sweep test command therefore runs FROM the oracle.
+  Scope today is the link axis (ZFA-005, arrrrny/zuraffa#2329): the three
+  `ZfaLink` transports, with their 1:1 event-driven suites under `test/link/`.
+  The previous manifest listed the retired v7 monorepo paths (`zuraffa/lib/…`,
+  `tool/zuraffa_oracle/gen_oracles.dart`) which this checkout no longer has, so
+  the sweep had no live file to mutate. Each remaining axis adds its own
+  sources here as it lands with its suites.
 
-  Run from the repo root:
-    dart run mutation_test -f all -o mutation-out mutation-scope.xml
+  Run from the repo root (the facade carries `test` as a dev dependency, so the
+  suites run in this package — no resolver checkout):
+
+    dart pub global activate mutation_test
+    mutation_test -f all -o mutation-out mutation-scope.xml
+    git rev-parse HEAD > mutation-out/mutation-run.head
+
+  The marker step binds the report pair to the exact commit it was generated
+  from (the gate rejects a report whose marker does not match HEAD), so run it
+  immediately after a successful sweep and change nothing in between.
+
+  then grade a change with:
+
+    bash scripts/mutation_gate.sh --base origin/master --head HEAD --require-report
 -->
 <mutations version="1.2">
   <files>
-    <file>zuraffa/lib/zuraffa.dart</file>
-    <file>zuraffa/lib/src/capabilities/app_update_adapter.dart</file>
-    <file>zuraffa/lib/src/capabilities/biometrics_adapter.dart</file>
-    <file>zuraffa/lib/src/capabilities/clipboard_adapter.dart</file>
-    <file>zuraffa/lib/src/capabilities/device_adapter.dart</file>
-    <file>zuraffa/lib/src/capabilities/i18n_adapter.dart</file>
-    <file>zuraffa/lib/src/capabilities/mcp_adapter.dart</file>
-    <file>zuraffa/lib/src/capabilities/secure_storage_adapter.dart</file>
-    <file>zuraffa/lib/src/capabilities/session_adapter.dart</file>
-    <file>zuraffa/lib/src/capabilities/share_adapter.dart</file>
-    <file>tool/zuraffa_oracle/gen_oracles.dart</file>
+    <file>lib/src/link/in_process_zfa_link.dart</file>
+    <file>lib/src/link/isolate_zfa_link.dart</file>
+    <file>lib/src/link/socket_zfa_link.dart</file>
   </files>
   <commands>
     <!--
-      The oracle suite is the only coverage for the emitted package: the
-      package is byte-locked with no `test` dev dep, so the tests run from
-      the resolver package that depends on it. mutation_test counts a
-      non-zero exit as "mutant killed", so an empty selection would report
-      100% over nothing — the oracle suite MUST select tests (36 today).
+      The transports are event-driven (loopback, isolate ports, loopback
+      socket), so the sweep runs the three 1:1 suites. `-j 1` keeps one suite
+      on the shared host at a time (forklift#176).
     -->
-    <command group="test" expected-return="0" working-directory="tool/zuraffa_oracle" timeout="120">dart test test ../../zuraffa/test</command>
+    <command group="test" expected-return="0" timeout="180">dart test -j 1 test/link</command>
   </commands>
   <!-- failure="100": the tool itself fails the run below a 100% kill rate. -->
   <threshold failure="100">
