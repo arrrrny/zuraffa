@@ -46,6 +46,12 @@ examples/*/pubspec.lock
 # .zuraffa plans
 .zuraffa/plans/
 
+# .zfa state — generation/proof receipts are repo-only records, and the
+# downstream migration receipt is git-tracked while `.gitignore` declares
+# `.zfa/` generated. A file that is both tracked and ignored is a pub
+# validation warning that fails `dart pub publish --dry-run` (issue #2332).
+/.zfa/
+
 # Repo-only content — kept in the repository, excluded from the archive
 /test/
 /example/
