@@ -14,6 +14,11 @@ jobs:
   verify:
     name: emitted facade is byte-identical and clean
     runs-on: ubuntu-latest
+    # 40x the observed 35-50s runtime: far above any real run, and still a
+    # bound on a hang (a stalled `pub global activate` is the known risk here).
+    # Job-level caps are prohibited for the sharded mutation sweeps; they are
+    # the right tool for a single fast job with no internal timeout.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
