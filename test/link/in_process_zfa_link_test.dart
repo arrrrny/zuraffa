@@ -66,7 +66,7 @@ void main() {
           ),
         );
         // The checkpoint runs before the delegate writes, so nothing looped back.
-        await waitFor(() => received.isNotEmpty, attempts: 5);
+        await settleFor();
         expect(received, isEmpty);
 
         await link.close();
@@ -94,7 +94,7 @@ void main() {
           ),
         ),
       );
-      await waitFor(() => received.isNotEmpty, attempts: 5);
+      await settleFor();
       expect(received, isEmpty);
 
       await link.close();
@@ -140,7 +140,7 @@ void main() {
         await done.future;
 
         await link.send(CounterPatch(2));
-        await waitFor(() => received.length > 1, attempts: 5);
+        await settleFor();
 
         expect(valuesOf(received), <int>[1]);
         await subscription.cancel();

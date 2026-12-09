@@ -16,16 +16,27 @@ import 'link_transport_support.dart';
 void main() {
   group('SocketZfaLink', () {
     late ServerSocket server;
+    late Completer<void> thirdEcho;
     final peers = <Socket>[];
+    var echoedFrames = 0;
 
     setUp(() async {
       peers.clear();
+      echoedFrames = 0;
+      thirdEcho = Completer<void>();
       server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
       // The peer process end of the link: echo every received byte back, so the
-      // newline-delimited JSON frames the link writes come home to decode.
+      // newline-delimited JSON frames the link writes come home to decode. Each
+      // echoed frame is counted and flushed, and the third one completes
+      // [thirdEcho] so a test can await the echo instead of racing a sleep.
       server.listen((Socket peer) {
         peers.add(peer);
-        peer.listen(peer.add);
+        peer.listen((List<int> chunk) async {
+          peer.add(chunk);
+          echoedFrames += chunk.where((byte) => byte == 0x0A).length;
+          await peer.flush();
+          if (echoedFrames >= 3 && !thirdEcho.isCompleted) thirdEcho.complete();
+        });
       });
     });
 
@@ -107,7 +118,7 @@ void main() {
             ),
           ),
         );
-        await waitFor(() => received.isNotEmpty, attempts: 5);
+        await settleFor();
         expect(received, isEmpty);
 
         await link.close();
@@ -140,7 +151,7 @@ void main() {
           ),
         ),
       );
-      await waitFor(() => received.isNotEmpty, attempts: 5);
+      await settleFor();
       expect(received, isEmpty);
 
       await link.close();
@@ -166,8 +177,11 @@ void main() {
       await link.send(CounterPatch(1));
       await link.send(CounterPatch(2));
       await link.send(CounterPatch(3));
-      // Let every echoed frame land in the policy's buffer while paused.
-      await Future<void>.delayed(const Duration(milliseconds: 200));
+      // The echo peer signals the third frame written back and flushed; one
+      // more event-queue drain lets the client read it into the paused policy
+      // buffer, so the buffer holds the newest patch (3) before resume.
+      await thirdEcho.future.timeout(const Duration(seconds: 10));
+      await drainEventQueue();
 
       subscription.resume();
       await waitFor(() => received.isNotEmpty);

@@ -23,6 +23,11 @@
 
     dart pub global activate mutation_test
     mutation_test -f all -o mutation-out mutation-scope.xml
+    git rev-parse HEAD > mutation-out/mutation-run.head
+
+  The marker step binds the report pair to the exact commit it was generated
+  from (the gate rejects a report whose marker does not match HEAD), so run it
+  immediately after a successful sweep and change nothing in between.
 
   then grade a change with:
 

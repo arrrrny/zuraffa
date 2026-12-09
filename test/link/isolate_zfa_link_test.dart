@@ -13,36 +13,63 @@ import 'package:zuraffa_core/zuraffa_core.dart' hide IsolateZfaLink;
 
 import 'link_transport_support.dart';
 
-/// The peer isolate: it announces its own inbox on [ports]`[0]`, then mirrors
-/// every frame it receives back on [ports]`[1]` — the far side of the link.
+/// The peer isolate: it announces its own inbox on `ports[0]`, mirrors every
+/// frame it receives back on `ports[1]`, then acks it on `ports[2]` — the ack is
+/// sent after the frame, so a test can await delivery instead of sleeping.
 void _mirror(List<SendPort> ports) {
   final handshake = ports[0];
   final reply = ports[1];
+  final acknowledgement = ports[2];
   final inbox = ReceivePort();
   handshake.send(inbox.sendPort);
-  inbox.listen(reply.send);
+  inbox.listen((frame) {
+    reply.send(frame);
+    acknowledgement.send(frame);
+  });
 }
 
 void main() {
   group('IsolateZfaLink', () {
     late ReceivePort incoming;
+    late ReceivePort acknowledgements;
+    late ReceivePort errors;
     late Isolate worker;
     late SendPort outgoing;
+    var acknowledged = 0;
 
     setUp(() async {
       incoming = ReceivePort();
+      acknowledged = 0;
+      acknowledgements = ReceivePort()..listen((_) => acknowledged++);
+      errors = ReceivePort();
       final handshake = ReceivePort();
-      worker = await Isolate.spawn(_mirror, <SendPort>[
-        handshake.sendPort,
-        incoming.sendPort,
-      ]);
-      outgoing = await handshake.first as SendPort;
+      worker = await Isolate.spawn(
+        _mirror,
+        <SendPort>[
+          handshake.sendPort,
+          incoming.sendPort,
+          acknowledgements.sendPort,
+        ],
+        // Without an error channel a throwing mirror is dropped on the peer's
+        // unhandled-error handler and the handshake below waits out the 30 s
+        // test timeout; with it the first error fails the test by name.
+        onError: errors.sendPort,
+        errorsAreFatal: true,
+      );
+      outgoing = await Future.any<SendPort>(<Future<SendPort>>[
+        handshake.first.then((port) => port as SendPort),
+        errors.first.then<SendPort>(
+          (error) => throw StateError('peer isolate failed: $error'),
+        ),
+      ]).timeout(const Duration(seconds: 10));
       handshake.close();
     });
 
     tearDown(() {
       worker.kill(priority: Isolate.immediate);
       incoming.close();
+      acknowledgements.close();
+      errors.close();
     });
 
     test(
@@ -107,7 +134,7 @@ void main() {
           ),
         ),
       );
-      await waitFor(() => received.isNotEmpty, attempts: 5);
+      await settleFor();
       expect(received, isEmpty);
 
       await link.close();
@@ -136,7 +163,7 @@ void main() {
           ),
         ),
       );
-      await waitFor(() => received.isNotEmpty, attempts: 5);
+      await settleFor();
       expect(received, isEmpty);
 
       await link.close();
@@ -158,11 +185,12 @@ void main() {
 
       await link.send(CounterPatch(1));
       await link.send(CounterPatch(2));
-      await waitFor(() => received.isEmpty);
       await link.send(CounterPatch(3));
+      // The mirror acks each frame after mirroring it, and port messages keep
+      // their send order, so once frame 3 is acked the link has already fed it
+      // to the paused policy buffer: the buffer holds the newest patch (3).
+      await waitFor(() => acknowledged == 3);
       await drainEventQueue();
-      // Let every mirrored frame land in the policy's buffer while paused.
-      await Future<void>.delayed(const Duration(milliseconds: 200));
 
       subscription.resume();
       await waitFor(() => received.isNotEmpty);
