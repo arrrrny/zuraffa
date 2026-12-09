@@ -617,6 +617,10 @@ void runAdapterContract<A extends Object>({
         rows = FakePersistentRows(
           seed: <String, Map<String, Map<String, Object?>>>{
             'Product': <String, Map<String, Object?>>{
+              // A decodable row AHEAD of the broken one, so a load that
+              // mirrored each row as it decoded would persist it before
+              // failing.
+              'ok': product('ok').toWire(),
               'broken': <String, Object?>{'schemaVersion': 2, 'id': 'broken'},
             },
           },
@@ -625,12 +629,23 @@ void runAdapterContract<A extends Object>({
         adapter = calls(built);
         track(built);
 
+        final before = <String, Map<String, Object?>>{
+          for (final entity in (await adapter.readAll()).valueOrNull!)
+            entity.id: entity.toWire(),
+        };
+
         final result = await load!(built);
         expect(result.isErr, isTrue);
         expect(result.errorOrNull!.message, 'decode failed for Product');
         // load() decodes every row before mirroring any, so a corrupt segment
-        // must leave the store untouched.
-        expect((await adapter.read('kept')).valueOrNull, isNotNull);
+        // must leave the store byte-identical: no partial hydration of the
+        // valid row ahead of it, and no eviction of what was already stored.
+        final after = <String, Map<String, Object?>>{
+          for (final entity in (await adapter.readAll()).valueOrNull!)
+            entity.id: entity.toWire(),
+        };
+        expect(after, before);
+        expect(after.keys, contains('kept'));
       });
 
       test('re-emits through the watcher once the rows are hydrated', () async {
