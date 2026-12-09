@@ -14,7 +14,6 @@ jobs:
   verify:
     name: emitted facade is byte-identical and clean
     runs-on: ubuntu-latest
-    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
