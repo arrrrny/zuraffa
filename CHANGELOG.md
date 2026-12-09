@@ -31,6 +31,15 @@
 
 ### Added
 
+- **`scripts/lockstep_release_gate.sh`** — the `8.0.0-dev.N` lockstep release as
+  one runnable command: `parity` (all four packages of the line serve one
+  version on pub.dev and carry `v<version>`), `verify` (`zfa self-host
+  verify --strict` is byte-identical), `mutation` (`scripts/mutation_gate.sh`),
+  `consumer` (a clean consumer drags none of analyzer / code_builder /
+  dart_style / vm_service / args), and `publish` (`dart pub publish --dry-run`,
+  whose non-zero exit on a warning is the gate). `--tag` cuts the tag once the
+  line is green. Issue #2332 (ZFA-008); the gate's parity and consumer halves
+  are graded by `test/release/lockstep_release_gate_test.dart`.
 - **`zfa verify`** — a project-level verify that runs `pub get`, `analyze`, then
   the real test suite, choosing the driver from the package: `flutter` for a
   Flutter package (`flutter pub get` / `flutter analyze` / `flutter test`), `dart`
