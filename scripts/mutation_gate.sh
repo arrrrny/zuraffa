@@ -207,7 +207,7 @@ if [ ! -f "$REPORT" ]; then
     echo "mutation_gate: FAIL — protected paths changed but no mutation report at $REPORT." >&2
     echo "  Changed paths:" >&2
     printf '%s\n' "$CHANGED_PATHS" | sed 's/^/    /' >&2
-    echo "  Generate one with the scoped sweep (mutation-scope.xml) and commit it." >&2
+    echo "  Generate one at the commit under review, as described in mutation-scope.xml. Do not commit it: mutation-out/ is git-ignored, and a commit moves HEAD away from the run marker." >&2
     exit 1
 fi
 

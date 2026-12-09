@@ -29,14 +29,26 @@ void main() {
       // newline-delimited JSON frames the link writes come home to decode. Each
       // echoed frame is counted and flushed, and the third one completes
       // [thirdEcho] so a test can await the echo instead of racing a sleep.
-      server.listen((Socket peer) {
+      server.listen((Socket peer) async {
         peers.add(peer);
-        peer.listen((List<int> chunk) async {
-          peer.add(chunk);
-          echoedFrames += chunk.where((byte) => byte == 0x0A).length;
-          await peer.flush();
-          if (echoedFrames >= 3 && !thirdEcho.isCompleted) thirdEcho.complete();
-        });
+        // Consume the peer's frames SEQUENTIALLY: `listen` never awaits an
+        // async callback, so a chunk arriving while an echo `flush()` is
+        // pending would `add` to a bound `IOSink` and throw `StateError`.
+        // `await for` pauses the subscription until each echo is written and
+        // flushed, then processes the next chunk.
+        try {
+          await for (final chunk in peer) {
+            peer.add(chunk);
+            echoedFrames += chunk.where((byte) => byte == 0x0A).length;
+            await peer.flush();
+            if (echoedFrames >= 3 && !thirdEcho.isCompleted) {
+              thirdEcho.complete();
+            }
+          }
+        } on Object {
+          // The peer is destroyed in tearDown; a pending echo on a closed
+          // socket is the end of the test, not a failure.
+        }
       });
     });
 
