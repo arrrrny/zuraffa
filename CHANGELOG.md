@@ -1,3 +1,11 @@
+## [8.0.0-dev.17] - 2026-12-10
+
+### Changed
+
+- **`zuraffa_core: ^8.0.0-dev.17`** and **`zorphy_annotation: ^3.3.3`**. This is
+  the first release cut alongside `zuraffa_flutter` from the same driver, so the
+  two halves of the framework carry one version and one dependency graph.
+
 ## 8.0.0-dev.16
 
 ### Dependencies
