@@ -52,7 +52,16 @@ void main() {
     });
 
     test('declares no bool policy parameter and no raw StateError', () {
-      expect(source, isNot(contains(RegExp(r'\bbool\b'))));
+      // Anchor to the `run({…})` signature: a `bool` in an emitter comment is
+      // not a policy parameter, and scanning the whole file would fail on it.
+      final start = source.indexOf(
+        'static Future<Result<ZuraffaBootstrap, AppFailure>> run({',
+      );
+      final end = source.indexOf('}) async {', start);
+      expect(start, isNonNegative, reason: 'run signature not found');
+      expect(end, greaterThan(start), reason: 'run signature not closed');
+      final runSignature = source.substring(start, end);
+      expect(runSignature, isNot(contains(RegExp(r'\bbool\b'))));
       expect(source, isNot(contains('StateError')));
       expect(source, isNot(contains('UnsupportedError')));
     });
@@ -177,18 +186,17 @@ void main() {
       },
     );
 
-    test('a run killed after WAL recovery hydrates exactly once on the '
-        'next run', () async {
-      final killed = _HydrationAdapter(
+    test('a failed hydration on one run is retried on the next run', () async {
+      final refused = _HydrationAdapter(
         const [],
         failure: AppFailure.storage(
-          message: 'killed before hydrate',
-          code: 'proof.killed',
+          message: 'hydrate refused',
+          code: 'proof.hydrate_refused',
         ),
       );
-      final first = await boot(storeAdapters: [killed]);
+      final first = await boot(storeAdapters: [refused]);
       expect(first.isErr, isTrue);
-      expect(killed.loads, 1);
+      expect(refused.loads, 1);
 
       final healthy = _HydrationAdapter([_ProbeEntity()]);
       final second = await boot(storeAdapters: [healthy]);
@@ -199,6 +207,25 @@ void main() {
       expect(healthy.loads, 1);
       expect(bootstrap.startupReport.hydratedEntities, 1);
     });
+
+    test(
+      'a lock left behind by a killed process does not block the next run',
+      () async {
+        // A run killed after WAL recovery never disposes, so `<wal>.lock`
+        // survives holding the dead process's pid. The next run must reclaim
+        // it instead of refusing it as a live owner.
+        await lockFile().writeAsString('999999999');
+
+        final adapter = _HydrationAdapter([_ProbeEntity()]);
+        final result = await boot(storeAdapters: [adapter]);
+
+        expect(result.isOk, isTrue, reason: result.errorOrNull?.message);
+        final bootstrap = result.valueOrNull!;
+        addTearDown(bootstrap.dispose);
+        expect(adapter.loads, 1);
+        expect(bootstrap.startupReport.hydratedEntities, 1);
+      },
+    );
 
     test(
       'pending tasks with no registered hydrator degrade into the report',
