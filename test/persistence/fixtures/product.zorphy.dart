@@ -18,8 +18,14 @@ final class Product implements ZorphyEntityBase<String> {
 
   static const ProductLenses lenses = ProductLenses();
 
-  static const ZorphyEntityDescriptor<Product> descriptor =
+  static const ZorphySingleKeyDescriptor<Product> descriptor =
       _ProductDescriptor._();
+
+  static const String idPointer = '/id';
+
+  static const String namePointer = '/name';
+
+  static const String pricePointer = '/price';
 
   ProductCopyWith get copyWith => _ProductCopyWith(this);
 
@@ -99,11 +105,15 @@ final class Product implements ZorphyEntityBase<String> {
       }
     }
     final Object? raw_id = rawMap['id'];
-    final String? _id = _boundaryAs<String>(raw_id, '/id', violations);
+    final String? _id = _boundaryAs<String>(raw_id, idPointer, violations);
     final Object? raw_name = rawMap['name'];
-    final String? _name = _boundaryAs<String>(raw_name, '/name', violations);
+    final String? _name = _boundaryAs<String>(
+      raw_name,
+      namePointer,
+      violations,
+    );
     final Object? raw_price = rawMap['price'];
-    final double? _price = _boundaryDouble(raw_price, '/price', violations);
+    final double? _price = _boundaryDouble(raw_price, pricePointer, violations);
     if (violations.isNotEmpty) {
       return BoundaryErr<Product>(
         targetType: 'Product',
@@ -118,7 +128,7 @@ final class Product implements ZorphyEntityBase<String> {
   Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) {
     if (depth > maxDepth) {
       throw StateError(
-        'max_depth_exceeded: depth $depth > maxDepth 64 while encoding Product',
+        'max_depth_exceeded: depth $depth > maxDepth $maxDepth while encoding Product',
       );
     }
     final map = <String, Object?>{};
@@ -145,18 +155,18 @@ final class Product implements ZorphyEntityBase<String> {
   /// A pointer this node does not carry answers `null`.
   static ZorphyLens<Product, Object?>? resolvePath(String pointer) {
     return switch (pointer) {
-      '/id' => ZorphyLens<Product, Object?>(
-        path: '/id',
+      idPointer => ZorphyLens<Product, Object?>(
+        path: idPointer,
         get: (root) => root.id,
         set: (root, value) => root.copyWith(id: value as String),
       ),
-      '/name' => ZorphyLens<Product, Object?>(
-        path: '/name',
+      namePointer => ZorphyLens<Product, Object?>(
+        path: namePointer,
         get: (root) => root.name,
         set: (root, value) => root.copyWith(name: value as String),
       ),
-      '/price' => ZorphyLens<Product, Object?>(
-        path: '/price',
+      pricePointer => ZorphyLens<Product, Object?>(
+        path: pricePointer,
         get: (root) => root.price,
         set: (root, value) => root.copyWith(price: value as double),
       ),
@@ -377,12 +387,20 @@ final class ProductPatch implements ZorphyPatch<Product> {
 class ProductMockData {
   ProductMockData._();
 
-  static Product single({int seed = 0}) {
+  static Product single({int seed = 0, int depth = 0}) {
     return Product.fromTrusted(
       id: 'id-${seed}',
       name: 'name-${seed}',
       price: (seed % 97 + 601).toDouble() + 0.5,
     );
+  }
+
+  static Product? maybeSingle({int seed = 0, int depth = 0}) {
+    try {
+      return single(seed: seed, depth: depth);
+    } on UnsupportedError {
+      return null;
+    }
   }
 
   static List<Product> list({int count = 10}) {
@@ -461,15 +479,18 @@ double? _boundaryDouble(
 final class ProductLenses {
   const ProductLenses();
 
-  ZorphyLens<Product, String> get id =>
-      const ZorphyLens<Product, String>(path: '/id', get: _getId, set: _setId);
+  ZorphyLens<Product, String> get id => const ZorphyLens<Product, String>(
+    path: Product.idPointer,
+    get: _getId,
+    set: _setId,
+  );
 
   static String _getId(Product root) => root.id;
 
   static Product _setId(Product root, String value) => root.copyWith(id: value);
 
   ZorphyLens<Product, String> get name => const ZorphyLens<Product, String>(
-    path: '/name',
+    path: Product.namePointer,
     get: _getName,
     set: _setName,
   );
@@ -480,7 +501,7 @@ final class ProductLenses {
       root.copyWith(name: value);
 
   ZorphyLens<Product, double> get price => const ZorphyLens<Product, double>(
-    path: '/price',
+    path: Product.pricePointer,
     get: _getPrice,
     set: _setPrice,
   );
@@ -502,7 +523,7 @@ abstract final class ProductFields {
   static const ZorphyField<Product, String> id = ZorphyField<Product, String>(
     name: 'id',
     jsonKey: 'id',
-    pointer: '/id',
+    pointer: Product.idPointer,
     get: _getId,
     set: _setId,
   );
@@ -510,7 +531,7 @@ abstract final class ProductFields {
   static const ZorphyField<Product, String> name = ZorphyField<Product, String>(
     name: 'name',
     jsonKey: 'name',
-    pointer: '/name',
+    pointer: Product.namePointer,
     get: _getName,
     set: _setName,
   );
@@ -519,7 +540,7 @@ abstract final class ProductFields {
       ZorphyField<Product, double>(
         name: 'price',
         jsonKey: 'price',
-        pointer: '/price',
+        pointer: Product.pricePointer,
         get: _getPrice,
         set: _setPrice,
       );
@@ -546,7 +567,7 @@ abstract final class ProductFields {
 }
 
 /// The reflection-free descriptor for [Product] (issue #251).
-final class _ProductDescriptor implements ZorphyEntityDescriptor<Product> {
+final class _ProductDescriptor implements ZorphySingleKeyDescriptor<Product> {
   const _ProductDescriptor._();
 
   String get typeName {
@@ -562,12 +583,49 @@ final class _ProductDescriptor implements ZorphyEntityDescriptor<Product> {
     return migrateProductFixture;
   }
 
+  List<Field<Product, Object?>> get principalKeyFields {
+    return [
+      Field<Product, Object?>(
+        'id',
+        (entity) => entity.id,
+        (entity, value) => entity.copyWith(id: value as String),
+      ),
+    ];
+  }
+
   Field<Product, Object?> get principalKeyField {
-    return Field<Product, Object?>(
-      'id',
-      (entity) => entity.id,
-      (entity, value) => entity.copyWith(id: value as String),
+    return principalKeyFields.single;
+  }
+
+  Map<String, Object?> encodeKey(Product entity) {
+    return <String, Object?>{'id': entity.id};
+  }
+
+  ZorphyBoundaryResult<void> validateKey(Product entity) {
+    final violations = <FieldViolation>[];
+    if (violations.isEmpty) return const BoundaryOk<void>(null);
+    return BoundaryErr<void>(
+      targetType: 'Product',
+      violations: List<FieldViolation>.unmodifiable(violations),
     );
+  }
+
+  String keyDigest(Product entity) {
+    return _keySegment('id', entity.id);
+  }
+
+  static String _keySegment(String field, Object? value) {
+    final text = value == null ? '' : value.toString();
+    final tag = value == null ? '~' : '=';
+    return '${field.length}:$field^@$tag${text.length}:$text|';
+  }
+
+  Object? keyComponent(Product entity, String field) {
+    switch (field) {
+      case 'id':
+        return entity.id;
+    }
+    return null;
   }
 
   List<Field<Product, Object?>> get fields {
@@ -602,8 +660,11 @@ final class _ProductDescriptor implements ZorphyEntityDescriptor<Product> {
     return entity.toWire();
   }
 
-  ZorphyBoundaryResult<Product> fromWire(Map<String, Object?> raw) {
-    return Product.fromWire(raw);
+  ZorphyBoundaryResult<Product> fromWire(
+    Map<String, Object?> raw, {
+    ZorphyWireMode mode = ZorphyWireMode.tolerant,
+  }) {
+    return Product.fromWire(raw, mode: mode);
   }
 
   Object principalKeyOf(Product entity) {

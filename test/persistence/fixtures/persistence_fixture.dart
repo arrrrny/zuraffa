@@ -190,6 +190,26 @@ final class FaultyProductDescriptor implements ZorphyEntityDescriptor<Product> {
   @override
   int get schemaVersion => _delegate.schemaVersion;
 
+  // The composite-identity surface `zorphy_annotation` 3.3.5 added to the base
+  // descriptor: the double delegates every seam, so it must forward these too.
+  @override
+  List<Field<Product, Object?>> get principalKeyFields =>
+      _delegate.principalKeyFields;
+
+  @override
+  Map<String, Object?> encodeKey(Product entity) => _delegate.encodeKey(entity);
+
+  @override
+  ZorphyBoundaryResult<void> validateKey(Product entity) =>
+      _delegate.validateKey(entity);
+
+  @override
+  String keyDigest(Product entity) => _delegate.keyDigest(entity);
+
+  @override
+  Object? keyComponent(Product entity, String field) =>
+      _delegate.keyComponent(entity, field);
+
   @override
   Map<String, Object?> Function(Map<String, Object?> _, int _)?
   get migrateWire => _delegate.migrateWire;
@@ -220,9 +240,12 @@ final class FaultyProductDescriptor implements ZorphyEntityDescriptor<Product> {
   }
 
   @override
-  ZorphyBoundaryResult<Product> fromWire(Map<String, Object?> raw) {
+  ZorphyBoundaryResult<Product> fromWire(
+    Map<String, Object?> raw, {
+    ZorphyWireMode mode = ZorphyWireMode.tolerant,
+  }) {
     fromWireInputs.add(raw);
-    return _delegate.fromWire(raw);
+    return _delegate.fromWire(raw, mode: mode);
   }
 
   @override
