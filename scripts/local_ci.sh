@@ -76,11 +76,13 @@ fi
 # fleet splits into engines that disagree about what CI means.
 #
 # $CI_VERSION is a Pub version constraint, the syntax `dart pub global activate`
-# accepts: a caret (^0.2.1), a range (>=0.2.0 <0.3.0), an exact version, `any`,
-# or a union of those joined by `||`. The checks below agree with Pub, so they
-# implement SemVer precedence: a prerelease sorts BELOW its stable version
-# (0.2.0-dev.1 does not satisfy ^0.2.0) instead of being truncated to its
-# major.minor.patch fields.
+# accepts: a caret (^0.2.1), a range (>=0.2.0 <0.3.0, whitespace after an
+# operator allowed: `>= 0.2.0`), an exact version, `any`, or a union of those
+# joined by `||`. The checks below agree with Pub, so they implement SemVer
+# precedence: a prerelease sorts BELOW its stable version (0.2.0-dev.1 does not
+# satisfy ^0.2.0) instead of being truncated to its major.minor.patch fields,
+# and an exclusive upper bound excludes prereleases of its core version
+# (<0.3.0 does not satisfy 0.3.0-dev.1, like pub_semver's `max.firstPreRelease`).
 
 # Prints -1, 0 or 1 as $1 sorts below, equal to, or above $2 (SemVer 2.0.0).
 version_compare() {
@@ -144,6 +146,25 @@ version_compare() {
 
 ge() { [ "$(version_compare "$1" "$2")" -ge 0 ]; }
 
+# True when $1 is below the exclusive upper bound $2 the way Pub reads it:
+# pub_semver normalizes an exclusive stable max to max.firstPreRelease, so
+# <0.3.0 (and the ^0.2.0 upper bound) also excludes 0.3.0-dev.1.
+exclusive_upper_allows() {
+    local version="$1" bound="$2" bound_core="${2%%+*}"
+    if [ "$(version_compare "$version" "$bound")" -ge 0 ]; then return 1; fi
+    case "$version" in
+        *-*)
+            case "$bound_core" in
+                *-*) ;; # a prerelease bound compares as written
+                *)
+                    if [ "${version%%-*}" = "$bound_core" ]; then return 1; fi
+                    ;;
+            esac
+            ;;
+    esac
+    return 0
+}
+
 # True when $1 satisfies the caret constraint ^$2 (Pub's rule: the upper bound
 # bumps the leftmost non-zero component).
 satisfies_caret() {
@@ -162,7 +183,7 @@ satisfies_caret() {
     else
         upper="0.0.$((patch + 1))"
     fi
-    [ "$(version_compare "$version" "$upper")" -lt 0 ]
+    exclusive_upper_allows "$version" "$upper"
 }
 
 # True when $1 satisfies the single constraint term $2.
@@ -183,7 +204,7 @@ satisfies_term() {
         '>=') [ "$order" -ge 0 ] ;;
         '<=') [ "$order" -le 0 ] ;;
         '>') [ "$order" -gt 0 ] ;;
-        '<') [ "$order" -lt 0 ] ;;
+        '<') exclusive_upper_allows "$version" "$bound" ;;
         '=') [ "$order" -eq 0 ] ;;
     esac
 }
@@ -191,14 +212,26 @@ satisfies_term() {
 # True when $1 satisfies the Pub constraint $2 (a union of intersections:
 # ">=1.0.0 <2.0.0 || ^3.0.0").
 satisfies() {
-    local version="$1" alternatives="$2" alternative term ok
+    local version="$1" alternatives="$2" alternative term ok pending
     while :; do
         alternative="${alternatives%%||*}"
         case "$alternatives" in *'||'*) alternatives="${alternatives#*||}" ;; *) alternatives='' ;; esac
         ok=1
+        pending=''
         for term in $alternative; do
-            if ! satisfies_term "$version" "$term"; then ok=0; break; fi
+            # Pub ignores whitespace between an operator and its version
+            # (`>= 0.2.0`): glue such a token to the term that follows it.
+            case "$term" in
+                '>='|'<='|'>'|'<'|'^'|'=')
+                    pending="$term"
+                    continue
+                    ;;
+            esac
+            if ! satisfies_term "$version" "$pending$term"; then ok=0; break; fi
+            pending=''
         done
+        # A trailing operator is not a constraint Pub accepts.
+        if [ -n "$pending" ]; then ok=0; fi
         if [ "$ok" -eq 1 ]; then return 0; fi
         if [ -z "$alternatives" ]; then return 1; fi
     done

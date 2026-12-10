@@ -97,6 +97,15 @@ void main() {
       expect(result.exitCode, 0, reason: output(result));
       expect(activated(), isTrue);
     });
+
+    test('a prerelease of the upper bound does NOT satisfy ^0.2.0', () async {
+      final result = await runScript(
+        constraint: '^0.2.0',
+        activated: '0.3.0-dev.1',
+      );
+      expect(result.exitCode, 0, reason: output(result));
+      expect(activated(), isTrue);
+    });
   });
 
   group('range constraint', () {
@@ -117,6 +126,62 @@ void main() {
       );
       expect(result.exitCode, 0, reason: output(result));
       expect(activated(), isTrue);
+    });
+
+    test(
+      'whitespace after an operator: >= 0.2.0 < 0.3.0 accepts 0.2.5',
+      () async {
+        final result = await runScript(
+          constraint: '>= 0.2.0 < 0.3.0',
+          activated: '0.2.5',
+        );
+        expect(result.exitCode, 0, reason: output(result));
+        expect(activated(), isFalse);
+      },
+    );
+
+    test('>=0.2.0 <0.3.0 rejects the upper bound prerelease', () async {
+      final result = await runScript(
+        constraint: '>=0.2.0 <0.3.0',
+        activated: '0.3.0-dev.1',
+      );
+      expect(result.exitCode, 0, reason: output(result));
+      expect(activated(), isTrue);
+    });
+  });
+
+  group('other constraint forms', () {
+    test('any accepts the activated version', () async {
+      final result = await runScript(constraint: 'any', activated: '9.9.9');
+      expect(result.exitCode, 0, reason: output(result));
+      expect(activated(), isFalse);
+    });
+
+    test('an exact version accepts itself', () async {
+      final result = await runScript(constraint: '0.2.0', activated: '0.2.0');
+      expect(result.exitCode, 0, reason: output(result));
+      expect(activated(), isFalse);
+    });
+
+    test('>0.2.0 rejects 0.2.0 and re-activates', () async {
+      final result = await runScript(constraint: '>0.2.0', activated: '0.2.0');
+      expect(result.exitCode, 0, reason: output(result));
+      expect(activated(), isTrue);
+    });
+
+    test('<=0.2.5 accepts 0.2.5 (inclusive max)', () async {
+      final result = await runScript(constraint: '<=0.2.5', activated: '0.2.5');
+      expect(result.exitCode, 0, reason: output(result));
+      expect(activated(), isFalse);
+    });
+
+    test('a union accepts a version from its second alternative', () async {
+      final result = await runScript(
+        constraint: '^1.0.0 || ^2.0.0',
+        activated: '2.3.4',
+      );
+      expect(result.exitCode, 0, reason: output(result));
+      expect(activated(), isFalse);
     });
   });
 }
