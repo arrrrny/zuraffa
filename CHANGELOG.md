@@ -1,3 +1,12 @@
+## 8.0.0-dev.20
+
+- **Re-emitted against `zuraffa_codegen 8.0.0-dev.18` / `zuraffa_core
+  8.0.0-dev.20`.** The tree had drifted from its own emitter: `lib/` was a mix
+  of dev.13- and dev.19-stamped files, and `lib/src/version.dart` was
+  hand-written. That file is now **emitted** — it is load-bearing for
+  `scripts/publish.sh`, which is exactly why it belongs to the generator.
+  `zfa self-host verify --strict` reports byte-identical against this tree.
+
 ## [8.0.0-dev.19] - 2026-12-10
 
 ### Changed
