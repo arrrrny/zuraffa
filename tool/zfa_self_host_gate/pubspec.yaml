@@ -24,6 +24,15 @@
 # committed `zuraffa/` facade (the byte-determinism gate stays green), so the
 # bump only adds the wrong-target/exit-code split on top of the same output.
 #
+# Raised dev.7 -> dev.18 for arrrrny/zuraffa#2374: dev.18 is the release that
+# carries ZCG-W4 (arrrrny/zuraffa_codegen#233) — the single `DiBootstrapFactory`
+# whose `ZuraffaBootstrap.run` is a `Result`, takes typed policy values instead
+# of `bool` flags, hydrates the store through `ZfaStoreAdapter.load`, drives
+# recovery through `ZfaPool`, and returns a typed startup report. It also pins
+# `zuraffa_core 8.0.0-dev.20`, so the gate resolves the same kernel the facade
+# publishes against. `self-host verify --strict` is byte-identical against the
+# committed facade with it.
+#
 # Hosted on purpose — never a path override (CI has no sibling checkouts).
 # Never a runtime dependency of anything: it exists so the release gate in
 # `test/release/self_host_byte_determinism_test.dart` has a resolver.
@@ -32,4 +41,4 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen: 8.0.0-dev.7
+  zuraffa_codegen: 8.0.0-dev.18

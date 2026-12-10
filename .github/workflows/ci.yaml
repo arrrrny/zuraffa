@@ -50,7 +50,8 @@ jobs:
         # owns only the Dart facade, and `zuraffa_flutter` has its own checkout.
         run: |
           set -euo pipefail
-          dart pub global activate zuraffa_codegen
+          codegen_version=$(awk '/^  zuraffa_codegen:/{print $2}' tool/zfa_self_host_gate/pubspec.yaml)
+          dart pub global activate zuraffa_codegen "$codegen_version"
           core_version=$(awk '/^  zuraffa_core:/{found=1} found&&/version:/{gsub(/"/,"",$2); print $2; exit}' pubspec.lock)
           core_barrel="$HOME/.pub-cache/hosted/pub.dev/zuraffa_core-$core_version/lib/zuraffa_core.dart"
           scratch=$(mktemp -d)
