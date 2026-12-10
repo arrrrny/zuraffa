@@ -100,6 +100,10 @@ _semver_core() { # $1 = version -> "major minor patch" (short forms default to 0
     printf '%s %s %s\n' "$major" "$minor" "$patch"
 }
 _semver_ids_cmp() { # $1 <=> $2, dot-separated identifiers; prints -1, 0 or 1
+    # SemVer identifiers are ASCII and Pub compares them by code unit (Dart
+    # String.compareTo), not by the host's locale collation: under
+    # LANG=en_US.UTF-8 "RC1" sorts after "dev", while Pub orders RC1 < dev.
+    local LC_ALL=C
     local -a a_ids b_ids
     IFS=. read -r -a a_ids <<< "$1"
     IFS=. read -r -a b_ids <<< "$2"
@@ -174,6 +178,11 @@ satisfies() { # $1 = activated version, $2 = a Pub version constraint
     constraint="${constraint%"${constraint##*[![:space:]]}"}"
     [ -n "$constraint" ] || constraint="any"
     [ "$constraint" = "any" ] && return 0
+    # Pub ignores whitespace after an operator: ">= 0.2.0 < 0.3.0" and "^ 0.2.0"
+    # are the same constraints as ">=0.2.0 <0.3.0" and "^0.2.0". Normalize
+    # first so the term loop below never sees a bare operator.
+    constraint="$(printf '%s' "$constraint" \
+        | sed -E -e 's/([<>]=?)[[:space:]]+/\1/g' -e 's/\^[[:space:]]+/\^/')"
     # ^X.Y.Z is Pub's compatible-with range: >=X.Y.Z and <next-breaking-0.
     if [ "${constraint#^}" != "$constraint" ]; then
         local lower="${constraint#^}"
