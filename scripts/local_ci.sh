@@ -40,14 +40,14 @@
 #   1. $ZURAFFA_CI_PACKAGE            — an explicit checkout
 #   2. a sibling `../zuraffa_ci`      — the usual development layout
 #   3. the published package          — `dart pub global activate` once, then
-#      `dart pub global run`. Pin it with $ZURAFFA_CI_VERSION (default ^0.2.0).
+#      `dart pub global run`. Pin it with $ZURAFFA_CI_VERSION (default ^0.2.1).
 #
 # The third path is what makes a fresh clone work: no sibling checkout, no
 # dependency in this repository's pubspec, one activation per machine.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CI_VERSION="${ZURAFFA_CI_VERSION:-^0.2.0}"
+CI_VERSION="${ZURAFFA_CI_VERSION:-^0.2.1}"
 
 # 1. explicit checkout, 2. the development sibling.
 PACKAGE_DIR=""
