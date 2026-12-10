@@ -561,59 +561,44 @@ gate locally instead:
 
 ```bash
 ./scripts/local_ci.sh              # every job of the pull_request workflow
-./scripts/local_ci.sh --plan       # print every step that would run, run nothing
+./scripts/local_ci.sh --plan       # the plan with a cost hint per job, run nothing
 ./scripts/local_ci.sh --list       # workflows, triggers and jobs in this repo
 ./scripts/local_ci.sh --job <id>   # one job only
-./scripts/local_ci.sh --event push # simulate the push-triggered workflow
-./scripts/local_ci.sh --keep-going # do not stop at the first failure
-./scripts/local_ci.sh -v           # echo each command before running it
+./scripts/local_ci.sh --event push # simulate the push-triggered workflows
+./scripts/local_ci.sh --keep-going # do not stop at the first failing job
+./scripts/local_ci.sh --merge-with origin/master  # grade the MERGE result
+./scripts/local_ci.sh --json       # machine-readable report
 ```
 
-It reads `.github/workflows/*` at run time and executes that workflow's jobs and
-steps in order, so it cannot drift from CI — it is not a second copy of the gate.
-Edit the workflow and the local run changes with it. Exit 0 means every executed
-step passed.
+The workflow is read at run time, so the local run cannot drift from CI — it is
+not a second copy of the gate. Edit the workflow and the local run changes with
+it. Exit 0 means every executed step passed.
 
-What it cannot reproduce, and prints on startup instead of guessing:
+**The model lives in the `zuraffa_ci` package**, not in this file. This script is
+a 40-line adapter that names the repository and passes the flags through, so the
+four repositories cannot end up with four drifted simulators — the lesson
+`zuraffa_mutation_gate` already taught. Set `ZURAFFA_CI_PACKAGE` if the package
+is not a sibling checkout.
 
-- **Linux.** CI runs `ubuntu-latest`; this runs on macOS. The step set is the
-  same, the platform is not. `sudo apt-get install` steps are mapped to a local
-  presence probe rather than silently passed.
+Verdicts are per job: `PASS`, `FAIL` (a step exited non-zero; the plan stops
+there unless `--keep-going`), and `PARTIAL` (the job finished but a step could
+not be reproduced locally, named in the notes — never silently green).
+
+What it cannot reproduce, and prints per job instead of guessing:
+
+- **`uses:` actions.** `checkout` and `setup-dart` are satisfied by the local
+  toolchain. Anything else is a note, and the job is `PARTIAL`. Toolchain
+  version assertions and apt mapping that the previous shell script performed
+  are **not** implemented yet.
 - **GitHub context.** A step needing `${{ secrets.* }}`, `${{ inputs.* }}`,
-  `${{ vars.* }}`, `${{ steps.* }}` or `${{ github.event.* }}` is SKIPPED with the
-  reason printed, never run with a guessed value. Secrets are the one context
-  an operator can supply FOR REAL (#708): `LOCAL_CI_SECRET_<NAME>=… ./scripts/local_ci.sh`
-  resolves `${{ secrets.<NAME> }}` to that value, and `LOCAL_CI_SECRETS="<NAME>,…"`
-  reads each name from the ambient environment (a name it cannot back is named
-  at startup and stays blanked). The report says which secrets were real and
-  which were blanked; names are printed, values are never echoed — a value a
-  step prints is masked to `***` in the echoed and captured output, as GitHub
-  masks it in a run log.
-- **`uses:` actions** are not executed. Toolchain setups (`setup-dart`,
-  `setup-node`, `flutter-action`, `rust-toolchain`, …) become a version assertion
-  against the local tool; checkout/cache/artifact are noted as no-ops; anything
-  else is skipped by name. A Windows-runner job is skipped outright.
-- **Cargo cross targets.** A step that builds for a rust cross target (e.g.
-  `cargo build --target wasm32-wasip2`) is answered against this host's
-  toolchain: a rustup toolchain carrying EVERY target the step asks for is used
-  for that step — selected through the rustup proxy (`RUSTUP_TOOLCHAIN`), so
-  `cargo +<toolchain>` keeps working — and when no local toolchain carries them
-  the step is SKIPPED with the reason printed (`rustup target add <target>`) —
-  never a red step that says nothing about the repo. The toolchain the workflow
-  pins wins over another one that merely happens to carry the target. A host
-  with no rust toolchain at all is a MISSING TOOLCHAIN, not a missing target:
-  the step FAILS, as this script's convention says.
-- **`container:`** jobs run on the host toolchain, not in the declared image.
-- **`continue-on-error: true`** steps are advisory locally, exactly as in CI.
-- **Local-only checkout state.** CI checks out the committed tree; this checkout
-  also has gitignored and untracked paths, which whole-tree commands (e.g.
-  `dart analyze .`) see. A step that fails naming only such paths is reported as
-  a LOCAL-ONLY failure, not as a CI failure — pass `--strict` to count it anyway.
-  A step that would `git clone` over a sibling checkout that already exists here
-  is skipped; `--allow-outside-clone` forces it.
-
-Canonical copy: `arrrrny/forklift` → `scripts/local_ci.sh` (reference:
-`docs/forklift-scripts.md`).
+  `${{ vars.* }}`, `${{ steps.*.outputs.* }}` or `${{ github.event.* }}` is
+  skipped with the reason printed. `LOCAL_CI_SECRET_*` is **not** supported yet,
+  so a step that needs a real secret reports `PARTIAL` rather than running with
+  a guessed value.
+- **The platform.** CI runs `ubuntu-latest`; this runs on the host. The step set
+  is the same, the platform is not.
+- **Parallelism and matrix `include` / `exclude`.** Jobs run sequentially;
+  included/excluded matrix rows are not expanded.
 <!-- local-ci:end -->
 
 <!-- test-concurrency:begin -->
