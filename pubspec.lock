@@ -421,17 +421,17 @@ packages:
     dependency: "direct main"
     description:
       name: zorphy_annotation
-      sha256: "5ccb0d36031dc53b049047fbd8862745861903236c361a07a1a39c0ccf183f0c"
+      sha256: "3906405b814269c7eccbc62aa9617a63b70394efabe38d73cc964bae0f6b97f9"
       url: "https://pub.dev"
     source: hosted
-    version: "3.3.1"
+    version: "3.3.2"
   zuraffa_core:
     dependency: "direct main"
     description:
       name: zuraffa_core
-      sha256: f585aa701b9b64e8630e8522e9a8b919d2c6a4c4be708a0cc14ec45827124a0b
+      sha256: "9e868560a274c9fc44311e83b9d7ea796f15ac92014343a542ff65657825b5e3"
       url: "https://pub.dev"
     source: hosted
-    version: "8.0.0-dev.14"
+    version: "8.0.0-dev.16"
 sdks:
   dart: ">=3.13.0 <4.0.0"

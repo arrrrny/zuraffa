@@ -1,3 +1,19 @@
+## 8.0.0-dev.16
+
+### Dependencies
+
+- **`zuraffa_core: ^8.0.0-dev.16`**, so the three framework repositories carry
+  one number: the kernel release that took the shared mutation gate back from
+  pub.dev (`^0.9.0`) instead of the temporary git pin, and its layer-3 generator
+  counterpart at the same version.
+
+### Note
+
+The emitted-code fixtures keep the `source:zuraffa_core@…` header they were
+generated with. They are snapshots of output this package produced, not claims
+about which kernel is installed, so a version bump does not rewrite them —
+regenerating them belongs to the change that alters the output.
+
 ## 8.0.0-dev.14
 
 - **Re-emitted against `zuraffa_codegen 8.0.0-dev.14`** (capability axis now
