@@ -1,11 +1,14 @@
 // Issue #2388: `zuraffa` is an emitted Layer 3 facade, so the
 // `zuraffa_core` it resolves against MUST be the core it was emitted from.
-// A caret constraint (`^8.0.0-dev.14`) lets `dart pub get` pair the facade
+// A caret constraint (`^8.0.0-dev.N`) lets `dart pub get` pair the facade
 // with a newer core whose interface it does not implement, and the failure
 // is a COMPILE error in the consumer, not an analyze finding here. This
 // suite pins the invariant: the locked core version equals every emitted
-// file's `source:zuraffa_core@` stamp, and the declared constraint is exact
-// (no caret that can drift onto the next dev release).
+// facade file's `source:zuraffa_core@` stamp under `lib/` (files emitted
+// outside it, such as `test/smoke_test.dart`, are re-emitted by
+// zuraffa_codegen and are not scanned here), and the declared constraint is
+// the locked core exactly (no caret, range or `any` that can drift onto the
+// next dev release).
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -28,8 +31,8 @@ void main() {
     fail('pubspec.lock zuraffa_core entry has no version line');
   }
 
-  /// The core version(s) the committed facade was emitted from, read from
-  /// the `proof.v2` stamp every emitted file carries.
+  /// The core version(s) the committed facade under `lib/` was emitted from,
+  /// read from the `proof.v2` stamp every emitted facade file carries.
   Set<String> emittedCoreVersions() {
     final stamp = RegExp(r'source:zuraffa_core@([0-9A-Za-z.+-]+)');
     final versions = <String>{};
@@ -57,11 +60,11 @@ void main() {
       multiLine: true,
     ).firstMatch(pubspec);
     expect(match, isNotNull, reason: 'pubspec.yaml has no zuraffa_core entry');
+    final declared = match!.group(1)!.replaceAll('"', '').replaceAll("'", '');
     expect(
-      match!.group(1),
-      isNot(startsWith('^')),
-      reason:
-          'a caret lets pub resolve a core the facade was never emitted for',
+      declared,
+      lockedCoreVersion(),
+      reason: 'the declared pin must be the core the facade resolved',
     );
   });
 }
