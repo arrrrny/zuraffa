@@ -1,13 +1,13 @@
 name: zuraffa
 description: Layer 3 runtime facade generated from zuraffa_core by zuraffa_codegen.
-version: 8.0.0-dev.20
+version: 8.0.0-dev.21
 repository: https://github.com/arrrrny/zuraffa
 environment:
   sdk: ^3.11.0
 dependencies:
   crypto: ^3.0.0
   uuid: ^4.0.0
-  zorphy_annotation: ^3.3.5
-  zuraffa_core: ^8.0.0-dev.20
+  zorphy_annotation: ^3.3.6
+  zuraffa_core: ^8.0.0-dev.21
 dev_dependencies:
   test: ^1.25.0

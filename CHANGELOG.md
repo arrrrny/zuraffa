@@ -1,3 +1,14 @@
+## [8.0.0-dev.21] - 2026-12-10
+
+### Changed
+
+- **On the fleet's dev.21 line.** `zuraffa_core: ^8.0.0-dev.21` and
+  `zorphy_annotation: ^3.3.6`. 3.3.6 carries the intent-descriptor fix this
+  facade's emitted intent surface depends on: a generic intent leaf's descriptor
+  fails closed and names the call to make, instead of emitting a `fromWire(raw)`
+  call the compiler rejects.
+- Re-emitted against `zuraffa_core` 8.0.0-dev.21.
+
 ## 8.0.0-dev.20
 
 - **Re-emitted against `zuraffa_codegen 8.0.0-dev.18` / `zuraffa_core
