@@ -74,32 +74,183 @@ fi
 # A machine that once activated an older release would otherwise keep running
 # that release forever - `--help` succeeds, so nothing re-activates - and the
 # fleet splits into engines that disagree about what CI means.
-ge() { # $1 >= $2, as major.minor.patch
-    local want_i have_i
-    for i in 1 2 3; do
-        have_i="$(printf '%s' "$1" | cut -d. -f"$i")"
-        want_i="$(printf '%s' "$2" | cut -d. -f"$i")"
-        have_i="${have_i%%[!0-9]*}"; have_i="${have_i:-0}"
-        want_i="${want_i%%[!0-9]*}"; want_i="${want_i:-0}"
-        [ "$have_i" -gt "$want_i" ] && return 0
-        [ "$have_i" -lt "$want_i" ] && return 1
-    done
-    return 0
-}
-satisfies() { # $1 = activated, $2 = the ^X.Y.Z requirement
-    local want="${2#^}" w_major="${2#^}"
-    w_major="${w_major%%.*}"
-    local w_rest="${2#^}"; w_rest="${w_rest#*.}"
-    local w_minor="${w_rest%%.*}"
-    local upper
-    ge "$1" "$want" || return 1
-    # The upper bound is exclusive: ^0.2.0 means < 0.3.0, not <= 0.3.0.
-    if [ "$w_major" -eq 0 ]; then
-        upper="0.$((w_minor + 1)).0"
+#
+# $ZURAFFA_CI_VERSION is a Pub version constraint (^0.2.1, ">=0.2.0 <0.3.0",
+# "any", ...), not necessarily a caret. The activated engine satisfies it only
+# when Pub's own SemVer rules say so: a prerelease sorts BELOW its stable
+# version, so 0.2.0-dev.1 never satisfies a ^0.2.0 floor. The comparison and
+# the constraint parsing live here because the gate decides offline, before
+# anything is activated.
+_semver_core() { # $1 = version -> "major minor patch" (short forms default to 0)
+    local core="${1%%+*}"
+    core="${core%%-*}"
+    local major minor patch rest
+    major="${core%%.*}"
+    rest="${core#*.}"
+    if [ "$rest" = "$core" ]; then
+        minor=0; patch=0
     else
-        upper="$((w_major + 1)).0.0"
+        minor="${rest%%.*}"
+        patch="${rest#*.}"
+        [ "$patch" = "$rest" ] && patch=0
     fi
-    ! ge "$1" "$upper"
+    major="${major%%[!0-9]*}"; major="${major:-0}"
+    minor="${minor%%[!0-9]*}"; minor="${minor:-0}"
+    patch="${patch%%[!0-9]*}"; patch="${patch:-0}"
+    printf '%s %s %s\n' "$major" "$minor" "$patch"
+}
+_semver_ids_cmp() { # $1 <=> $2, dot-separated identifiers; prints -1, 0 or 1
+    local -a a_ids b_ids
+    IFS=. read -r -a a_ids <<< "$1"
+    IFS=. read -r -a b_ids <<< "$2"
+    local shared=${#a_ids[@]}
+    [ "${#b_ids[@]}" -lt "$shared" ] && shared=${#b_ids[@]}
+    local k a_i b_i
+    for (( k=0; k<shared; k++ )); do
+        a_i="${a_ids[k]}"; b_i="${b_ids[k]}"
+        if [[ "$a_i" =~ ^[0-9]+$ && "$b_i" =~ ^[0-9]+$ ]]; then
+            a_i=$((10#$a_i)); b_i=$((10#$b_i))
+            if [ "$a_i" -gt "$b_i" ]; then echo 1; return; fi
+            if [ "$a_i" -lt "$b_i" ]; then echo -1; return; fi
+            continue
+        elif [[ "$a_i" =~ ^[0-9]+$ ]]; then
+            echo -1; return   # numeric identifiers sort below alphanumeric
+        elif [[ "$b_i" =~ ^[0-9]+$ ]]; then
+            echo 1; return
+        fi
+        if [[ "$a_i" > "$b_i" ]]; then echo 1; return; fi
+        if [[ "$a_i" < "$b_i" ]]; then echo -1; return; fi
+    done
+    if [ "${#a_ids[@]}" -gt "${#b_ids[@]}" ]; then echo 1; return; fi
+    if [ "${#a_ids[@]}" -lt "${#b_ids[@]}" ]; then echo -1; return; fi
+    echo 0
+}
+_semver_cmp() { # $1 <=> $2 by Pub's SemVer precedence; prints -1, 0 or 1
+    local a_raw="$1" b_raw="$2"
+    local a="${a_raw%%+*}" b="${b_raw%%+*}"
+    local a_build="" b_build=""
+    [ "${a_raw#*+}" != "$a_raw" ] && a_build="${a_raw#*+}"
+    [ "${b_raw#*+}" != "$b_raw" ] && b_build="${b_raw#*+}"
+    local a_core="${a%%-*}" b_core="${b%%-*}"
+    local a_pre="" b_pre=""
+    [ "$a" != "$a_core" ] && a_pre="${a#*-}"
+    [ "$b" != "$b_core" ] && b_pre="${b#*-}"
+    local a_major a_minor a_patch b_major b_minor b_patch
+    read -r a_major a_minor a_patch <<< "$(_semver_core "$a_core")"
+    read -r b_major b_minor b_patch <<< "$(_semver_core "$b_core")"
+    local i a_i b_i cmp
+    for i in 0 1 2; do
+        case "$i" in
+            0) a_i="$a_major"; b_i="$b_major" ;;
+            1) a_i="$a_minor"; b_i="$b_minor" ;;
+            *) a_i="$a_patch"; b_i="$b_patch" ;;
+        esac
+        a_i=$((10#$a_i)); b_i=$((10#$b_i))
+        if [ "$a_i" -gt "$b_i" ]; then echo 1; return; fi
+        if [ "$a_i" -lt "$b_i" ]; then echo -1; return; fi
+    done
+    # A prerelease sorts below the stable version it precedes.
+    if [ -z "$a_pre" ] && [ -z "$b_pre" ]; then
+        :
+    elif [ -z "$a_pre" ]; then
+        echo 1; return
+    elif [ -z "$b_pre" ]; then
+        echo -1; return
+    else
+        cmp="$(_semver_ids_cmp "$a_pre" "$b_pre")"
+        [ "$cmp" != 0 ] && { echo "$cmp"; return; }
+    fi
+    # Build metadata is the last tie-breaker, exactly as Pub orders it.
+    if [ -z "$a_build" ] && [ -n "$b_build" ]; then echo -1; return; fi
+    if [ -n "$a_build" ] && [ -z "$b_build" ]; then echo 1; return; fi
+    if [ -z "$a_build" ] && [ -z "$b_build" ]; then echo 0; return; fi
+    _semver_ids_cmp "$a_build" "$b_build"
+}
+_semver_ge() { [ "$(_semver_cmp "$1" "$2")" -ge 0 ]; }
+_semver_lt() { [ "$(_semver_cmp "$1" "$2")" -lt 0 ]; }
+satisfies() { # $1 = activated version, $2 = a Pub version constraint
+    local version="$1" constraint="$2"
+    constraint="${constraint#"${constraint%%[![:space:]]*}"}"
+    constraint="${constraint%"${constraint##*[![:space:]]}"}"
+    [ -n "$constraint" ] || constraint="any"
+    [ "$constraint" = "any" ] && return 0
+    # ^X.Y.Z is Pub's compatible-with range: >=X.Y.Z and <next-breaking-0.
+    if [ "${constraint#^}" != "$constraint" ]; then
+        local lower="${constraint#^}"
+        case "$lower" in
+            *[[:space:]]*) return 1 ;;   # Pub rejects a caret mixed with other terms
+        esac
+        _semver_ge "$version" "$lower" || return 1
+        local major minor patch
+        read -r major minor patch <<< "$(_semver_core "$lower")"
+        if [ "$((10#$major))" -eq 0 ]; then
+            _semver_lt "$version" "0.$((10#$minor + 1)).0-0"
+        else
+            _semver_lt "$version" "$((10#$major + 1)).0.0-0"
+        fi
+        return
+    fi
+    local min="" include_min=0 max="" include_max=0 term op ver cmp
+    for term in $constraint; do
+        op="="; ver="$term"
+        case "$term" in
+            ">="*) op=">="; ver="${term#>=}" ;;
+            "<="*) op="<="; ver="${term#<=}" ;;
+            ">"*)  op=">";  ver="${term#>}" ;;
+            "<"*)  op="<";  ver="${term#<}" ;;
+            "="*)  op="=";  ver="${term#=}" ;;
+        esac
+        case "$op" in
+            ">=")
+                cmp=1
+                [ -n "$min" ] && cmp="$(_semver_cmp "$ver" "$min")"
+                if [ "$cmp" -gt 0 ]; then min="$ver"; include_min=1; fi ;;
+            ">")
+                cmp=1
+                [ -n "$min" ] && cmp="$(_semver_cmp "$ver" "$min")"
+                if [ "$cmp" -ge 0 ]; then min="$ver"; include_min=0; fi ;;
+            "<=")
+                cmp=-1
+                [ -n "$max" ] && cmp="$(_semver_cmp "$ver" "$max")"
+                if [ "$cmp" -lt 0 ]; then max="$ver"; include_max=1; fi ;;
+            "<")
+                cmp=-1
+                [ -n "$max" ] && cmp="$(_semver_cmp "$ver" "$max")"
+                if [ "$cmp" -le 0 ]; then max="$ver"; include_max=0; fi ;;
+            "=")
+                [ "$(_semver_cmp "$version" "$ver")" -eq 0 ] || return 1 ;;
+        esac
+    done
+    # Pub's exclusive upper bound also excludes prereleases of the max itself
+    # (0.3.0-dev.1 is not "<0.3.0"), unless the range is explicitly about that
+    # prerelease line (the min shares the max's core).
+    if [ -n "$max" ] && [ "$include_max" -eq 0 ]; then
+        local stable=1
+        case "$max" in *-*|*+*) stable=0 ;; esac
+        if [ "$stable" -eq 1 ]; then
+            local bump=1
+            if [ -n "$min" ]; then
+                case "$min" in
+                    *-*)
+                        local min_core="${min%%+*}"; min_core="${min_core%%-*}"
+                        local max_core="${max%%+*}"; max_core="${max_core%%-*}"
+                        [ "$min_core" = "$max_core" ] && bump=0 ;;
+                esac
+            fi
+            [ "$bump" -eq 1 ] && max="$max-0"
+        fi
+    fi
+    if [ -n "$min" ]; then
+        cmp="$(_semver_cmp "$version" "$min")"
+        if [ "$cmp" -lt 0 ]; then return 1; fi
+        if [ "$cmp" -eq 0 ] && [ "$include_min" -eq 0 ]; then return 1; fi
+    fi
+    if [ -n "$max" ]; then
+        cmp="$(_semver_cmp "$version" "$max")"
+        if [ "$cmp" -gt 0 ]; then return 1; fi
+        if [ "$cmp" -eq 0 ] && [ "$include_max" -eq 0 ]; then return 1; fi
+    fi
+    return 0
 }
 
 activated="$(dart pub global list 2>/dev/null | awk '$1=="zuraffa_ci"{print $2; exit}')"
