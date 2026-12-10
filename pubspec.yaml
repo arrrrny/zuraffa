@@ -1,17 +1,15 @@
 name: zuraffa
 description: Layer 3 runtime facade generated from zuraffa_core by zuraffa_codegen.
-version: 8.0.0-dev.16
+version: 8.0.0-dev.17
 environment:
   sdk: ^3.11.0
 dependencies:
   crypto: ^3.0.0
   uuid: ^4.0.0
-  # Upper-bounded (#2388): 3.3.3 removed the singular principalKeyOf /
-  # principalKeyField from ZorphyEntityDescriptor, which zuraffa_core reads.
-  zorphy_annotation: ">=3.3.1 <3.3.3"
+  zorphy_annotation: ^3.3.3
   # Exact pin, not a caret (#2388): the facade is EMITTED from one core
   # version, and `^8.0.0-dev.N` lets pub pair it with a newer core whose
   # interface it does not implement (a compile error, not an analyze finding).
-  zuraffa_core: 8.0.0-dev.14
+  zuraffa_core: 8.0.0-dev.17
 dev_dependencies:
   test: ^1.25.0
