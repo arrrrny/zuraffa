@@ -3,19 +3,19 @@
 #
 # The model — workflow parsing, expression expansion, the job graph, verdicts,
 # the merge worktree — lives in `zuraffa_ci`, so the four repositories cannot
-# drift into four forked simulators. This file is the adapter: it names this
-# repository as the target and passes the flags through.
+# drift into four forked simulators. This file is the adapter: it finds the
+# engine, names this repository as the target, and passes the flags through.
 #
 # Usage:
 #   scripts/local_ci.sh                  every job of the pull_request workflow
-#   scripts/local_ci.sh --plan           print the plan with cost hints, run nothing
+#   scripts/local_ci.sh --plan           the plan with cost hints, run nothing
 #   scripts/local_ci.sh --list           workflows, triggers and jobs in this repo
 #   scripts/local_ci.sh --job <id>       one job (repeatable, comma-separated)
 #   scripts/local_ci.sh --event push     simulate the push-triggered workflows
 #   scripts/local_ci.sh --keep-going     do not stop at the first failing job
 #   scripts/local_ci.sh --merge-with origin/master
-#                                        grade the MERGE result, in a throwaway
-#                                        worktree (what CI actually grades)
+#                                        grade the MERGE result in a throwaway
+#                                        worktree (the tree CI actually grades)
 #   scripts/local_ci.sh --include-mutation
 #                                        also run the mutation sweeps (hours)
 #   scripts/local_ci.sh --json           machine-readable report
@@ -31,19 +31,43 @@
 #     PARTIAL rather than running with a guessed value;
 #   * jobs run sequentially, and matrix `include` / `exclude` are not expanded.
 #
-# Where the package lives:
-#   ZURAFFA_CI_PACKAGE=/path/to/zuraffa_ci scripts/local_ci.sh
-# defaults to a sibling checkout next to this repository.
+# Where the engine comes from, in order:
+#   1. $ZURAFFA_CI_PACKAGE            — an explicit checkout
+#   2. a sibling `../zuraffa_ci`      — the usual development layout
+#   3. the published package          — `dart pub global activate` once, then
+#      `dart pub global run`. Pin it with $ZURAFFA_CI_VERSION (default ^0.1.0).
+#
+# The third path is what makes a fresh clone work: no sibling checkout, no
+# dependency in this repository's pubspec, one activation per machine.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CI_PACKAGE="${ZURAFFA_CI_PACKAGE:-$ROOT_DIR/../zuraffa_ci}"
+CI_VERSION="${ZURAFFA_CI_VERSION:-^0.1.0}"
 
-if [ ! -f "$CI_PACKAGE/pubspec.yaml" ]; then
-    echo "local_ci: zuraffa_ci not found at $CI_PACKAGE" >&2
-    echo "local_ci: set ZURAFFA_CI_PACKAGE to the package checkout" >&2
-    exit 2
+# 1. explicit checkout, 2. the development sibling.
+PACKAGE_DIR=""
+if [ -n "${ZURAFFA_CI_PACKAGE:-}" ]; then
+    PACKAGE_DIR="$ZURAFFA_CI_PACKAGE"
+elif [ -f "$ROOT_DIR/../zuraffa_ci/pubspec.yaml" ]; then
+    PACKAGE_DIR="$ROOT_DIR/../zuraffa_ci"
 fi
 
-cd "$CI_PACKAGE"
-exec dart run zuraffa_ci:local_ci --repo "$ROOT_DIR" "$@"
+if [ -n "$PACKAGE_DIR" ]; then
+    if [ ! -f "$PACKAGE_DIR/pubspec.yaml" ]; then
+        echo "local_ci: no zuraffa_ci at $PACKAGE_DIR" >&2
+        echo "local_ci: unset ZURAFFA_CI_PACKAGE or point it at a checkout" >&2
+        exit 2
+    fi
+    cd "$PACKAGE_DIR"
+    exec dart run zuraffa_ci:local_ci --repo "$ROOT_DIR" "$@"
+fi
+
+# 3. the published package. Activate once (the same remedy the fleet applies to
+# the `zorphy` CLI), then run it; nothing is added to this repository.
+if ! dart pub global run zuraffa_ci:local_ci --help >/dev/null 2>&1; then
+    echo "local_ci: activating zuraffa_ci $CI_VERSION from pub.dev" >&2
+    dart pub global activate zuraffa_ci "$CI_VERSION"
+fi
+
+cd "$ROOT_DIR"
+exec dart pub global run zuraffa_ci:local_ci --repo "$ROOT_DIR" "$@"
