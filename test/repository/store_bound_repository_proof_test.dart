@@ -7,6 +7,7 @@ import 'package:zuraffa_core/durable.dart';
 import 'package:zuraffa_core/testing.dart';
 
 import 'fixtures/data/datasources/store_listing_data_source.dart';
+import 'fixtures/di/listing_registration.dart';
 import 'fixtures/domain/entities/listing/listing.dart';
 import 'fixtures/domain/entities/workout/workout.dart';
 
@@ -33,9 +34,9 @@ Listing listing(
   );
 }
 
-ZfaSyncOutbox<Listing, Object> newOutbox() {
+ZfaSyncOutbox<Listing, Object> newOutbox([ZfaOutboxStorage? storage]) {
   return ZfaSyncOutbox<Listing, Object>(
-    storage: InMemoryOutboxStorage(),
+    storage: storage ?? InMemoryOutboxStorage(),
     codec: zfaDescriptorOutboxCodec<Listing, Object>(
       Listing.descriptor,
       patchFromWire: ListingPatch.fromWire,
@@ -44,13 +45,82 @@ ZfaSyncOutbox<Listing, Object> newOutbox() {
   );
 }
 
+/// An outbox backend whose first write fails, so a save can be proven to keep
+/// the row and the outbox in agreement across a failed enqueue.
+final class FailingOnceOutboxStorage implements ZfaOutboxStorage {
+  final InMemoryOutboxStorage _inner = InMemoryOutboxStorage();
+  bool _failed = false;
+
+  @override
+  Future<void> enqueue(ZfaOutboxEntry entry) => _write(entry);
+
+  @override
+  Future<void> upsert(ZfaOutboxEntry entry) => _write(entry);
+
+  Future<void> _write(ZfaOutboxEntry entry) async {
+    if (!_failed) {
+      _failed = true;
+      throw StateError('outbox unavailable');
+    }
+    await _inner.upsert(entry);
+  }
+
+  @override
+  Future<ZfaOutboxEntry?> findByKey(
+    String entityType,
+    Map<String, Object?> entityKeyWire,
+  ) => _inner.findByKey(entityType, entityKeyWire);
+
+  @override
+  Future<List<ZfaOutboxEntry>> readPending() => _inner.readPending();
+
+  @override
+  Future<List<ZfaOutboxEntry>> readDue(int nowMillis, {int? limit}) =>
+      _inner.readDue(nowMillis, limit: limit);
+
+  @override
+  Future<void> markDelivered(String entryId) => _inner.markDelivered(entryId);
+
+  @override
+  Future<void> stampAttempt(
+    Iterable<String> entryIds, {
+    required int attemptDelta,
+    required int nextRetryAtMillis,
+    required String lastError,
+  }) => _inner.stampAttempt(
+    entryIds,
+    attemptDelta: attemptDelta,
+    nextRetryAtMillis: nextRetryAtMillis,
+    lastError: lastError,
+  );
+
+  @override
+  Future<void> compactDelivered() => _inner.compactDelivered();
+}
+
+/// Rows whose first read fails, so the registration's hydrate error path is
+/// reachable without a real storage fault.
+final class ThrowingRows implements PersistentStoreRows {
+  @override
+  Future<List<Map<String, Object?>>> rows(String collection) async {
+    throw StateError('rows unavailable');
+  }
+
+  @override
+  Future<void> put(
+    String collection,
+    Object key,
+    Map<String, Object?> row,
+  ) async {}
+
+  @override
+  Future<bool> erase(String collection, Object key) async => false;
+}
+
 void main() {
-  group('the emitted store-bound repository is generated output', () {
+  group('the fixture follows the repository contract', () {
     final source = File(
       'test/repository/fixtures/data/datasources/store_listing_data_source.dart',
-    ).readAsStringSync();
-    final registration = File(
-      'test/repository/fixtures/di/listing_registration.dart',
     ).readAsStringSync();
 
     test('it is a repository over the adapter contract, not a datasource', () {
@@ -69,13 +139,69 @@ void main() {
       }
     });
 
-    test('the registration binds the descriptor, the adapter and hydration', () {
-      expect(
-        registration,
-        contains('container.registry.register(Listing.descriptor)'),
+    test(
+      'the registration binds the descriptor and hydrates its rows',
+      () async {
+        final dir = await Directory.systemTemp.createTemp(
+          'zuraffa-registration-',
+        );
+        addTearDown(() => dir.delete(recursive: true));
+        final rows = FileWalRows(directoryPath: dir.path);
+
+        // Seed one persisted row through a first adapter, so the registration
+        // has something to hydrate into its fresh store.
+        final seed = SqliteStoreDataSource<Listing>(
+          newStore(),
+          Listing.descriptor,
+          rows: rows,
+        );
+        final entity = listing('acme', 'sku-1');
+        await seed.upsert(entity);
+        await seed.dispose();
+
+        final container = ZfaContainer(
+          registry: ZfaTypeRegistry(),
+          store: null,
+          outboxStorage: InMemoryOutboxStorage(),
+          reactionBus: ZfaReactionBus(),
+        );
+        final repository = await registerListing(
+          container,
+          rows: rows,
+          outbox: newOutbox(),
+        );
+        addTearDown(repository.dispose);
+
+        expect(repository.adapter, isA<SqliteStoreDataSource<Listing>>());
+        expect(container.registry.typeNames, contains('Listing'));
+        expect(
+          container.requireStore().readAll<Listing>(Listing.descriptor),
+          <Listing>[entity],
+        );
+
+        final saved = await repository.save(
+          listing('acme', 'sku-2'),
+          ZfaContext.root(),
+        );
+        expect(saved.isOk, isTrue);
+        expect(
+          container.requireStore().readAll<Listing>(Listing.descriptor),
+          hasLength(2),
+        );
+      },
+    );
+
+    test('the registration throws when its hydrate fails', () async {
+      final container = ZfaContainer(
+        registry: ZfaTypeRegistry(),
+        store: null,
+        outboxStorage: InMemoryOutboxStorage(),
+        reactionBus: ZfaReactionBus(),
       );
-      expect(registration, contains('SqliteStoreDataSource<Listing>('));
-      expect(registration, contains('adapter.load()'));
+      await expectLater(
+        registerListing(container, rows: ThrowingRows()),
+        throwsA(isA<StateError>()),
+      );
     });
   });
 
@@ -97,7 +223,9 @@ void main() {
     });
 
     test('the wire form round-trips through the kernel decoder', () {
-      final key = Listing.descriptor.zfaPrincipalKeyOf(listing('acme', 'sku-1'));
+      final key = Listing.descriptor.zfaPrincipalKeyOf(
+        listing('acme', 'sku-1'),
+      );
       final wire = zfaEncodePrincipalKey(Listing.descriptor, key);
       final decoded = zfaDecodePrincipalKey(Listing.descriptor, wire);
       expect(decoded.valueOrNull, key);
@@ -108,7 +236,9 @@ void main() {
       final entity = listing('acme', 'sku-1');
       store.upsert<Listing>(Listing.descriptor, entity);
       // A separately-built map: equal to the stored key, not the same object.
-      final key = Listing.descriptor.zfaPrincipalKeyOf(listing('acme', 'sku-1'));
+      final key = Listing.descriptor.zfaPrincipalKeyOf(
+        listing('acme', 'sku-1'),
+      );
       expect(store.read<Listing>(Listing.descriptor, key), entity);
       expect(store.delete<Listing>(Listing.descriptor, key), isTrue);
       expect(store.read<Listing>(Listing.descriptor, key), isNull);
@@ -163,6 +293,7 @@ void main() {
           Listing.descriptor,
           rows: FileWalRows(directoryPath: dir.path),
         );
+        addTearDown(adapter.dispose);
         final first = buildEntity(0);
         final second = buildEntity(1);
         final key = Listing.descriptor.zfaPrincipalKeyOf(first);
@@ -182,14 +313,28 @@ void main() {
           Listing.descriptor,
           rows: FileWalRows(directoryPath: dir.path),
         );
+        addTearDown(reopened.dispose);
         final loaded = (await reopened.load()).valueOrNull!;
         expect(loaded, hasLength(2));
-        expect(loaded.map((e) => e.sku), containsAll(<String>['sku-0', 'sku-1']));
+        expect(loaded.first, expected);
+        expect(
+          loaded.map((e) => e.sku),
+          containsAll(<String>['sku-0', 'sku-1']),
+        );
 
         expect((await adapter.delete(key)).valueOrNull, isTrue);
         expect((await adapter.read(key)).valueOrNull, isNull);
-        await adapter.dispose();
-        await reopened.dispose();
+
+        // A fresh adapter over the same rows proves the delete persisted.
+        final afterDelete = FileWalStoreDataSource<Listing>(
+          newStore(),
+          Listing.descriptor,
+          rows: FileWalRows(directoryPath: dir.path),
+        );
+        addTearDown(afterDelete.dispose);
+        final remaining = (await afterDelete.load()).valueOrNull!;
+        expect(remaining, hasLength(1));
+        expect(remaining.single.sku, 'sku-1');
       });
     });
   });
@@ -239,34 +384,78 @@ void main() {
       final after = listing('acme', 'sku-1', title: 'renamed');
       await repository.save(after, ZfaContext.root());
       expect(await outbox.pendingCount, 1);
+
+      // The queued patch is the delta, not the whole entity.
+      final drain = (await outbox.resolve(
+        <Object, ZorphyPatch<Listing>>{},
+      )).valueOrNull!;
+      final wire = drain.patches.values.single.toWire();
+      expect(wire.keys, <String>['title']);
+      expect(wire['title'], 'renamed');
     });
 
-    test('a patch on a missing key is a typed failure and enqueues nothing', () async {
-      final patched = await repository.patch(
-        'missing',
-        ListingPatch(price: PatchValue.set(9.5)),
-        ZfaContext.root(),
+    test('a failed outbox enqueue restores the row so a retry '
+        'enqueues the original delta', () async {
+      final failingOutbox = newOutbox(FailingOnceOutboxStorage());
+      final localRepository = StoreListingDataSource(
+        adapter,
+        outbox: failingOutbox,
       );
-      expect(patched.errorOrNull?.code, 'store.missing');
-      expect(await outbox.pendingCount, 0);
+      addTearDown(localRepository.dispose);
+
+      final before = listing('acme', 'sku-1');
+      await localRepository.save(before, ZfaContext.root());
+      final key = Listing.descriptor.zfaPrincipalKeyOf(before);
+
+      final after = listing('acme', 'sku-1', title: 'renamed');
+      final failed = await localRepository.save(after, ZfaContext.root());
+      expect(failed.isErr, isTrue);
+      // The row and the outbox agree: the row was restored, nothing queued.
+      expect(store.read<Listing>(Listing.descriptor, key), before);
+      expect(await failingOutbox.pendingCount, 0);
+
+      final retried = await localRepository.save(after, ZfaContext.root());
+      expect(retried.isOk, isTrue);
+      expect(await failingOutbox.pendingCount, 1);
+      final drain = (await failingOutbox.resolve(
+        <Object, ZorphyPatch<Listing>>{},
+      )).valueOrNull!;
+      expect(drain.patches.values.single.toWire(), <String, Object?>{
+        'title': 'renamed',
+      });
     });
 
-    test('watch emits the snapshot on listen and again after a write', () async {
-      final query = adapter.query();
-      final emissions = <Result<List<Listing>, AppFailure>>[];
-      final subscription = repository
-          .watch(query, ZfaContext.root())
-          .listen(emissions.add);
-      await pumpEventQueue();
-      expect(emissions, hasLength(1));
+    test(
+      'a patch on a missing key is a typed failure and enqueues nothing',
+      () async {
+        final patched = await repository.patch(
+          'missing',
+          ListingPatch(price: PatchValue.set(9.5)),
+          ZfaContext.root(),
+        );
+        expect(patched.errorOrNull?.code, 'store.missing');
+        expect(await outbox.pendingCount, 0);
+      },
+    );
 
-      await repository.save(listing('acme', 'sku-1'), ZfaContext.root());
-      await pumpEventQueue();
-      expect(emissions.length, greaterThan(1));
-      expect(emissions.last.valueOrNull, hasLength(1));
+    test(
+      'watch emits the snapshot on listen and again after a write',
+      () async {
+        final query = adapter.query();
+        final emissions = <Result<List<Listing>, AppFailure>>[];
+        final subscription = repository
+            .watch(query, ZfaContext.root())
+            .listen(emissions.add);
+        addTearDown(subscription.cancel);
+        await pumpEventQueue();
+        expect(emissions, hasLength(1));
 
-      await subscription.cancel();
-    });
+        await repository.save(listing('acme', 'sku-1'), ZfaContext.root());
+        await pumpEventQueue();
+        expect(emissions.length, greaterThan(1));
+        expect(emissions.last.valueOrNull, hasLength(1));
+      },
+    );
   });
 
   group('a store batch is one notification (the applyRefreshBatch seam)', () {
@@ -293,28 +482,34 @@ void main() {
     });
   });
 
-  group('the store is scoped per type (the seam a repository watch binds to)', () {
-    test('a Listing query does not recompute on an Offer write', () async {
-      final store = newStore();
-      store.upsert<Listing>(Listing.descriptor, listing('acme', 'sku-1'));
-      final watch = store.watchQuery<Listing>(
-        store.query<Listing>(Listing.descriptor),
-      );
-      final before = watch.value;
-      expect(before, hasLength(1));
+  group(
+    'the store is scoped per type (the seam a repository watch binds to)',
+    () {
+      test('a Listing query does not recompute on a Workout write', () async {
+        final store = newStore();
+        store.upsert<Listing>(Listing.descriptor, listing('acme', 'sku-1'));
+        final watch = store.watchQuery<Listing>(
+          store.query<Listing>(Listing.descriptor),
+        );
+        addTearDown(watch.dispose);
+        final before = watch.value;
+        expect(before, hasLength(1));
 
-      store.upsert<Workout>(Workout.descriptor, const Workout.fromTrusted(id: 'w1'));
-      await pumpEventQueue();
-      expect(
-        identical(watch.value, before),
-        isTrue,
-        reason: 'a mutation of another entity type must not recompute',
-      );
+        store.upsert<Workout>(
+          Workout.descriptor,
+          const Workout.fromTrusted(id: 'w1'),
+        );
+        await pumpEventQueue();
+        expect(
+          identical(watch.value, before),
+          isTrue,
+          reason: 'a mutation of another entity type must not recompute',
+        );
 
-      store.upsert<Listing>(Listing.descriptor, listing('acme', 'sku-2'));
-      await pumpEventQueue();
-      expect(watch.value, hasLength(2));
-      watch.dispose();
-    });
-  });
+        store.upsert<Listing>(Listing.descriptor, listing('acme', 'sku-2'));
+        await pumpEventQueue();
+        expect(watch.value, hasLength(2));
+      });
+    },
+  );
 }

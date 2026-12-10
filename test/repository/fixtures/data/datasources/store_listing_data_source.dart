@@ -93,7 +93,10 @@ final class StoreListingDataSource implements ListingRepository {
               context: ctx,
             );
           } on Object catch (error, stackTrace) {
-            _notify();
+            // The row landed but the outbox did not: restore the row so the
+            // next save reads the same prior and enqueues the same delta,
+            // instead of committing a change no outbox entry carries.
+            await adapter.upsert(prior);
             return Result<Listing, AppFailure>.err(
               AppFailure.from(error, stackTrace),
             );
