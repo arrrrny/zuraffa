@@ -8,9 +8,10 @@ library;
 
 /// The package version of `zuraffa` (prerelease line `8.0.0-dev.N`).
 ///
-/// Spelled `version` because the publish gate extracts it with
-/// `sed -n "s/.*version = '\([^']*\)'.*/\1/p"`; a differently named constant
-/// reads as drift and stops the release.
+/// Spelled `version` because `scripts/publish.sh` extracts this constant by
+/// matching the assignment text; a differently NAMED constant reads as drift
+/// and stops the release, and a doc comment that repeats the pattern verbatim
+/// is itself matched (measured: the gate read the comment as the version).
 const String version = '8.0.0-dev.17';
 
 /// The same value under the name the rest of the fleet uses.
