@@ -74,32 +74,134 @@ fi
 # A machine that once activated an older release would otherwise keep running
 # that release forever - `--help` succeeds, so nothing re-activates - and the
 # fleet splits into engines that disagree about what CI means.
-ge() { # $1 >= $2, as major.minor.patch
-    local want_i have_i
+#
+# $CI_VERSION is a Pub version constraint, the syntax `dart pub global activate`
+# accepts: a caret (^0.2.1), a range (>=0.2.0 <0.3.0), an exact version, `any`,
+# or a union of those joined by `||`. The checks below agree with Pub, so they
+# implement SemVer precedence: a prerelease sorts BELOW its stable version
+# (0.2.0-dev.1 does not satisfy ^0.2.0) instead of being truncated to its
+# major.minor.patch fields.
+
+# Prints -1, 0 or 1 as $1 sorts below, equal to, or above $2 (SemVer 2.0.0).
+version_compare() {
+    local a="${1%%+*}" b="${2%%+*}"
+    local a_core="${a%%-*}" b_core="${b%%-*}"
+    local a_pre='' b_pre=''
+    case "$a" in *-*) a_pre="${a#*-}" ;; esac
+    case "$b" in *-*) b_pre="${b#*-}" ;; esac
+    local i x y
     for i in 1 2 3; do
-        have_i="$(printf '%s' "$1" | cut -d. -f"$i")"
-        want_i="$(printf '%s' "$2" | cut -d. -f"$i")"
-        have_i="${have_i%%[!0-9]*}"; have_i="${have_i:-0}"
-        want_i="${want_i%%[!0-9]*}"; want_i="${want_i:-0}"
-        [ "$have_i" -gt "$want_i" ] && return 0
-        [ "$have_i" -lt "$want_i" ] && return 1
+        x="$(printf '%s' "$a_core" | cut -d. -f"$i")"
+        y="$(printf '%s' "$b_core" | cut -d. -f"$i")"
+        x="${x%%[!0-9]*}"; x="${x:-0}"
+        y="${y%%[!0-9]*}"; y="${y:-0}"
+        if [ "$x" -gt "$y" ]; then echo 1; return 0; fi
+        if [ "$x" -lt "$y" ]; then echo -1; return 0; fi
     done
-    return 0
+    # Equal cores: a version WITH a prerelease sorts below the stable one.
+    if [ -z "$a_pre" ] && [ -z "$b_pre" ]; then echo 0; return 0; fi
+    if [ -z "$a_pre" ]; then echo 1; return 0; fi
+    if [ -z "$b_pre" ]; then echo -1; return 0; fi
+    local a_rest="$a_pre" b_rest="$b_pre" a_id b_id a_num b_num
+    while [ -n "$a_rest" ] || [ -n "$b_rest" ]; do
+        a_id="${a_rest%%.*}"
+        case "$a_rest" in *.*) a_rest="${a_rest#*.}" ;; *) a_rest='' ;; esac
+        b_id="${b_rest%%.*}"
+        case "$b_rest" in *.*) b_rest="${b_rest#*.}" ;; *) b_rest='' ;; esac
+        # A longer prerelease list sorts above its prefix
+        # (1.0.0-alpha < 1.0.0-alpha.1).
+        if [ -z "$a_id" ]; then echo -1; return 0; fi
+        if [ -z "$b_id" ]; then echo 1; return 0; fi
+        if [ -n "${a_id##*[!0-9]*}" ] && [ -n "${b_id##*[!0-9]*}" ]; then
+            # Both numeric: compare as numbers of any length.
+            a_num="${a_id#"${a_id%%[!0]*}"}"; a_num="${a_num:-0}"
+            b_num="${b_id#"${b_id%%[!0]*}"}"; b_num="${b_num:-0}"
+            if [ "${#a_num}" -ne "${#b_num}" ]; then
+                if [ "${#a_num}" -gt "${#b_num}" ]; then echo 1; else echo -1; fi
+                return 0
+            fi
+            if [ "$a_num" != "$b_num" ]; then
+                if [ "$a_num" \> "$b_num" ]; then echo 1; else echo -1; fi
+                return 0
+            fi
+        elif [ -n "${a_id##*[!0-9]*}" ]; then
+            # A numeric identifier sorts below an alphanumeric one.
+            echo -1; return 0
+        elif [ -n "${b_id##*[!0-9]*}" ]; then
+            echo 1; return 0
+        elif [ "$a_id" != "$b_id" ]; then
+            # Alphanumeric: ASCII order (the C locale, not the host's).
+            if [ "$(printf '%s\n%s\n' "$a_id" "$b_id" | LC_ALL=C sort | head -n1)" = "$a_id" ]; then
+                echo -1
+            else
+                echo 1
+            fi
+            return 0
+        fi
+    done
+    echo 0
 }
-satisfies() { # $1 = activated, $2 = the ^X.Y.Z requirement
-    local want="${2#^}" w_major="${2#^}"
-    w_major="${w_major%%.*}"
-    local w_rest="${2#^}"; w_rest="${w_rest#*.}"
-    local w_minor="${w_rest%%.*}"
-    local upper
-    ge "$1" "$want" || return 1
-    # The upper bound is exclusive: ^0.2.0 means < 0.3.0, not <= 0.3.0.
-    if [ "$w_major" -eq 0 ]; then
-        upper="0.$((w_minor + 1)).0"
+
+ge() { [ "$(version_compare "$1" "$2")" -ge 0 ]; }
+
+# True when $1 satisfies the caret constraint ^$2 (Pub's rule: the upper bound
+# bumps the leftmost non-zero component).
+satisfies_caret() {
+    local version="$1" base="$2" major minor rest patch upper
+    major="${base%%.*}"
+    rest="${base#*.}"; minor="${rest%%.*}"
+    rest="${rest#*.}"; patch="${rest%%.*}"
+    major="${major%%[!0-9]*}"; major="${major#"${major%%[!0]*}"}"; major="${major:-0}"
+    minor="${minor%%[!0-9]*}"; minor="${minor#"${minor%%[!0]*}"}"; minor="${minor:-0}"
+    patch="${patch%%[!0-9]*}"; patch="${patch#"${patch%%[!0]*}"}"; patch="${patch:-0}"
+    if [ "$(version_compare "$version" "$base")" -lt 0 ]; then return 1; fi
+    if [ "$major" -ne 0 ]; then
+        upper="$((major + 1)).0.0"
+    elif [ "$minor" -ne 0 ]; then
+        upper="0.$((minor + 1)).0"
     else
-        upper="$((w_major + 1)).0.0"
+        upper="0.0.$((patch + 1))"
     fi
-    ! ge "$1" "$upper"
+    [ "$(version_compare "$version" "$upper")" -lt 0 ]
+}
+
+# True when $1 satisfies the single constraint term $2.
+satisfies_term() {
+    local version="$1" term="$2" op='=' bound order
+    case "$term" in
+        any) return 0 ;;
+        '^'*) satisfies_caret "$version" "${term#^}"; return ;;
+        '>='*) op='>=' ;;
+        '<='*) op='<=' ;;
+        '>'*) op='>' ;;
+        '<'*) op='<' ;;
+    esac
+    bound="$term"
+    if [ "$op" != '=' ]; then bound="${term#"$op"}"; fi
+    order="$(version_compare "$version" "$bound")"
+    case "$op" in
+        '>=') [ "$order" -ge 0 ] ;;
+        '<=') [ "$order" -le 0 ] ;;
+        '>') [ "$order" -gt 0 ] ;;
+        '<') [ "$order" -lt 0 ] ;;
+        '=') [ "$order" -eq 0 ] ;;
+    esac
+}
+
+# True when $1 satisfies the Pub constraint $2 (a union of intersections:
+# ">=1.0.0 <2.0.0 || ^3.0.0").
+satisfies() {
+    local version="$1" alternatives="$2" alternative term ok
+    while :; do
+        alternative="${alternatives%%||*}"
+        case "$alternatives" in *'||'*) alternatives="${alternatives#*||}" ;; *) alternatives='' ;; esac
+        ok=1
+        for term in $alternative; do
+            if ! satisfies_term "$version" "$term"; then ok=0; break; fi
+        done
+        if [ "$ok" -eq 1 ]; then return 0; fi
+        if [ -z "$alternatives" ]; then return 1; fi
+    done
 }
 
 activated="$(dart pub global list 2>/dev/null | awk '$1=="zuraffa_ci"{print $2; exit}')"
