@@ -300,8 +300,8 @@ roadmap item into a shipped claim — link its issue and status instead.
 - **ZfaStore / ZfaTypeRegistry / typed `ZfaQuery<T>`**
   (`lib/src/core/store/`) — the Zorphy-typed store, type registry and query
   surface (issue #2156, **merged**), with cross-process `ZfaLink` transports
-  (issue #2157), the `ZfaCachePolicy` / `ZfaStoreAdapter` /
-  `CacheAndPersistenceMiddleware` (issue #2158), and identity/query correctness
+  (issue #2157), the `CachePolicy` / `ZfaStoreAdapter` /
+  `ZfaStoreCacheMiddleware` (issue #2158), and identity/query correctness
   invariants (issue #2223).
 - **Zorphy v3 codegen** — `zorphy` / `zorphy_annotation` `^3.0.2`,
   colocated `.zorphy.dart` parts (issue #2212).
