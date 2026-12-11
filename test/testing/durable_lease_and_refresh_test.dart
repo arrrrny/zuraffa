@@ -5,19 +5,24 @@ import 'package:zuraffa/zuraffa.dart';
 import 'package:zuraffa_core/durable.dart';
 import 'package:zuraffa_core/runtime.dart';
 
+import 'support/durable_worlds.dart';
+
 /// The lease-steal and refresh-cycle proofs (arrrrny/zuraffa#2373) against the
 /// committed durable runtime, over both persistent worlds.
 void main() {
   group('lease steal mid-phase', () {
-    for (final world in _World.values) {
+    for (final world in DurableWorld.values) {
       test('${world.name}: a steal mid-phase fences the stale owner', () async {
         final temp = await Directory.systemTemp.createTemp('lease_steal_');
         addTearDown(() {
           if (temp.existsSync()) temp.deleteSync(recursive: true);
         });
 
-        final storage = await _open(world, File('${temp.path}/world.db'));
-        addTearDown(() => _close(world, storage));
+        final storage = await openDurableWorld(
+          world,
+          File('${temp.path}/world.db'),
+        );
+        addTearDown(() => closeDurableWorld(world, storage));
         final outbox = storage as ZfaOutboxStorage;
         final clock = ZfaVirtualClock(0);
         final executed = <String>[];
@@ -27,7 +32,7 @@ void main() {
         final task = _task(outbox, executed);
         await expectLater(
           ZfaTaskRunner(
-            storage: _KillBeforeStorage(storage, phase: 'commit'),
+            storage: KillBeforeStorage(storage, phase: 'commit'),
             registry: _registry(outbox, executed),
             ownerId: 'owner-a',
           ).runOrResume(task, ZfaContext.root(clock: clock)),
@@ -71,6 +76,9 @@ void main() {
         final listings = <String>[for (var i = 0; i < 12; i++) 'acme/sku-$i'];
         final idempotency = InMemoryIdempotencyStorage();
         final published = <String, int>{};
+        final clock = ZfaVirtualClock(0);
+        const killedListing = 'acme/sku-4';
+        var killArmed = true;
 
         Future<void> publish(String listing) async {
           final requestId = 'publish:$listing';
@@ -79,38 +87,63 @@ void main() {
           final record = ZfaIdempotencyRecord.fromTrusted(
             requestId: requestId,
             ownerId: 'owner',
-            leaseExpiresAtMillis: 60000,
+            leaseExpiresAtMillis: clock.nowMillis + 60000,
             status: ZfaIdempotencyStatus.inFlight,
             replayPolicy: ZfaReplayPolicy.safe,
           );
-          if (!await idempotency.tryAcquire(record, nowMillis: 0)) return;
+          if (!await idempotency.tryAcquire(
+            record,
+            nowMillis: clock.nowMillis,
+          )) {
+            return;
+          }
+          if (killArmed && listing == killedListing) {
+            // The process dies after taking the lease but before the side
+            // effect lands, so the restart meets an in-flight record.
+            killArmed = false;
+            throw StateError('simulated process kill mid-publish of $listing');
+          }
           published[listing] = (published[listing] ?? 0) + 1;
           await idempotency.commit(
             record.copyWith(
               status: ZfaIdempotencyStatus.committed,
-              completedAtMillis: 1,
+              completedAtMillis: clock.nowMillis,
             ),
           );
         }
 
-        final scenario =
-            RefreshCycleScenario(
-                loadListings: () async => listings,
-                listingKey: (listing) => '$listing',
-                publish: (listing) => publish('$listing'),
-                sellers: 3,
-                targetsPerSeller: 4,
-              )
-              ..killBefore(phase: 'publish', seller: 1)
-              ..restart();
+        final scenario = RefreshCycleScenario(
+          loadListings: () async => listings,
+          listingKey: (listing) => '$listing',
+          publish: (listing) => publish('$listing'),
+          sellers: 3,
+          targetsPerSeller: 4,
+        );
 
-        final proof = await scenario.run(ZfaVirtualClock(0));
+        await expectLater(scenario.run(clock), throwsA(isA<StateError>()));
+
+        final inFlight = await idempotency.load('publish:$killedListing');
+        expect(
+          inFlight?.status,
+          ZfaIdempotencyStatus.inFlight,
+          reason: 'the kill lands mid-publish, after the lease is taken',
+        );
+        expect(
+          published.containsKey(killedListing),
+          isFalse,
+          reason: 'the killed publish has no side effect yet',
+        );
+
+        // The restart meets the dead owner's still-live lease: only once the
+        // virtual clock passes it can the in-flight publish be retried.
+        clock.advance(const Duration(seconds: 61));
+        final proof = await scenario.run(clock);
 
         expect(proof.fetchCount(seller: 1), 4, reason: 'memoized fetch');
         expect(
-          proof.publishCount(listing: 'acme/sku-4'),
+          proof.publishCount(listing: killedListing),
           1,
-          reason: 'idempotent publish',
+          reason: 'the in-flight publish is retried exactly once',
         );
         expect(published, hasLength(12), reason: 'every listing is published');
         expect(
@@ -122,18 +155,6 @@ void main() {
     );
   });
 }
-
-enum _World { jsonl, sqlite }
-
-Future<ZfaTaskStorage> _open(_World world, File file) => switch (world) {
-  _World.jsonl => JsonlDurableStorage.open(file),
-  _World.sqlite => SqliteDurableStorage.open(file),
-};
-
-Future<void> _close(_World world, ZfaTaskStorage storage) => switch (world) {
-  _World.jsonl => (storage as JsonlDurableStorage).close(),
-  _World.sqlite => (storage as SqliteDurableStorage).close(),
-};
 
 ZfaTaskRegistry _registry(ZfaOutboxStorage outbox, List<String> executed) =>
     ZfaTaskRegistry()..register<Object?, Object?>(
@@ -177,87 +198,3 @@ ZfaTask<Object?, Object?> _task(
     ),
   ],
 );
-
-/// A storage that simulates a crash before a phase's pending checkpoint lands.
-final class _KillBeforeStorage implements ZfaTaskStorage {
-  _KillBeforeStorage(this._inner, {required this.phase});
-
-  final ZfaTaskStorage _inner;
-  final String phase;
-  bool _armed = true;
-
-  @override
-  Future<void> upsertTask(ZfaTaskRecord record) => _inner.upsertTask(record);
-
-  @override
-  Future<ZfaTaskRecord?> loadTask(String taskId) => _inner.loadTask(taskId);
-
-  @override
-  Future<bool> tryAcquire(ZfaTaskRecord candidate, {required int nowMillis}) =>
-      _inner.tryAcquire(candidate, nowMillis: nowMillis);
-
-  @override
-  Future<bool> renewLease({
-    required String taskId,
-    required String ownerId,
-    required int newLeaseExpiresAtMillis,
-  }) => _inner.renewLease(
-    taskId: taskId,
-    ownerId: ownerId,
-    newLeaseExpiresAtMillis: newLeaseExpiresAtMillis,
-  );
-
-  @override
-  Future<bool> updateTaskStatus(
-    String taskId,
-    ZfaTaskStatus status, {
-    required String ownerId,
-  }) => _inner.updateTaskStatus(taskId, status, ownerId: ownerId);
-
-  @override
-  Future<List<ZfaTaskRecord>> listIncompleteTasks() =>
-      _inner.listIncompleteTasks();
-
-  @override
-  Future<List<ZfaTaskRecord>> listDueTasks(int nowMillis) =>
-      _inner.listDueTasks(nowMillis);
-
-  @override
-  Future<bool> recordAttempt({
-    required String taskId,
-    required String ownerId,
-    required int attemptCount,
-    required int? nextAttemptAtMillis,
-    required Map<String, Object?> lastFailure,
-    required int updatedAtMillis,
-  }) => _inner.recordAttempt(
-    taskId: taskId,
-    ownerId: ownerId,
-    attemptCount: attemptCount,
-    nextAttemptAtMillis: nextAttemptAtMillis,
-    lastFailure: lastFailure,
-    updatedAtMillis: updatedAtMillis,
-  );
-
-  @override
-  Future<bool> saveCheckpoint(
-    ZfaTaskCheckpoint checkpoint, {
-    required String ownerId,
-  }) async {
-    if (_armed &&
-        checkpoint.phaseName == phase &&
-        checkpoint.status == ZfaCheckpointStatus.pending) {
-      _armed = false;
-      throw StateError('simulated process kill before phase $phase');
-    }
-    return _inner.saveCheckpoint(checkpoint, ownerId: ownerId);
-  }
-
-  @override
-  Future<List<ZfaTaskCheckpoint>> loadCheckpoints(String taskId) =>
-      _inner.loadCheckpoints(taskId);
-
-  @override
-  Future<void> compactCompletedBefore(int maxRetainedCompleted) =>
-      _inner.compactCompletedBefore(maxRetainedCompleted);
-}

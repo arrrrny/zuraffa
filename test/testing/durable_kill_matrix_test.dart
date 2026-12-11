@@ -5,11 +5,13 @@ import 'package:zuraffa/zuraffa.dart';
 import 'package:zuraffa_core/durable.dart';
 import 'package:zuraffa_core/runtime.dart';
 
+import 'support/durable_worlds.dart';
+
 /// The kill-before-a-phase matrix (arrrrny/zuraffa#2373): for each durable
 /// world, a process that dies before a phase commits must resume to the same
 /// final world as a clean run, without re-running an already committed phase.
 void main() {
-  for (final world in _World.values) {
+  for (final world in DurableWorld.values) {
     for (final killAt in <String>['reserve', 'commit']) {
       test(
         '${world.name}: kill before $killAt resumes to the clean world',
@@ -30,10 +32,14 @@ void main() {
             killAt: killAt,
           );
 
+          expect(faulted.executed, <String>[
+            'reserve',
+            'commit',
+          ], reason: 'each phase runs exactly once across the kill');
           expect(
-            faulted.executed.where((e) => e == 'reserve'),
-            hasLength(1),
-            reason: 'a committed phase is never re-run',
+            faulted.compensated,
+            isEmpty,
+            reason: 'a killed phase is resumed, never compensated',
           );
           expect(
             faulted.snapshot,
@@ -51,20 +57,8 @@ void main() {
   }
 }
 
-enum _World { jsonl, sqlite }
-
-Future<ZfaTaskStorage> _open(_World world, File file) => switch (world) {
-  _World.jsonl => JsonlDurableStorage.open(file),
-  _World.sqlite => SqliteDurableStorage.open(file),
-};
-
-Future<void> _close(_World world, ZfaTaskStorage storage) => switch (world) {
-  _World.jsonl => (storage as JsonlDurableStorage).close(),
-  _World.sqlite => (storage as SqliteDurableStorage).close(),
-};
-
 Future<_WorldResult> _runWorld({
-  required _World world,
+  required DurableWorld world,
   required File file,
   required String? killAt,
 }) async {
@@ -73,43 +67,70 @@ Future<_WorldResult> _runWorld({
   final compensated = <String>[];
 
   // Process one: runs until a phase commits (or dies before [killAt]).
-  final first = await _open(world, file);
+  final first = await openDurableWorld(world, file);
   final firstOutbox = first as ZfaOutboxStorage;
   final firstStorage = killAt == null
       ? first
-      : _KillBeforeStorage(first, phase: killAt);
+      : KillBeforeStorage(first, phase: killAt);
   try {
-    await ZfaTaskRunner(
+    final runner = ZfaTaskRunner(
       storage: firstStorage,
       registry: _registry(firstOutbox, executed, compensated),
       ownerId: 'owner-a',
-    ).runOrResume(
-      _task(firstOutbox, executed, compensated),
-      ZfaContext.root(clock: clock),
     );
-  } on Object {
-    // The simulated crash: the process is gone, the journal is not.
+    final task = _task(firstOutbox, executed, compensated);
+    final context = ZfaContext.root(clock: clock);
+    if (killAt == null) {
+      final result = await runner.runOrResume(task, context);
+      expect(result.isOk, isTrue, reason: 'the clean run completes');
+    } else {
+      await expectLater(
+        runner.runOrResume(task, context),
+        throwsA(
+          isA<StateError>().having(
+            (error) => '$error',
+            'message',
+            contains('simulated process kill'),
+          ),
+        ),
+      );
+    }
   } finally {
-    await _close(world, first);
+    await closeDurableWorld(world, first);
   }
 
   // Process two: waits out the dead owner's lease and recovers the record.
   clock.advance(const Duration(minutes: 1));
-  final second = await _open(world, file);
+  final second = await openDurableWorld(world, file);
   final secondOutbox = second as ZfaOutboxStorage;
-  await ZfaTaskRunner(
+  final outcomes = await ZfaTaskRunner(
     storage: second,
     registry: _registry(secondOutbox, executed, compensated),
     ownerId: 'owner-b',
   ).resumeAll(ZfaContext.root(clock: clock));
+  if (killAt == null) {
+    expect(outcomes, isEmpty, reason: 'the clean run leaves nothing to resume');
+  } else {
+    expect(outcomes, hasLength(1), reason: 'one dead task is recovered');
+    expect(outcomes.single.status, ZfaTaskStatus.completed);
+    expect(
+      outcomes.single.result.isOk,
+      isTrue,
+      reason: 'the recovery sweep completes the task',
+    );
+  }
 
   final gate = WorldDifferentialGate();
   final snapshot = <String, Object?>{
     'tasks': await gate.taskSnapshot(second),
     'outbox': await gate.outboxSnapshot(secondOutbox),
   };
-  await _close(world, second);
-  return _WorldResult(snapshot: snapshot, executed: executed);
+  await closeDurableWorld(world, second);
+  return _WorldResult(
+    snapshot: snapshot,
+    executed: executed,
+    compensated: compensated,
+  );
 }
 
 ZfaTaskRegistry _registry(
@@ -175,93 +196,14 @@ ZfaTask<Object?, Object?> _task(
   );
 }
 
-/// A storage that simulates a process kill at a phase's pending checkpoint.
-final class _KillBeforeStorage implements ZfaTaskStorage {
-  _KillBeforeStorage(this._inner, {required this.phase});
-
-  final ZfaTaskStorage _inner;
-  final String phase;
-  bool _armed = true;
-
-  @override
-  Future<void> upsertTask(ZfaTaskRecord record) => _inner.upsertTask(record);
-
-  @override
-  Future<ZfaTaskRecord?> loadTask(String taskId) => _inner.loadTask(taskId);
-
-  @override
-  Future<bool> tryAcquire(ZfaTaskRecord candidate, {required int nowMillis}) =>
-      _inner.tryAcquire(candidate, nowMillis: nowMillis);
-
-  @override
-  Future<bool> renewLease({
-    required String taskId,
-    required String ownerId,
-    required int newLeaseExpiresAtMillis,
-  }) => _inner.renewLease(
-    taskId: taskId,
-    ownerId: ownerId,
-    newLeaseExpiresAtMillis: newLeaseExpiresAtMillis,
-  );
-
-  @override
-  Future<bool> updateTaskStatus(
-    String taskId,
-    ZfaTaskStatus status, {
-    required String ownerId,
-  }) => _inner.updateTaskStatus(taskId, status, ownerId: ownerId);
-
-  @override
-  Future<List<ZfaTaskRecord>> listIncompleteTasks() =>
-      _inner.listIncompleteTasks();
-
-  @override
-  Future<List<ZfaTaskRecord>> listDueTasks(int nowMillis) =>
-      _inner.listDueTasks(nowMillis);
-
-  @override
-  Future<bool> recordAttempt({
-    required String taskId,
-    required String ownerId,
-    required int attemptCount,
-    required int? nextAttemptAtMillis,
-    required Map<String, Object?> lastFailure,
-    required int updatedAtMillis,
-  }) => _inner.recordAttempt(
-    taskId: taskId,
-    ownerId: ownerId,
-    attemptCount: attemptCount,
-    nextAttemptAtMillis: nextAttemptAtMillis,
-    lastFailure: lastFailure,
-    updatedAtMillis: updatedAtMillis,
-  );
-
-  @override
-  Future<bool> saveCheckpoint(
-    ZfaTaskCheckpoint checkpoint, {
-    required String ownerId,
-  }) async {
-    if (_armed &&
-        checkpoint.phaseName == phase &&
-        checkpoint.status == ZfaCheckpointStatus.pending) {
-      _armed = false;
-      throw StateError('simulated process kill before phase $phase');
-    }
-    return _inner.saveCheckpoint(checkpoint, ownerId: ownerId);
-  }
-
-  @override
-  Future<List<ZfaTaskCheckpoint>> loadCheckpoints(String taskId) =>
-      _inner.loadCheckpoints(taskId);
-
-  @override
-  Future<void> compactCompletedBefore(int maxRetainedCompleted) =>
-      _inner.compactCompletedBefore(maxRetainedCompleted);
-}
-
 final class _WorldResult {
-  _WorldResult({required this.snapshot, required this.executed});
+  _WorldResult({
+    required this.snapshot,
+    required this.executed,
+    required this.compensated,
+  });
 
   final Map<String, Object?> snapshot;
   final List<String> executed;
+  final List<String> compensated;
 }

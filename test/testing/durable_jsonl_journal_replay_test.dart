@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -48,7 +49,7 @@ void main() {
 
     final reopened = await JsonlDurableStorage.open(segment);
     final replayed = await reopened.readAll();
-    expect(replayed.map((r) => r.sequence), <int>[1, 2]);
+    expect(replayed, <ZfaWalRecord>[record(1), record(2)]);
     await reopened.close();
 
     expect(
@@ -86,15 +87,4 @@ void main() {
 
 /// A valid stored envelope for [record], matching the segment's wire shape.
 String jsonEnvelopeFor(ZfaWalRecord record) =>
-    '{"kind":"wal","op":"upsert","id":"${record.recordId}",'
-    '"wire":${_json(record.toWire())}}\n';
-
-String _json(Object? value) {
-  if (value is String) return '"${value.replaceAll('"', r'\"')}"';
-  if (value is Map) {
-    return '{${value.entries.map((e) => '${_json(e.key as String)}:${_json(e.value)}').join(',')}}';
-  }
-  if (value is List) return '[${value.map(_json).join(',')}]';
-  if (value == null) return 'null';
-  return '$value';
-}
+    '${jsonEncode(<String, Object?>{'kind': 'wal', 'op': 'upsert', 'id': record.recordId, 'wire': record.toWire()})}\n';
