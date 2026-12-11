@@ -1,5 +1,16 @@
 ## [8.0.0-dev.23] - 2026-12-11
 
+### Breaking changes
+
+- **`GetIt` is no longer exported and `get_it` is no longer a dependency
+  (#2414).** `package:zuraffa/zuraffa.dart` stopped re-exporting
+  `package:get_it/get_it.dart` (v7 had `get_it: ^9.2.1`), so a consumer that
+  resolved `GetIt` through the barrel stops compiling with
+  `Undefined class 'GetIt'`. The v8 replacement is `ZfaContainer` (the DI
+  container) plus `GetItContainerAdapter` (GetIt-shaped accessors), wired by
+  `ZuraffaBootstrap.run(...)`; add `get_it` to your own pubspec if you still
+  need the service locator. See `docs/migration-v8.md`.
+
 ### Added
 
 - **The container holds the store adapter and the sync outbox (#393).**
