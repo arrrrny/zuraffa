@@ -29,12 +29,14 @@ jobs:
       - name: Resolve
         run: dart pub get
 
-      # No format gate: `lib/` is emitter output pinned byte-for-byte by the
-      # verify step below, and the formatter is not the contract. Running
-      # `dart format --set-exit-if-changed` here made the pipeline red on two
-      # emitter files that the generator does not format (the smoke test and
-      # `file_key_value_store_provider.dart`) — a defect of the emitter, tracked
-      # in zuraffa_codegen, not grounds to reject a byte-identical tree.
+      - name: Format
+        # `--language-version 3.13` matches the language version the emitter
+        # formats its output at (`DartFormatter.latestLanguageVersion` in
+        # zuraffa_codegen). The emitted `pubspec.yaml` still declares
+        # `sdk: ^3.11.0`, so a bare `dart format` parses the tree at 3.11 and
+        # rejects the emitter's own bytes (arrrrny/zuraffa#2405). Drop the flag
+        # once zuraffa_codegen emits the matching `environment: sdk` constraint.
+        run: dart format --language-version 3.13 --set-exit-if-changed lib test
 
       - name: Analyze
         run: dart analyze --fatal-infos lib test
