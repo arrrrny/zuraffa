@@ -31,7 +31,8 @@ final class _HydrationAdapter implements ZfaStoreAdapter<_ProbeEntity> {
   int loads = 0;
 
   @override
-  ZorphyEntityDescriptor<_ProbeEntity> get descriptor => const _ProbeDescriptor();
+  ZorphyEntityDescriptor<_ProbeEntity> get descriptor =>
+      const _ProbeDescriptor();
 
   @override
   Future<Result<List<_ProbeEntity>, AppFailure>> load() async {
