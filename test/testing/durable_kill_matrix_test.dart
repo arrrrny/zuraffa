@@ -11,34 +11,42 @@ import 'package:zuraffa_core/runtime.dart';
 void main() {
   for (final world in _World.values) {
     for (final killAt in <String>['reserve', 'commit']) {
-      test('${world.name}: kill before $killAt resumes to the clean world',
-          () async {
-        final temp = await Directory.systemTemp.createTemp('kill_matrix_');
-        addTearDown(() {
-          if (temp.existsSync()) temp.deleteSync(recursive: true);
-        });
+      test(
+        '${world.name}: kill before $killAt resumes to the clean world',
+        () async {
+          final temp = await Directory.systemTemp.createTemp('kill_matrix_');
+          addTearDown(() {
+            if (temp.existsSync()) temp.deleteSync(recursive: true);
+          });
 
-        final clean = await _runWorld(
-          world: world,
-          file: File('${temp.path}/clean.db'),
-          killAt: null,
-        );
-        final faulted = await _runWorld(
-          world: world,
-          file: File('${temp.path}/faulted.db'),
-          killAt: killAt,
-        );
+          final clean = await _runWorld(
+            world: world,
+            file: File('${temp.path}/clean.db'),
+            killAt: null,
+          );
+          final faulted = await _runWorld(
+            world: world,
+            file: File('${temp.path}/faulted.db'),
+            killAt: killAt,
+          );
 
-        expect(faulted.executed.where((e) => e == 'reserve'), hasLength(1),
-            reason: 'a committed phase is never re-run');
-        expect(faulted.snapshot, clean.snapshot,
-            reason: 'the resumed world must converge on the clean one');
-        expect(
-          (faulted.snapshot['outbox']! as List<String>),
-          hasLength(2),
-          reason: 'both phases enqueued their outbox entry',
-        );
-      });
+          expect(
+            faulted.executed.where((e) => e == 'reserve'),
+            hasLength(1),
+            reason: 'a committed phase is never re-run',
+          );
+          expect(
+            faulted.snapshot,
+            clean.snapshot,
+            reason: 'the resumed world must converge on the clean one',
+          );
+          expect(
+            (faulted.snapshot['outbox']! as List<String>),
+            hasLength(2),
+            reason: 'both phases enqueued their outbox entry',
+          );
+        },
+      );
     }
   }
 }
@@ -108,11 +116,12 @@ ZfaTaskRegistry _registry(
   ZfaOutboxStorage outbox,
   List<String> executed,
   List<String> compensated,
-) => ZfaTaskRegistry()..register<Object?, Object?>(
-  taskName: 'matrix_task',
-  decodeInitialInput: (wire) => wire['n'],
-  buildTask: (input) => _task(outbox, executed, compensated),
-);
+) => ZfaTaskRegistry()
+  ..register<Object?, Object?>(
+    taskName: 'matrix_task',
+    decodeInitialInput: (wire) => wire['n'],
+    buildTask: (input) => _task(outbox, executed, compensated),
+  );
 
 ZfaOutboxEntry _entry(String phase, int id) => ZfaOutboxEntry(
   entryId: 'entry-$phase',

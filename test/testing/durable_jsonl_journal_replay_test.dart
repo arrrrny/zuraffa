@@ -58,30 +58,30 @@ void main() {
     );
   });
 
-  test('a corrupt interior record is a typed storage failure with its id',
-      () async {
-    final store = await JsonlDurableStorage.open(segment);
-    await store.append(record(1));
-    await store.close();
+  test(
+    'a corrupt interior record is a typed storage failure with its id',
+    () async {
+      final store = await JsonlDurableStorage.open(segment);
+      await store.append(record(1));
+      await store.close();
 
-    segment.writeAsStringSync(
-      '{"kind":"wal","op":"upsert","id":"wal-2-bad","wire":"nope"}\n'
-      '${jsonEnvelopeFor(record(3))}\n',
-      mode: FileMode.append,
-      flush: true,
-    );
+      segment.writeAsStringSync(
+        '{"kind":"wal","op":"upsert","id":"wal-2-bad","wire":"nope"}\n'
+        '${jsonEnvelopeFor(record(3))}\n',
+        mode: FileMode.append,
+        flush: true,
+      );
 
-    await expectLater(
-      JsonlDurableStorage.open(segment),
-      throwsA(
-        isA<AppFailure>().having(
-          (f) => f.code,
-          'code',
-          'storage.corrupt_record',
-        ).having((f) => f.message, 'message', contains('wal-2-bad')),
-      ),
-    );
-  });
+      await expectLater(
+        JsonlDurableStorage.open(segment),
+        throwsA(
+          isA<AppFailure>()
+              .having((f) => f.code, 'code', 'storage.corrupt_record')
+              .having((f) => f.message, 'message', contains('wal-2-bad')),
+        ),
+      );
+    },
+  );
 }
 
 /// A valid stored envelope for [record], matching the segment's wire shape.
