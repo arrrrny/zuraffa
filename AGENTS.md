@@ -163,7 +163,7 @@ remember from an older guide.
 dart pub get --no-example                 # resolve (pubspec.lock is committed)
 dart format --language-version "$(cat tool/format_language_version)" lib test
 dart analyze lib test                    # or the paths you touched
-dart test -j 2 <test file or dir>         # never above -j 2 (shared host)
+dart run tools/run_fast_suite.dart <test file or dir>   # serial fast tier; owns the cap
 ./scripts/local_ci.sh                    # the repository's real gate
 scripts/zfa <command>                    # the zfa CLI (compiled, no JIT)
 ```
@@ -171,6 +171,14 @@ scripts/zfa <command>                    # the zfa CLI (compiled, no JIT)
 - Run a slice, not the whole suite, unless you are the merge task. Derive the
   slice from your diff: the `test/**` mirror of every changed `lib/**` file,
   plus the test files that name the changed symbols.
+- The fast tier is SERIAL in this repo: `tools/run_fast_suite.dart` pins
+  `-j 1` and refuses a parallel request (package:test lets a CLI `-j` override
+  the configured concurrency SILENTLY). 15+ fast-lane suites still read the
+  process-global `Directory.current`, so `-j 2` reintroduces cross-suite CWD
+  contamination (#1994/#2221). Do NOT pass `-j 2` to `dart test` here. This
+  bullet takes precedence over the fleet `test-concurrency` block below: its
+  `dart test -j 2` example is the fleet-wide default, and this repo's fast
+  tier is serial.
 - `dart analyze` at the repo root also reports pre-existing issues in
   `specs/**/tdd/red_repro.dart` (a spec red-repro artifact) and in dead
   `scripts/` helpers. They are outside this package's surface: do not "fix"
@@ -364,8 +372,10 @@ flutter test --concurrency=2
 dart test -j 2
 ```
 
-never raise the number on a host that also runs the forklift pool. CI carries
-the same flags in `.github/workflows`.
+A repo whose `dart_test.yaml` carries `concurrency: 2` already defaults to it
+for `dart test`; pass the flag anyway when you override it, and never raise
+the number on a host that also runs the forklift pool. CI carries the same
+flags in `.github/workflows`.
 <!-- test-concurrency:end -->
 
 <!-- local-ci:begin -->
