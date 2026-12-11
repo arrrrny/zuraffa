@@ -5,12 +5,23 @@
 // is a COMPILE error in the consumer, not an analyze finding here. This
 // suite pins the invariant: the locked core version equals every emitted
 // file's `source:zuraffa_core@` stamp anywhere in the tree (hidden
-// directories and build outputs are skipped), and the declared constraint is
-// the locked core exactly (no caret, range or `any` that can drift onto the
-// next dev release).
+// directories and build outputs are skipped), and the declared constraint
+// resolves from that same locked core (its floor IS the locked version), so
+// the emitter may write either the exact pin or a caret anchored at it while
+// a range or `any` that could drift onto another dev release is rejected.
 import 'dart:io';
 
 import 'package:test/test.dart';
+
+/// The lower bound a `zuraffa_core` constraint names: `8.0.0-dev.22` for both
+/// the exact pin and `^8.0.0-dev.22`. Any other form (range, `any`, …) is
+/// rejected because it can resolve a core the facade was never emitted for.
+String constraintFloor(String constraint) {
+  final value = constraint.replaceAll('"', '').replaceAll("'", '').trim();
+  if (value.startsWith('^')) return value.substring(1);
+  if (RegExp(r'^\d+\.\d+\.\d+').hasMatch(value)) return value;
+  fail('unsupported zuraffa_core constraint: $value');
+}
 
 void main() {
   final root = Directory.current.path;
@@ -63,18 +74,34 @@ void main() {
     expect(emittedCoreVersions(), {lockedCoreVersion()});
   });
 
-  test('the zuraffa_core constraint is exact', () {
+  test('the zuraffa_core constraint resolves from the locked core', () {
     final pubspec = read('pubspec.yaml');
     final match = RegExp(
       r'^  zuraffa_core: (\S+)$',
       multiLine: true,
     ).firstMatch(pubspec);
     expect(match, isNotNull, reason: 'pubspec.yaml has no zuraffa_core entry');
-    final declared = match!.group(1)!.replaceAll('"', '').replaceAll("'", '');
     expect(
-      declared,
+      constraintFloor(match!.group(1)!),
       lockedCoreVersion(),
-      reason: 'the declared pin must be the core the facade resolved',
+      reason: 'the constraint floor must be the core the facade resolved',
     );
+  });
+
+  group('constraintFloor', () {
+    test('anchors a caret at its base version', () {
+      expect(constraintFloor('^8.0.0-dev.22'), '8.0.0-dev.22');
+    });
+
+    test('keeps an exact pin', () {
+      expect(constraintFloor('8.0.0-dev.22'), '8.0.0-dev.22');
+    });
+
+    test('rejects a range', () {
+      expect(
+        () => constraintFloor('>=8.0.0-dev.22 <9.0.0'),
+        throwsA(isA<TestFailure>()),
+      );
+    });
   });
 }
