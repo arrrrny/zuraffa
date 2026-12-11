@@ -3,6 +3,8 @@ import 'package:zuraffa/zuraffa.dart';
 import 'package:zuraffa_core/durable.dart';
 import 'package:zuraffa_core/runtime.dart';
 
+import 'durable_storage_support.dart';
+
 /// The declared durable task contract (arrrrny/zuraffa#2377) proven against
 /// the committed kernel surface the generated use case binds to:
 ///
@@ -69,8 +71,10 @@ void main() {
       expect(world.publishes, hasLength(1));
 
       // The persisted record hydrates back through the registry and replays its
-      // committed answer: no phase runs a second time.
-      final second = await useCase.call(world.input, world.context());
+      // committed answer: no phase runs a second time. A fresh runner over the
+      // same storage proves the registry-hydration half, not just the memo.
+      final replay = _RefreshListingsUseCase(world.runner('owner-b'), world);
+      final second = await replay.call(world.input, world.context());
       expect(second.valueOrNull?.published, 3);
       expect(world.phaseRuns, <String>['fanOut', 'diffAndPatch', 'publish']);
       expect(world.publishes, hasLength(1));
@@ -79,7 +83,7 @@ void main() {
 
   test('a memoized phase is skipped on resume after a kill', () async {
     final world = _World(targets: <String>['a']);
-    final killed = _KillBeforeStorage(
+    final killed = KillBeforeStorage(
       world.storage,
       kill: (checkpoint) =>
           checkpoint.phaseName == 'diffAndPatch' &&
@@ -96,7 +100,7 @@ void main() {
     expect(world.phaseRuns, <String>['fanOut', 'diffAndPatch']);
 
     // Process two: the dead owner's lease lapses and the record is recovered.
-    world.clock.advance(const Duration(minutes: 1));
+    world.clock.advance(_World.lease * 2);
     final outcomes = await world.runner('owner-b').resumeAll(world.context());
     expect(outcomes.single.status, ZfaTaskStatus.completed);
 
@@ -118,7 +122,7 @@ void main() {
 
   test('publish runs exactly once across two attempts', () async {
     final world = _World(targets: <String>['a']);
-    final killed = _KillBeforeStorage(
+    final killed = KillBeforeStorage(
       world.storage,
       kill: (checkpoint) =>
           checkpoint.phaseName == 'publish' &&
@@ -133,7 +137,7 @@ void main() {
     );
     expect(world.publishes, hasLength(1));
 
-    world.clock.advance(const Duration(minutes: 1));
+    world.clock.advance(_World.lease * 2);
     await world.runner('owner-b').resumeAll(world.context());
 
     expect(
@@ -174,7 +178,7 @@ void main() {
     'fan-out children run at deterministic lineage ids and are replayed',
     () async {
       final world = _World(targets: <String>['a', 'b', 'c']);
-      final killed = _KillBeforeStorage(
+      final killed = KillBeforeStorage(
         world.storage,
         kill: (checkpoint) =>
             checkpoint.phaseName == 'fanOut' &&
@@ -198,7 +202,7 @@ void main() {
 
       // The fan-out phase re-enters after the kill; every child is committed at
       // its lineage id, so none runs its work again.
-      world.clock.advance(const Duration(minutes: 1));
+      world.clock.advance(_World.lease * 2);
       await world.runner('owner-b').resumeAll(world.context());
       expect(
         world.phaseRuns.where((phase) => phase == 'fanOut'),
@@ -212,6 +216,11 @@ void main() {
 
 /// One in-memory durable world shared by every "process" of a test.
 final class _World {
+  /// The runner lease these crash-recovery tests advance past. Named so a
+  /// change to the kernel default fails with intent, not an opaque index
+  /// error at `outcomes.single`.
+  static const Duration lease = Duration(seconds: 30);
+
   _World({
     List<String> targets = const <String>['a', 'b', 'c'],
     int concurrency = 2,
@@ -252,6 +261,7 @@ final class _World {
       storage: storageOverride ?? storage,
       registry: registry,
       ownerId: ownerId,
+      leaseDuration: lease,
     );
     useCase = _RefreshListingsUseCase(runner, this);
     return runner;
@@ -476,87 +486,4 @@ final class _TargetInput {
 
   static _TargetInput fromWire(Map<String, Object?> wire) =>
       _TargetInput(wire['target']! as String);
-}
-
-/// A storage that simulates a process kill at the first matching checkpoint
-/// write, leaving the journal as the crashed process left it.
-final class _KillBeforeStorage implements ZfaTaskStorage {
-  _KillBeforeStorage(this._inner, {required this.kill});
-
-  final ZfaTaskStorage _inner;
-  final bool Function(ZfaTaskCheckpoint checkpoint) kill;
-  bool _armed = true;
-
-  @override
-  Future<void> upsertTask(ZfaTaskRecord record) => _inner.upsertTask(record);
-
-  @override
-  Future<ZfaTaskRecord?> loadTask(String taskId) => _inner.loadTask(taskId);
-
-  @override
-  Future<bool> tryAcquire(ZfaTaskRecord candidate, {required int nowMillis}) =>
-      _inner.tryAcquire(candidate, nowMillis: nowMillis);
-
-  @override
-  Future<bool> renewLease({
-    required String taskId,
-    required String ownerId,
-    required int newLeaseExpiresAtMillis,
-  }) => _inner.renewLease(
-    taskId: taskId,
-    ownerId: ownerId,
-    newLeaseExpiresAtMillis: newLeaseExpiresAtMillis,
-  );
-
-  @override
-  Future<bool> updateTaskStatus(
-    String taskId,
-    ZfaTaskStatus status, {
-    required String ownerId,
-  }) => _inner.updateTaskStatus(taskId, status, ownerId: ownerId);
-
-  @override
-  Future<List<ZfaTaskRecord>> listIncompleteTasks() =>
-      _inner.listIncompleteTasks();
-
-  @override
-  Future<List<ZfaTaskRecord>> listDueTasks(int nowMillis) =>
-      _inner.listDueTasks(nowMillis);
-
-  @override
-  Future<bool> recordAttempt({
-    required String taskId,
-    required String ownerId,
-    required int attemptCount,
-    required int? nextAttemptAtMillis,
-    required Map<String, Object?> lastFailure,
-    required int updatedAtMillis,
-  }) => _inner.recordAttempt(
-    taskId: taskId,
-    ownerId: ownerId,
-    attemptCount: attemptCount,
-    nextAttemptAtMillis: nextAttemptAtMillis,
-    lastFailure: lastFailure,
-    updatedAtMillis: updatedAtMillis,
-  );
-
-  @override
-  Future<bool> saveCheckpoint(
-    ZfaTaskCheckpoint checkpoint, {
-    required String ownerId,
-  }) async {
-    if (_armed && kill(checkpoint)) {
-      _armed = false;
-      throw StateError('simulated process kill before ${checkpoint.phaseName}');
-    }
-    return _inner.saveCheckpoint(checkpoint, ownerId: ownerId);
-  }
-
-  @override
-  Future<List<ZfaTaskCheckpoint>> loadCheckpoints(String taskId) =>
-      _inner.loadCheckpoints(taskId);
-
-  @override
-  Future<void> compactCompletedBefore(int maxRetainedCompleted) =>
-      _inner.compactCompletedBefore(maxRetainedCompleted);
 }

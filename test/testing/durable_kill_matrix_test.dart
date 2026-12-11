@@ -5,6 +5,8 @@ import 'package:zuraffa/zuraffa.dart';
 import 'package:zuraffa_core/durable.dart';
 import 'package:zuraffa_core/runtime.dart';
 
+import 'durable_storage_support.dart';
+
 /// The kill-before-a-phase matrix (arrrrny/zuraffa#2373): for each durable
 /// world, a process that dies before a phase commits must resume to the same
 /// final world as a clean run, without re-running an already committed phase.
@@ -77,7 +79,7 @@ Future<_WorldResult> _runWorld({
   final firstOutbox = first as ZfaOutboxStorage;
   final firstStorage = killAt == null
       ? first
-      : _KillBeforeStorage(first, phase: killAt);
+      : KillBeforeStorage.beforePending(first, killAt);
   try {
     await ZfaTaskRunner(
       storage: firstStorage,
@@ -173,90 +175,6 @@ ZfaTask<Object?, Object?> _task(
       phase('commit', id: 2, body: (input) => input * 2),
     ],
   );
-}
-
-/// A storage that simulates a process kill at a phase's pending checkpoint.
-final class _KillBeforeStorage implements ZfaTaskStorage {
-  _KillBeforeStorage(this._inner, {required this.phase});
-
-  final ZfaTaskStorage _inner;
-  final String phase;
-  bool _armed = true;
-
-  @override
-  Future<void> upsertTask(ZfaTaskRecord record) => _inner.upsertTask(record);
-
-  @override
-  Future<ZfaTaskRecord?> loadTask(String taskId) => _inner.loadTask(taskId);
-
-  @override
-  Future<bool> tryAcquire(ZfaTaskRecord candidate, {required int nowMillis}) =>
-      _inner.tryAcquire(candidate, nowMillis: nowMillis);
-
-  @override
-  Future<bool> renewLease({
-    required String taskId,
-    required String ownerId,
-    required int newLeaseExpiresAtMillis,
-  }) => _inner.renewLease(
-    taskId: taskId,
-    ownerId: ownerId,
-    newLeaseExpiresAtMillis: newLeaseExpiresAtMillis,
-  );
-
-  @override
-  Future<bool> updateTaskStatus(
-    String taskId,
-    ZfaTaskStatus status, {
-    required String ownerId,
-  }) => _inner.updateTaskStatus(taskId, status, ownerId: ownerId);
-
-  @override
-  Future<List<ZfaTaskRecord>> listIncompleteTasks() =>
-      _inner.listIncompleteTasks();
-
-  @override
-  Future<List<ZfaTaskRecord>> listDueTasks(int nowMillis) =>
-      _inner.listDueTasks(nowMillis);
-
-  @override
-  Future<bool> recordAttempt({
-    required String taskId,
-    required String ownerId,
-    required int attemptCount,
-    required int? nextAttemptAtMillis,
-    required Map<String, Object?> lastFailure,
-    required int updatedAtMillis,
-  }) => _inner.recordAttempt(
-    taskId: taskId,
-    ownerId: ownerId,
-    attemptCount: attemptCount,
-    nextAttemptAtMillis: nextAttemptAtMillis,
-    lastFailure: lastFailure,
-    updatedAtMillis: updatedAtMillis,
-  );
-
-  @override
-  Future<bool> saveCheckpoint(
-    ZfaTaskCheckpoint checkpoint, {
-    required String ownerId,
-  }) async {
-    if (_armed &&
-        checkpoint.phaseName == phase &&
-        checkpoint.status == ZfaCheckpointStatus.pending) {
-      _armed = false;
-      throw StateError('simulated process kill before phase $phase');
-    }
-    return _inner.saveCheckpoint(checkpoint, ownerId: ownerId);
-  }
-
-  @override
-  Future<List<ZfaTaskCheckpoint>> loadCheckpoints(String taskId) =>
-      _inner.loadCheckpoints(taskId);
-
-  @override
-  Future<void> compactCompletedBefore(int maxRetainedCompleted) =>
-      _inner.compactCompletedBefore(maxRetainedCompleted);
 }
 
 final class _WorldResult {
