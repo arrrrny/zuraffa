@@ -119,7 +119,16 @@ void main() {
           targetsPerSeller: 4,
         );
 
-        await expectLater(scenario.run(clock), throwsA(isA<StateError>()));
+        await expectLater(
+          scenario.run(clock),
+          throwsA(
+            isA<StateError>().having(
+              (error) => error.message,
+              'message',
+              contains('simulated process kill mid-publish'),
+            ),
+          ),
+        );
 
         final inFlight = await idempotency.load('publish:acme/sku-4');
         expect(
