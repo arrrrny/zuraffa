@@ -40,7 +40,6 @@ ZfaSyncOutbox<Listing, Object> newOutbox([ZfaOutboxStorage? storage]) {
     codec: zfaDescriptorOutboxCodec<Listing, Object>(
       Listing.descriptor,
       patchFromWire: ListingPatch.fromWire,
-      keyFromWire: (wire) => zfaDecodePrincipalKey(Listing.descriptor, wire),
     ),
   );
 }
@@ -237,7 +236,8 @@ void main() {
       );
       final wire = zfaEncodePrincipalKey(Listing.descriptor, key);
       final decoded = zfaDecodePrincipalKey(Listing.descriptor, wire);
-      expect(decoded.valueOrNull, key);
+      // The kernel answers the generated key record, not the components map.
+      expect(decoded.valueOrNull, listing('acme', 'sku-1').principalKey);
     });
 
     test('the store addresses one row for two equal key maps', () {

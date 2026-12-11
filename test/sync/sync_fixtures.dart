@@ -1,4 +1,3 @@
-import 'package:zorphy_annotation/zorphy_annotation.dart';
 import 'package:zuraffa/zuraffa.dart';
 import 'package:zuraffa_core/durable.dart';
 
@@ -15,19 +14,23 @@ const String listingEntity = 'Listing';
 /// The coordinator key of the Workout outbox.
 const String workoutEntity = 'Workout';
 
-/// The canonical text of a composite Listing key: `sellerId/sku`.
-String listingKeyWire(Map<String, Object?> wire) =>
-    '${wire['sellerId']}/${wire['sku']}';
-
 /// The enqueue key for a Listing: the kernel encodes a composite key map.
 Map<String, Object?> listingKey(String sellerId, String sku) =>
     <String, Object?>{'sellerId': sellerId, 'sku': sku};
 
+/// The generated key record a composite Listing identity decodes to.
+///
+/// `zuraffa_core#276` makes the descriptor the outbox's single key codec, so a
+/// decoded composite key is this record (structural equality), not the
+/// components map the canonical-string workaround existed for.
+ListingKey listingKeyIdentity(String sellerId, String sku) =>
+    (sellerId: sellerId, sku: sku);
+
 /// An outbox over the composite-key [Listing] fixture.
 ///
-/// Its decoded key is the canonical [listingKeyWire] text rather than a fresh
-/// map: Dart map equality is identity, so a decoded map instance would never
-/// match a remote map keyed by an equal-but-distinct map.
+/// The descriptor is the single key codec: a composite key decodes to its
+/// generated key record, whose structural equality is what makes a remote map
+/// keyed by an equal-but-distinct record match.
 ZfaSyncOutbox<Listing, Object> newListingOutbox({
   ZfaOutboxStorage? storage,
   ZfaConflictStrategy conflictStrategy = ZfaConflictStrategy.failOnConflict,
@@ -37,19 +40,6 @@ ZfaSyncOutbox<Listing, Object> newListingOutbox({
     codec: zfaDescriptorOutboxCodec<Listing, Object>(
       Listing.descriptor,
       patchFromWire: ListingPatch.fromWire,
-      // The composite key decodes to a canonical string so a remote map keyed
-      // by the same text matches the outbox's decoded key (Dart map equality
-      // is identity, so two decoded map instances would never match).
-      keyFromWire: (wire) {
-        final decoded = zfaDecodePrincipalKey(Listing.descriptor, wire);
-        if (decoded is BoundaryOk<Object>) {
-          final value = decoded.value;
-          if (value is Map<String, Object?>) {
-            return BoundaryOk<Object>(listingKeyWire(value));
-          }
-        }
-        return decoded;
-      },
     ),
     conflictStrategy: conflictStrategy,
     createdAtMillis: () => syncNowMillis,

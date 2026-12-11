@@ -55,7 +55,7 @@ void main() {
         final listingOutbox = newListingOutbox();
         final listingTransport = InMemorySyncTransport<Listing, Object>(
           remote: <Object, ZorphyPatch<Listing>>{
-            's1/a': ListingPatch().withTitle('remote'),
+            listingKeyIdentity('s1', 'a'): ListingPatch().withTitle('remote'),
           },
         );
         final workoutOutbox = newWorkoutOutbox();
@@ -121,7 +121,7 @@ void main() {
       final outbox = newListingOutbox();
       final transport = InMemorySyncTransport<Listing, Object>(
         remote: <Object, ZorphyPatch<Listing>>{
-          's1/a': ListingPatch().withTitle('remote'),
+          listingKeyIdentity('s1', 'a'): ListingPatch().withTitle('remote'),
         },
       );
       await outbox.enqueue(
@@ -146,7 +146,7 @@ void main() {
       await coordinator.tick();
 
       final reaction = reactions.single;
-      expect(reaction.key, 's1/a');
+      expect(reaction.key, listingKeyIdentity('s1', 'a'));
       expect(
         reaction.local
             .apply(
