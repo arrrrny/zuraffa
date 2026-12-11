@@ -261,15 +261,21 @@ gate_consumer() {
 
 gate_verify() {
   echo "== verify: the committed facade is byte-identical to the emit =="
-  local core_version core_barrel scratch
+  local core_version core_barrel scratch codegen_version
   core_version="$(awk '/^  zuraffa_core:/{found=1} found&&/version:/{gsub(/"/,"",$2); print $2; exit}' "$ROOT/pubspec.lock")"
   [ -n "$core_version" ] || { echo "self-host verify: FAIL — no zuraffa_core in pubspec.lock" >&2; return 1; }
   core_barrel="${PUB_CACHE:-$HOME/.pub-cache}/hosted/pub.dev/zuraffa_core-$core_version/lib/zuraffa_core.dart"
   [ -f "$core_barrel" ] || { echo "self-host verify: FAIL — no core barrel at $core_barrel (run dart pub get)" >&2; return 1; }
 
+  # Activate the resolver's PIN, not whatever happens to be globally active:
+  # the emitter that verifies the facade must be the one the facade was built
+  # with (tool/zfa_self_host_gate/pubspec.yaml).
+  codegen_version="$(awk '/^  zuraffa_codegen:/{print $2}' "$ROOT/tool/zfa_self_host_gate/pubspec.yaml")"
+  [ -n "$codegen_version" ] || { echo "self-host verify: FAIL — no zuraffa_codegen pin in tool/zfa_self_host_gate/pubspec.yaml" >&2; return 1; }
+
   scratch="$(mktemp -d)"
-  dart pub global activate "$SELF_HOST_GATE_PACKAGE" >/dev/null 2>&1 || {
-    echo "self-host verify: FAIL — cannot activate $SELF_HOST_GATE_PACKAGE" >&2
+  dart pub global activate "$SELF_HOST_GATE_PACKAGE" "$codegen_version" >/dev/null 2>&1 || {
+    echo "self-host verify: FAIL — cannot activate $SELF_HOST_GATE_PACKAGE $codegen_version" >&2
     rm -rf "$scratch"; return 1
   }
   ( cd "$ROOT" && dart pub global run "$SELF_HOST_GATE_PACKAGE:zfa" self-host emit \
