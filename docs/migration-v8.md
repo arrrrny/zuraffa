@@ -6,7 +6,7 @@
 `package:get_it/get_it.dart`, and `get_it` is no longer a dependency of
 `zuraffa` (v7 depended on `get_it: ^9.2.1` and re-exported it from the barrel).
 A consumer that resolves `GetIt` through the zuraffa barrel stops compiling on
-the 8 line with `Undefined class 'GetIt'`.
+the v8 line with `Undefined class 'GetIt'`.
 
 ### Replacement
 
