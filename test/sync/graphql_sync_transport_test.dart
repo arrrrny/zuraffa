@@ -1,0 +1,188 @@
+import 'package:test/test.dart';
+import 'package:zorphy_annotation/zorphy_annotation.dart';
+import 'package:zuraffa/zuraffa.dart';
+import 'package:zuraffa_core/runtime.dart';
+
+import '../repository/fixtures/domain/entities/workout/workout.dart';
+
+GraphQLSyncTransport<Workout, String> _transport(
+  Future<Map<String, Object?>> Function(
+    String document,
+    Map<String, Object?> variables,
+  )
+  execute, {
+  String fetchDocument = 'query SyncPull { syncPull }',
+  String pushDocument =
+      r'mutation SyncPush($batch: JSON) { syncPush(batch: $batch) }',
+}) {
+  return GraphQLSyncTransport<Workout, String>(
+    execute,
+    fetchDocument: fetchDocument,
+    pushDocument: pushDocument,
+    encodePatch: (patch) => patch.toWire(),
+    decodePatch: (json) => _decodePatch(Map<String, Object?>.from(json as Map)),
+  );
+}
+
+/// The generated patch decoder answers a boundary result; a transport carries
+/// the decoded patch, so a test unwraps it (and fails loudly on a bad wire).
+ZorphyPatch<Workout> _decodePatch(Map<String, Object?> wire) {
+  final decoded = WorkoutPatch.fromWire(wire);
+  if (decoded is BoundaryOk<WorkoutPatch>) return decoded.value;
+  throw StateError('undecodable WorkoutPatch: $wire');
+}
+
+void main() {
+  group('GraphQLSyncTransport pull', () {
+    test('runs the fetch document and decodes syncPull', () async {
+      String? seenDocument;
+      Map<String, Object?>? seenVariables;
+      final transport = _transport((document, variables) async {
+        seenDocument = document;
+        seenVariables = variables;
+        return <String, Object?>{
+          'syncPull': <Object?>[
+            <String, Object?>{
+              'key': 'w1',
+              'patch': WorkoutPatch().withId('remote').toWire(),
+            },
+          ],
+        };
+      });
+
+      final result = await transport.remotePatches();
+
+      expect(seenDocument, 'query SyncPull { syncPull }');
+      expect(seenVariables, isEmpty);
+      final patches =
+          (result as Ok<Map<String, ZorphyPatch<Workout>>, AppFailure>).value;
+      expect(
+        patches['w1']!.apply(const Workout.fromTrusted(id: 'x')).id,
+        'remote',
+      );
+    });
+
+    test('honours a caller-supplied fetch document', () async {
+      String? seenDocument;
+      final transport = _transport((document, variables) async {
+        seenDocument = document;
+        return <String, Object?>{'syncPull': <Object?>[]};
+      }, fetchDocument: 'query Mine { mine }');
+
+      await transport.remotePatches();
+
+      expect(seenDocument, 'query Mine { mine }');
+    });
+
+    test('an executor that throws is normalized into a failure', () async {
+      final transport = _transport(
+        (document, variables) async => throw StateError('socket died'),
+      );
+
+      expect(await transport.remotePatches(), isA<Err>());
+    });
+
+    test('a non-list syncPull is a boundary failure', () async {
+      final transport = _transport(
+        (document, variables) async => <String, Object?>{'syncPull': 42},
+      );
+
+      final failure =
+          (await transport.remotePatches()
+                  as Err<Map<String, ZorphyPatch<Workout>>, AppFailure>)
+              .failure;
+      expect(failure.code, 'sync.graphql.pull');
+      expect(failure.message, 'syncPull answered a non-list payload');
+    });
+
+    test('a non-object entry is a boundary failure', () async {
+      final transport = _transport(
+        (document, variables) async => <String, Object?>{
+          'syncPull': <Object?>[42],
+        },
+      );
+
+      final failure =
+          (await transport.remotePatches()
+                  as Err<Map<String, ZorphyPatch<Workout>>, AppFailure>)
+              .failure;
+      expect(failure.code, 'sync.graphql.entry');
+    });
+
+    test('a key that does not decode to K is a boundary failure', () async {
+      final transport = _transport(
+        (document, variables) async => <String, Object?>{
+          'syncPull': <Object?>[
+            <String, Object?>{'key': 42, 'patch': <String, Object?>{}},
+          ],
+        },
+      );
+
+      final failure =
+          (await transport.remotePatches()
+                  as Err<Map<String, ZorphyPatch<Workout>>, AppFailure>)
+              .failure;
+      expect(failure.code, 'sync.graphql.key');
+    });
+  });
+
+  group('GraphQLSyncTransport push', () {
+    test('runs the push document with the encoded batch', () async {
+      String? seenDocument;
+      Map<String, Object?>? seenVariables;
+      final transport = _transport((document, variables) async {
+        seenDocument = document;
+        seenVariables = variables;
+        return <String, Object?>{};
+      });
+
+      final result = await transport.push(<String, ZorphyPatch<Workout>>{
+        'w1': WorkoutPatch().withId('local'),
+      });
+
+      expect(result, isA<Ok<void, AppFailure>>());
+      expect(seenDocument, contains('syncPush'));
+      final batch = seenVariables!['batch']! as List;
+      final entry = Map<String, Object?>.from(batch.single as Map);
+      expect(entry['key'], 'w1');
+      expect((entry['patch'] as Map)['id'], 'local');
+    });
+
+    test('honours a caller-supplied push document', () async {
+      String? seenDocument;
+      final transport = _transport((document, variables) async {
+        seenDocument = document;
+        return <String, Object?>{};
+      }, pushDocument: 'mutation Mine { mine }');
+
+      await transport.push(<String, ZorphyPatch<Workout>>{
+        'w1': WorkoutPatch().withId('local'),
+      });
+
+      expect(seenDocument, 'mutation Mine { mine }');
+    });
+
+    test('an executor that throws is normalized into a failure', () async {
+      final transport = _transport(
+        (document, variables) async => throw StateError('socket died'),
+      );
+
+      expect(
+        await transport.push(<String, ZorphyPatch<Workout>>{
+          'w1': WorkoutPatch().withId('local'),
+        }),
+        isA<Err>(),
+      );
+    });
+  });
+
+  group('GraphQLSyncTransport ownership', () {
+    test('close completes: the injected executor owns its transport', () async {
+      final transport = _transport(
+        (document, variables) async => <String, Object?>{},
+      );
+
+      await expectLater(transport.close(), completes);
+    });
+  });
+}
