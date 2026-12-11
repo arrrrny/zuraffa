@@ -6,6 +6,12 @@ import 'package:zuraffa/zuraffa.dart';
 void main() {
   final root = Directory.current.path;
   final syncDir = Directory('$root/lib/src/sync');
+  if (!syncDir.existsSync()) {
+    fail(
+      'emitted_sync_axis_test must run from the zuraffa package root: '
+      'no lib/src/sync under $root',
+    );
+  }
   final sources =
       syncDir
           .listSync()

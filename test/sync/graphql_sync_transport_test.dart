@@ -14,13 +14,16 @@ GraphQLSyncTransport<Workout, String> _transport(
   String fetchDocument = 'query SyncPull { syncPull }',
   String pushDocument =
       r'mutation SyncPush($batch: JSON) { syncPush(batch: $batch) }',
+  ZorphyPatch<Workout> Function(Object? json)? decodePatch,
 }) {
   return GraphQLSyncTransport<Workout, String>(
     execute,
     fetchDocument: fetchDocument,
     pushDocument: pushDocument,
     encodePatch: (patch) => patch.toWire(),
-    decodePatch: (json) => _decodePatch(Map<String, Object?>.from(json as Map)),
+    decodePatch:
+        decodePatch ??
+        (json) => _decodePatch(Map<String, Object?>.from(json as Map)),
   );
 }
 
@@ -123,6 +126,21 @@ void main() {
                   as Err<Map<String, ZorphyPatch<Workout>>, AppFailure>)
               .failure;
       expect(failure.code, 'sync.graphql.key');
+    });
+
+    test('a throwing patch decoder escapes as an exception', () async {
+      final transport = _transport(
+        (document, variables) async => <String, Object?>{
+          'syncPull': <Object?>[
+            <String, Object?>{'key': 'w1', 'patch': <String, Object?>{}},
+          ],
+        },
+        decodePatch: (_) => throw StateError('undecodable patch'),
+      );
+
+      // The decoder runs outside the transport's try/catch, so a throw is not
+      // normalized into an Err; this pins the current boundary behavior.
+      await expectLater(transport.remotePatches(), throwsStateError);
     });
   });
 

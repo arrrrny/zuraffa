@@ -11,14 +11,19 @@ import '../repository/fixtures/domain/entities/workout/workout.dart';
 
 final Uri _base = Uri.parse('https://api.example.com/');
 
-HttpJsonSyncTransport<Workout, String> _transport(http.Client client) {
+HttpJsonSyncTransport<Workout, String> _transport(
+  http.Client client, {
+  ZorphyPatch<Workout> Function(Object? json)? decodePatch,
+}) {
   return HttpJsonSyncTransport<Workout, String>(
     _base,
     'sync/workout',
     client: client,
     encodeKey: (key) => key,
     encodePatch: (patch) => patch.toWire(),
-    decodePatch: (json) => _decodePatch(Map<String, Object?>.from(json as Map)),
+    decodePatch:
+        decodePatch ??
+        (json) => _decodePatch(Map<String, Object?>.from(json as Map)),
   );
 }
 
@@ -90,13 +95,22 @@ void main() {
       expect(failure.isRetryable, isTrue);
     });
 
-    test('a 204 no-content status is accepted as success', () async {
-      final transport = _transport(
-        MockClient((request) async => http.Response('[]', 204)),
-      );
+    test(
+      'a 204 no-content status passes the status gate but has no body',
+      () async {
+        final transport = _transport(
+          MockClient((request) async => http.Response('', 204)),
+        );
 
-      expect(await transport.remotePatches(), isA<Ok>());
-    });
+        // A real 204 carries no content, so the status check accepts it and
+        // the body decode is what fails; this pins the actual behavior.
+        final failure =
+            (await transport.remotePatches()
+                    as Err<Map<String, ZorphyPatch<Workout>>, AppFailure>)
+                .failure;
+        expect(failure.code, 'sync.pull.body');
+      },
+    );
 
     test('invalid JSON is a boundary failure, never a throw', () async {
       final transport = _transport(
@@ -175,6 +189,24 @@ void main() {
       final result = await transport.remotePatches();
 
       expect(result, isA<Err>());
+    });
+
+    test('a throwing patch decoder escapes as an exception', () async {
+      final transport = _transport(
+        MockClient(
+          (request) async => http.Response(
+            jsonEncode(<Object?>[
+              <String, Object?>{'key': 'w1', 'patch': <String, Object?>{}},
+            ]),
+            200,
+          ),
+        ),
+        decodePatch: (_) => throw StateError('undecodable patch'),
+      );
+
+      // The decoder runs outside the transport's try/catch, so a throw is not
+      // normalized into an Err; this pins the current boundary behavior.
+      await expectLater(transport.remotePatches(), throwsStateError);
     });
   });
 

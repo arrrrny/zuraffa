@@ -249,7 +249,9 @@ void main() {
 
         final report = await coordinator.tick();
 
-        expect(report.entries[workoutEntity]!.outcome, ZfaSyncOutcome.deferred);
+        final surfaced = report.entries[workoutEntity]!;
+        expect(surfaced.outcome, ZfaSyncOutcome.deferred);
+        expect(surfaced.failure!.code, 'test.bad');
         final entry = (await storage.readPending()).single;
         expect(entry.attemptCount, 0);
         expect(entry.nextRetryAtMillis, isNull);
@@ -258,7 +260,7 @@ void main() {
     );
 
     test(
-      'an outbox with nothing due is reported empty without a pull',
+      'an outbox with nothing due is reported empty and pushes nothing',
       () async {
         final storage = InMemoryOutboxStorage();
         final outbox = newWorkoutOutbox(storage: storage);
@@ -288,7 +290,8 @@ void main() {
         expect(report.entries[workoutEntity]!.outcome, ZfaSyncOutcome.empty);
         expect(report.entries[workoutEntity]!.delivered, 0);
         // The kernel reads the remote before it pages the due queue, so the pull
-        // happens; nothing resolved is pushed.
+        // happens exactly once; nothing resolved is pushed.
+        expect(transport.pullCount, 1);
         expect(transport.pushed, isEmpty);
         await coordinator.close();
       },
@@ -314,31 +317,30 @@ void main() {
       }
       final coordinator = ZfaSyncCoordinator(_workers(workers), concurrency: 2);
       final gates = <Completer<void>>[];
-      var active = 0;
-      var maxActive = 0;
+      var maxInFlight = 0;
       // The transports record admission; the coordinator's pool is what bounds
-      // it. Collect every gate as it appears and release one at a time.
+      // it. Collect every gate as it appears and release one at a time,
+      // sampling the in-flight drains from the transports themselves.
       final tick = coordinator.tick();
       for (var released = 0; released < 3; released++) {
         while (gates.length <= released) {
           await Future<void>.delayed(Duration.zero);
           for (final transport in transports) {
             for (final gate in transport.gates) {
-              if (!gates.contains(gate)) {
-                gates.add(gate);
-                active++;
-                if (active > maxActive) maxActive = active;
-              }
+              if (!gates.contains(gate)) gates.add(gate);
             }
           }
+          final inFlight = transports
+              .where((transport) => transport.active > 0)
+              .length;
+          if (inFlight > maxInFlight) maxInFlight = inFlight;
         }
         gates[released].complete();
-        active--;
         await Future<void>.delayed(Duration.zero);
       }
       final report = await tick;
 
-      expect(maxActive, 2);
+      expect(maxInFlight, 2);
       expect(report.entries.length, 3);
       await coordinator.close();
     });
