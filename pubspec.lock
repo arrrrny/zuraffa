@@ -41,38 +41,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.2"
-  build:
-    dependency: transitive
-    description:
-      name: build
-      sha256: "50df3d1558953a0d936401c1687cc41dbc039f9132f538c7bcb2aac2a580ae7f"
-      url: "https://pub.dev"
-    source: hosted
-    version: "5.0.0"
-  built_collection:
-    dependency: transitive
-    description:
-      name: built_collection
-      sha256: "68c430bce63c47a00d7c978545777d2f6315bb1dbbb098d4f60cfd3148b8bc61"
-      url: "https://pub.dev"
-    source: hosted
-    version: "6.0.0"
-  built_value:
-    dependency: transitive
-    description:
-      name: built_value
-      sha256: c909bcf7b192256e8dc710efb11df369fdf069aa4f0615f49371d00eb0d7679f
-      url: "https://pub.dev"
-    source: hosted
-    version: "8.13.1"
-  characters:
-    dependency: transitive
-    description:
-      name: characters
-      sha256: faf38497bda5ead2a8c7615f4f7939df04333478bf32e4173fcb06d428b5716b
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.4.1"
   cli_config:
     dependency: transitive
     description:
@@ -89,22 +57,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.6.2"
-  clock:
-    dependency: transitive
-    description:
-      name: clock
-      sha256: e51d50bca3217c9a9fa2b41a30e4a38971133f5f9ec7a3d57bae095007f1d28e
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.1.3"
-  code_builder:
-    dependency: transitive
-    description:
-      name: code_builder
-      sha256: "811709c1badd02fc054039a13f66e0db1961865f9a314175f68c3eaeebec786f"
-      url: "https://pub.dev"
-    source: hosted
-    version: "4.13.0"
   collection:
     dependency: transitive
     description:
@@ -137,22 +89,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.8"
-  dart_style:
-    dependency: transitive
-    description:
-      name: dart_style
-      sha256: a0e4f65339b31eb6a9e6a12e14b4682a48d46fbc54a82f4a702396fbdbac63a7
-      url: "https://pub.dev"
-    source: hosted
-    version: "3.1.14"
-  dartx:
-    dependency: transitive
-    description:
-      name: dartx
-      sha256: "8b25435617027257d43e6508b5fe061012880ddfdaa75a71d607c3de2a13d244"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.2.0"
   ffi:
     dependency: transitive
     description:
@@ -305,14 +241,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.1"
-  quiver:
-    dependency: transitive
-    description:
-      name: quiver
-      sha256: ea0b925899e64ecdfbf9c7becb60d5b50e706ade44a85b2363be2a22d88117d2
-      url: "https://pub.dev"
-    source: hosted
-    version: "3.2.2"
   shelf:
     dependency: transitive
     description:
@@ -345,14 +273,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.0"
-  source_gen:
-    dependency: transitive
-    description:
-      name: source_gen
-      sha256: "833ea7d15b5be79949d3d6c077da0267a0bd93c16897b36a771395a91e63086e"
-      url: "https://pub.dev"
-    source: hosted
-    version: "4.3.1"
   source_map_stack_trace:
     dependency: transitive
     description:
@@ -441,14 +361,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.6.21"
-  time:
-    dependency: transitive
-    description:
-      name: time
-      sha256: "46187cf30bffdab28c56be9a63861b36e4ab7347bf403297595d6a97e10c789f"
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.1.6"
   typed_data:
     dependency: transitive
     description:
@@ -521,26 +433,21 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.1.4"
-  zorphy:
-    dependency: "direct overridden"
-    description:
-      path: "/Users/arrrrny/Developer/zorphy/zorphy"
-      relative: false
-    source: path
-    version: "3.5.0"
   zorphy_annotation:
     dependency: "direct main"
     description:
-      path: "/Users/arrrrny/Developer/zorphy/zorphy_annotation"
-      relative: false
-    source: path
+      name: zorphy_annotation
+      sha256: "4409e7bc25f8be948b6a4c71790d52904a3253b3e48135662c130ecb259f0f18"
+      url: "https://pub.dev"
+    source: hosted
     version: "3.5.0"
   zuraffa_core:
     dependency: "direct main"
     description:
-      path: "/Users/arrrrny/Developer/zuraffa_core"
-      relative: false
-    source: path
+      name: zuraffa_core
+      sha256: d7b9c9aeb81e21d5196c5609a55f6de435c1c65c667fd488656c04881da02837
+      url: "https://pub.dev"
+    source: hosted
     version: "8.0.0-dev.25"
 sdks:
   dart: ">=3.13.0 <4.0.0"
