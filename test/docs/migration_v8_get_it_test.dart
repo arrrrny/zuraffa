@@ -13,14 +13,23 @@ void main() {
   final changelog = File('CHANGELOG.md').readAsStringSync();
 
   test('the v8 migration guide documents the get_it removal', () {
-    expect(migration, contains('get_it'));
-    expect(migration, contains('GetIt'));
-    expect(migration, contains('ZfaContainer'));
+    // Anchor on the removal section itself. Bare tokens like `get_it` and
+    // `ZfaContainer` appear in unrelated parts of a long guide, so they can
+    // stay green after this section is deleted.
+    expect(migration, contains('## Removed in v8: `GetIt` from the barrel'));
     expect(migration, contains('GetItContainerAdapter'));
+    expect(migration, contains("Undefined class 'GetIt'"));
   });
 
   test('the release notes record the get_it breaking change', () {
-    expect(changelog, contains('get_it'));
-    expect(changelog, contains('ZfaContainer'));
+    // The (#2414) entry is the one that must not be dropped; `ZfaContainer`
+    // alone also appears in other changelog entries.
+    expect(
+      changelog,
+      contains(
+        '`GetIt` is no longer exported and `get_it` is no longer a dependency',
+      ),
+    );
+    expect(changelog, contains('(#2414)'));
   });
 }
