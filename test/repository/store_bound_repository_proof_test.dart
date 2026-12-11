@@ -386,9 +386,8 @@ void main() {
       expect(await outbox.pendingCount, 1);
 
       // The queued patch is the delta, not the whole entity.
-      final drain = (await outbox.resolve(
-        <Object, ZorphyPatch<Listing>>{},
-      )).valueOrNull!;
+      final drain = (await outbox.resolve(<Object, ZorphyPatch<Listing>>{}))
+          .valueOrNull!;
       final wire = drain.patches.values.single.toWire();
       expect(wire.keys, <String>['title']);
       expect(wire['title'], 'renamed');

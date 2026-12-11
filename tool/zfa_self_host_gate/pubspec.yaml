@@ -38,4 +38,4 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen: 8.0.0-dev.22
+  zuraffa_codegen: 8.0.0-dev.23
