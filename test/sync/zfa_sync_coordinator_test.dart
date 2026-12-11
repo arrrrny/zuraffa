@@ -259,43 +259,37 @@ void main() {
       },
     );
 
-    test(
-      'an outbox with nothing due is reported empty and pushes nothing',
-      () async {
-        final storage = InMemoryOutboxStorage();
-        final outbox = newWorkoutOutbox(storage: storage);
-        await outbox.enqueue(
-          'w1',
-          WorkoutPatch().withId('local'),
-          requestId: 'r1',
-        );
-        await storage.stampAttempt(
-          <String>[(await storage.readPending()).single.entryId],
-          attemptDelta: 1,
-          nextRetryAtMillis: syncNowMillis + 1000,
-          lastError: 'earlier failure',
-        );
-        final transport = InMemorySyncTransport<Workout, String>();
-        final coordinator = ZfaSyncCoordinator(
-          _workers(<String, ZfaSyncWorker<ZorphyEntityBase<Object?>, Object?>>{
-            workoutEntity: newWorkoutWorker(
-              outbox: outbox,
-              transport: transport,
-            ),
-          }),
-        );
+    test('an outbox with nothing due is reported empty and pushes nothing', () async {
+      final storage = InMemoryOutboxStorage();
+      final outbox = newWorkoutOutbox(storage: storage);
+      await outbox.enqueue(
+        'w1',
+        WorkoutPatch().withId('local'),
+        requestId: 'r1',
+      );
+      await storage.stampAttempt(
+        <String>[(await storage.readPending()).single.entryId],
+        attemptDelta: 1,
+        nextRetryAtMillis: syncNowMillis + 1000,
+        lastError: 'earlier failure',
+      );
+      final transport = InMemorySyncTransport<Workout, String>();
+      final coordinator = ZfaSyncCoordinator(
+        _workers(<String, ZfaSyncWorker<ZorphyEntityBase<Object?>, Object?>>{
+          workoutEntity: newWorkoutWorker(outbox: outbox, transport: transport),
+        }),
+      );
 
-        final report = await coordinator.tick();
+      final report = await coordinator.tick();
 
-        expect(report.entries[workoutEntity]!.outcome, ZfaSyncOutcome.empty);
-        expect(report.entries[workoutEntity]!.delivered, 0);
-        // The kernel reads the remote before it pages the due queue, so the pull
-        // happens exactly once; nothing resolved is pushed.
-        expect(transport.pullCount, 1);
-        expect(transport.pushed, isEmpty);
-        await coordinator.close();
-      },
-    );
+      expect(report.entries[workoutEntity]!.outcome, ZfaSyncOutcome.empty);
+      expect(report.entries[workoutEntity]!.delivered, 0);
+      // The kernel reads the remote before it pages the due queue, so the pull
+      // happens exactly once; nothing resolved is pushed.
+      expect(transport.pullCount, 1);
+      expect(transport.pushed, isEmpty);
+      await coordinator.close();
+    });
 
     test('a tick never admits more drains than the pool width', () async {
       final transports = <_GatedTransport<Workout, String>>[];
