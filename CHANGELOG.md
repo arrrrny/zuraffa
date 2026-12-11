@@ -1,3 +1,13 @@
+## [8.0.0-dev.26] - 2026-12-11
+
+### Changed
+
+- Re-emitted against `zuraffa_core 8.0.0-dev.26` with `zuraffa_codegen
+  8.0.0-dev.26`, and the self-host gate now activates that generator, so
+  `verify --strict` compares the committed facade against the emitter that
+  produced it instead of a three-releases-old pin.
+- `zorphy_annotation` moves to `^3.6.0`.
+
 ## [8.0.0-dev.24] - 2026-12-11
 
 ### Added
