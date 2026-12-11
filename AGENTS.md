@@ -175,7 +175,10 @@ scripts/zfa <command>                    # the zfa CLI (compiled, no JIT)
   `-j 1` and refuses a parallel request (package:test lets a CLI `-j` override
   the configured concurrency SILENTLY). 15+ fast-lane suites still read the
   process-global `Directory.current`, so `-j 2` reintroduces cross-suite CWD
-  contamination (#1994/#2221). Do NOT pass `-j 2` to `dart test` here.
+  contamination (#1994/#2221). Do NOT pass `-j 2` to `dart test` here. This
+  bullet takes precedence over the fleet `test-concurrency` block below: its
+  `dart test -j 2` example is the fleet-wide default, and this repo's fast
+  tier is serial.
 - `dart analyze` at the repo root also reports pre-existing issues in
   `specs/**/tdd/red_repro.dart` (a spec red-repro artifact) and in dead
   `scripts/` helpers. They are outside this package's surface: do not "fix"
