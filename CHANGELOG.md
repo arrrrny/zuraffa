@@ -1,3 +1,28 @@
+## [8.0.0-dev.23] - 2026-12-11
+
+### Added
+
+- **The container holds the store adapter and the sync outbox (#393).**
+  `ZfaContainer` gains `registerStoreAdapter` / `storeAdapter` and
+  `registerSyncOutbox` / `syncOutbox`, and the per-entity registration files the
+  `repository` step emits route through them, so an app resolves one adapter and
+  one outbox per entity type instead of constructing them in its composition
+  root. These are the three members the v8 spike's generated DI needed and the
+  published dev.22 facade did not carry.
+- **The durable testing doubles (#391).** `package:zuraffa_testing` re-exports
+  the fault-injecting task / journal / outbox / idempotency storages,
+  `LeaseStealer` and `RefreshCycleProof`, so a durable test injects the failure
+  it needs without a per-entity fake.
+
+### Changed
+
+- **On the fleet's dev.23 line.** `zuraffa_core: 8.0.0-dev.23` (exact pin) and
+  `zorphy_annotation: ^3.3.7`.
+- **The facade is re-emitted, not edited.** 40 files move to their
+  `zuraffa_codegen 8.0.0-dev.23` output; `zfa self-host verify --strict` reports
+  the committed tree byte-identical to its emitter.
+- **The self-host gate pins codegen 8.0.0-dev.23.**
+
 ## [8.0.0-dev.22] - 2026-12-11
 
 ### Changed

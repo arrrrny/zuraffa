@@ -1,12 +1,23 @@
 import 'dart:io';
 
 import 'package:test/test.dart';
-import 'package:zorphy_annotation/zorphy_annotation.dart';
 import 'package:zuraffa/zuraffa.dart';
 import 'package:zuraffa_core/durable.dart';
 
 /// A marker-only entity, enough to parameterize [ZfaStoreAdapter].
 final class _ProbeEntity implements ZorphyEntityBase<Object> {}
+
+/// The descriptor stub the container keys a registered adapter by: it reads
+/// only `typeName`, and the probe entity carries no schema of its own.
+final class _ProbeDescriptor implements ZorphyEntityDescriptor<_ProbeEntity> {
+  const _ProbeDescriptor();
+
+  @override
+  String get typeName => 'Probe';
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// A store adapter that counts its [load] calls and answers a fixed batch.
 ///
@@ -18,6 +29,9 @@ final class _HydrationAdapter implements ZfaStoreAdapter<_ProbeEntity> {
   final List<_ProbeEntity> _entities;
   final AppFailure? failure;
   int loads = 0;
+
+  @override
+  ZorphyEntityDescriptor<_ProbeEntity> get descriptor => const _ProbeDescriptor();
 
   @override
   Future<Result<List<_ProbeEntity>, AppFailure>> load() async {
