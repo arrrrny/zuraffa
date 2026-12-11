@@ -4,9 +4,8 @@
 // with a newer core whose interface it does not implement, and the failure
 // is a COMPILE error in the consumer, not an analyze finding here. This
 // suite pins the invariant: the locked core version equals every emitted
-// facade file's `source:zuraffa_core@` stamp under `lib/` (files emitted
-// outside it, such as `test/smoke_test.dart`, are re-emitted by
-// zuraffa_codegen and are not scanned here), and the declared constraint is
+// file's `source:zuraffa_core@` stamp anywhere in the tree (hidden
+// directories and build outputs are skipped), and the declared constraint is
 // the locked core exactly (no caret, range or `any` that can drift onto the
 // next dev release).
 import 'dart:io';
@@ -31,16 +30,27 @@ void main() {
     fail('pubspec.lock zuraffa_core entry has no version line');
   }
 
-  /// The core version(s) the committed facade under `lib/` was emitted from,
-  /// read from the `proof.v2` stamp every emitted facade file carries.
+  /// The core version(s) the committed tree was emitted from, read from the
+  /// `proof.v2` stamp every codegen-emitted file carries.
   Set<String> emittedCoreVersions() {
     final stamp = RegExp(r'source:zuraffa_core@([0-9A-Za-z.+-]+)');
     final versions = <String>{};
-    for (final entity in Directory('$root/lib').listSync(recursive: true)) {
-      if (entity is! File || !entity.path.endsWith('.dart')) continue;
-      final match = stamp.firstMatch(entity.readAsStringSync());
-      if (match != null) versions.add(match.group(1)!);
+    void scan(Directory dir) {
+      for (final entity in dir.listSync()) {
+        final name = entity.path.split(Platform.pathSeparator).last;
+        if (entity is Directory) {
+          // Build outputs and hidden directories (.dart_tool, .git, ...)
+          // hold no committed source.
+          if (name.startsWith('.') || name == 'build') continue;
+          scan(entity);
+        } else if (entity is File && entity.path.endsWith('.dart')) {
+          final match = stamp.firstMatch(entity.readAsStringSync());
+          if (match != null) versions.add(match.group(1)!);
+        }
+      }
     }
+
+    scan(Directory(root));
     expect(
       versions,
       isNotEmpty,
