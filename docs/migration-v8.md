@@ -1,5 +1,42 @@
 # v7 → v8 Migration Codemod
 
+## Removed in v8: `GetIt` from the barrel (issue [#2414](https://github.com/arrrrny/zuraffa/issues/2414))
+
+`package:zuraffa/zuraffa.dart` no longer re-exports
+`package:get_it/get_it.dart`, and `get_it` is no longer a dependency of
+`zuraffa` (v7 depended on `get_it: ^9.2.1` and re-exported it from the barrel).
+A consumer that resolves `GetIt` through the zuraffa barrel stops compiling on
+the 8 line with `Undefined class 'GetIt'`.
+
+### Replacement
+
+The v8 DI surface is the container, not the service locator:
+
+- **`ZfaContainer`** (`lib/src/di/zfa_container.dart`) holds the type registry,
+  the store, the sync outbox and the reaction bus, and owns the per-entity
+  store-adapter / sync-outbox registrations.
+- **`GetItContainerAdapter`** (`lib/src/di/get_it_container_adapter.dart`)
+  adapts a `ZfaContainer` to GetIt-shaped accessors (`store`, `registry`,
+  `outboxStorage`, `reactionBus`) for code written against GetIt.
+- **`ZuraffaBootstrap.run(...)`** builds the container from your descriptors and
+  persistence descriptor and exposes it as `bootstrap.container`; register use
+  cases through `bootstrap.registerUseCase(...)`.
+
+```dart
+final result = await ZuraffaBootstrap.run(
+  descriptors: <ZorphyEntityDescriptor>[Listing.descriptor],
+  persistence: InMemoryPersistenceDescriptor(),
+);
+final bootstrap = result.valueOrNull!;
+final container = bootstrap.container;
+final adapter = GetItContainerAdapter(container); // GetIt-shaped accessors
+```
+
+If you still want the `GetIt` service locator, add `get_it` to your own
+`pubspec.yaml` and import `package:get_it/get_it.dart` directly; zuraffa no
+longer provides it transitively.
+
+
 Issue [#2168](https://github.com/arrrrny/zuraffa/issues/2168) (ZFA-021) ships a
 compilable v7→v8 migration codemod and a representative upgrade corpus. The
 deliverable is **not** token renaming: a representative v7 application is
