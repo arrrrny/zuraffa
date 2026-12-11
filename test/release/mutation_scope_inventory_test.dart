@@ -18,14 +18,18 @@ bool _exists(String path) =>
     File('$_root/$path').existsSync() || Directory('$_root/$path').existsSync();
 
 /// The `<file>` targets the manifest lists.
-Set<String> scopeTargets(String xml) => RegExp(
-  r'<file>([^<]+)</file>',
-).allMatches(xml).map((match) => match.group(1)!.trim()).toSet();
+Set<String> scopeTargets(String xml) =>
+    RegExp(r'<file>([^<]+)</file>')
+        .allMatches(xml)
+        .map((match) => match.group(1)!.trim())
+        .toSet();
 
 /// Every `<command>` body in the manifest.
-List<String> commandTexts(String xml) => RegExp(
-  r'<command[^>]*>([^<]*)</command>',
-).allMatches(xml).map((match) => match.group(1)!.trim()).toList();
+List<String> commandTexts(String xml) =>
+    RegExp(r'<command[^>]*>([^<]*)</command>')
+        .allMatches(xml)
+        .map((match) => match.group(1)!.trim())
+        .toList();
 
 /// True when a test-command token names a filesystem path: it carries a
 /// separator, is the `test` directory itself, or ends in `.dart`.
@@ -34,10 +38,11 @@ bool _namesPath(String token) =>
     (token == 'test' || token.contains('/') || token.endsWith('.dart'));
 
 /// The filesystem paths a manifest's test commands name.
-Set<String> commandPaths(String xml) => commandTexts(xml)
-    .expand((line) => line.split(RegExp(r'\s+')))
-    .where((token) => token.isNotEmpty && _namesPath(token))
-    .toSet();
+Set<String> commandPaths(String xml) =>
+    commandTexts(xml)
+        .expand((line) => line.split(RegExp(r'\s+')))
+        .where((token) => token.isNotEmpty && _namesPath(token))
+        .toSet();
 
 /// The `<path> <mutant count>` table, comments and blank lines skipped.
 Map<String, int> weightsTable(String text) {

@@ -41,37 +41,32 @@ void main() {
       await subscription.cancel();
     });
 
-    test(
-      'rejects a send on a cancelled context before the frame is written',
-      () async {
-        final cancellation = CancellationToken()..cancel('link cancelled');
-        final link = InProcessZfaLink<int>(
-          decodeCounter,
-          context: ZfaContext.root(cancellation: cancellation),
-        );
-        final received = <ZorphyPatch<int>>[];
-        final subscription = link.patches.listen(
-          (patch) => received.add(patch),
-        );
+    test('rejects a send on a cancelled context before the frame is written', () async {
+      final cancellation = CancellationToken()..cancel('link cancelled');
+      final link = InProcessZfaLink<int>(
+        decodeCounter,
+        context: ZfaContext.root(cancellation: cancellation),
+      );
+      final received = <ZorphyPatch<int>>[];
+      final subscription = link.patches.listen((patch) => received.add(patch));
 
-        await expectLater(
-          link.send(CounterPatch(1)),
-          throwsA(
-            isA<ZfaContextAbortedException>().having(
-              (abort) => abort.failure.message,
-              'failure message',
-              'link cancelled',
-            ),
+      await expectLater(
+        link.send(CounterPatch(1)),
+        throwsA(
+          isA<ZfaContextAbortedException>().having(
+            (abort) => abort.failure.message,
+            'failure message',
+            'link cancelled',
           ),
-        );
-        // The checkpoint runs before the delegate writes, so nothing looped back.
-        await settleFor();
-        expect(received, isEmpty);
+        ),
+      );
+      // The checkpoint runs before the delegate writes, so nothing looped back.
+      await settleFor();
+      expect(received, isEmpty);
 
-        await link.close();
-        await subscription.cancel();
-      },
-    );
+      await link.close();
+      await subscription.cancel();
+    });
 
     test('rejects a send once the deadline budget has elapsed', () async {
       final link = InProcessZfaLink<int>(
