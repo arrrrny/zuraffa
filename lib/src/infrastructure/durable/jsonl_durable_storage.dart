@@ -254,6 +254,9 @@ final class JsonlDurableStorage
         ownerId: record.ownerId,
         leaseExpiresAtMillis: record.leaseExpiresAtMillis,
         status: record.status,
+        // The wait is over the moment a runner owns the task again: keeping the
+        // instant would leave an acquired task looking parked to listDueTasks.
+        nextAttemptAtMillis: null,
       );
       _tasks[record.taskId] = acquired;
       _noteTerminal(acquired);
