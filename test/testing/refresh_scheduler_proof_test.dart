@@ -32,15 +32,14 @@ void main() {
       <int>[3600000, 7200000, 10800000],
     );
     proof.expectFired(3);
-    // Three sellers fanned out per tick: exactly three intents per hour.
-    expect(intents.length, 9);
-    for (final seller in sellers) {
-      expect(
-        intents.where((intent) => intent.startsWith('$seller@')).length,
-        3,
-        reason: '$seller refreshes once per cadence tick',
-      );
-    }
+    // The instant observed INSIDE the callback is the tick's instant, not the
+    // previous one: three sellers fan out per hour, at hours 1, 2 and 3.
+    final epoch = clock.epoch.millisecondsSinceEpoch;
+    const hour = Duration.millisecondsPerHour;
+    expect(intents, <String>[
+      for (final tick in <int>[1, 2, 3])
+        for (final seller in sellers) '$seller@${epoch + tick * hour}',
+    ]);
     expect(clock.elapsed, const Duration(hours: 3));
   });
 
