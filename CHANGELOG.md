@@ -1,3 +1,17 @@
+## [8.0.0-dev.22] - 2026-12-11
+
+### Changed
+
+- **On the fleet's dev.22 line.** `zuraffa_core: 8.0.0-dev.22` (exact pin) and
+  `zorphy_annotation: ^3.3.7`.
+- **The facade is re-emitted, not edited.** 38 files move to their
+  `zuraffa_codegen 8.0.0-dev.22` output, closing the drift that had accumulated
+  since dev.21 — the committed facade and its emitter now agree, which is what
+  `zfa self-host verify --strict` asserts byte for byte.
+- **The self-host gate pins codegen 8.0.0-dev.22**, up from `8.0.0-dev.18`
+  (`zuraffa_codegen#380`): the gate had been verifying the facade with an
+  emitter three releases behind the one that produced it.
+
 ## [8.0.0-dev.21] - 2026-12-10
 
 ### Changed
