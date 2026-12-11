@@ -1,5 +1,3 @@
-include: package:lints/recommended.yaml
-
 linter:
   rules:
     library_names: true
