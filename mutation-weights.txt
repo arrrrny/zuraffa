@@ -1,0 +1,8 @@
+# Mutant-mass weights for scripts/mutation_gate.sh
+# <repo-relative path> <mutant count>
+# Measured with a census sweep (a no-op test command counts each file's
+# mutants without running a suite). Re-measure when the scope changes:
+# `mutation_test` against a scope whose <command> is `true`.
+lib/src/link/in_process_zfa_link.dart 2
+lib/src/link/isolate_zfa_link.dart 2
+lib/src/link/socket_zfa_link.dart 2

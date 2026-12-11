@@ -25,7 +25,12 @@
 #   bash scripts/mutation_gate.sh --base <ref> --head <ref> [--report <path>]
 #       [--require-report] [--scope <manifest>] [--lib-path <dir>]...
 #       [--shard <i>/<n>]
+#   bash scripts/mutation_gate.sh [--scope <manifest>] --list-scope
 #   bash scripts/mutation_gate.sh --emit-shard-config <i>/<n> <out.xml>
+#
+# `--list-scope` prints the manifest's <file> targets and exits 1 if any of
+# them (or any test path its <command> names) does not exist. A stale manifest
+# is a sweep that grades nothing, so the check fails closed.
 #
 # `--base`/`--head` default to the current branch's merge base with the default
 # branch and HEAD, so CI can call it with no arguments on a PR checkout.
@@ -50,6 +55,7 @@ HEAD="HEAD"
 REPORT="mutation-out/mutation-test.xunit.xml"
 SCOPE_FILE="mutation-scope.xml"
 REQUIRE_REPORT=0
+LIST_SCOPE=0
 LIB_PATHS_OVERRIDE=()
 SHARD_I=-1
 SHARD_N=0
@@ -89,6 +95,23 @@ scope_file_targets() {
         | sed 's:^<file>\(.*\)</file>$:\1:' || true
 }
 
+# Every <command> body in the scope manifest, one per line.
+scope_command_texts() {
+    grep -o '<command[^>]*>[^<]*</command>' "$SCOPE_FILE" \
+        | sed 's:^<command[^>]*>::; s:</command>$::' || true
+}
+
+# True when a test-command token names a filesystem path: it carries a
+# separator, is the `test` directory itself, or ends in `.dart`. Option flags
+# and their values (`-j 1`) carry none of those shapes.
+is_command_path() {
+    case "$1" in
+        -*) return 1 ;;
+        test|*/*|*.dart) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 # The shard's slice of the scope: sorted targets, entry k -> shard k % n. The
 # same partition the CI sweep uses via --emit-shard-config, so sweep and gate
 # agree by construction.
@@ -105,6 +128,7 @@ while [ $# -gt 0 ]; do
         --scope) SCOPE_FILE="$2"; shift 2 ;;
         --lib-path) LIB_PATHS_OVERRIDE+=("$2"); shift 2 ;;
         --require-report) REQUIRE_REPORT=1; shift ;;
+        --list-scope) LIST_SCOPE=1; shift ;;
         --shard) parse_shard "$2"; shift 2 ;;
         --emit-shard-config)
             parse_shard "$2"
@@ -120,6 +144,42 @@ while [ $# -gt 0 ]; do
         *) echo "mutation_gate: unknown argument: $1" >&2; exit 2 ;;
     esac
 done
+
+# --list-scope: print the scope's file targets and fail on any entry that names
+# nothing on disk. The test command's paths are checked too: a scope whose
+# <command> names a deleted suite cannot pass on unmodified code, so it is the
+# same stale-manifest failure. Existing targets are named on stdout; every
+# missing one is reported on stderr and the run exits 1.
+if [ "$LIST_SCOPE" -eq 1 ]; then
+    if [ ! -f "$SCOPE_FILE" ]; then
+        echo "mutation_gate: FAIL — mutation scope manifest is missing at $SCOPE_FILE." >&2
+        exit 1
+    fi
+    MISSING=0
+    # Capture the extraction first: a here-string discards its command
+    # substitution's exit status, so an unparseable manifest would print the
+    # FAIL line and still exit 0.
+    targets="$(scope_file_targets)" || exit 1
+    while IFS= read -r target; do
+        [ -z "$target" ] && continue
+        if [ -e "$target" ]; then
+            printf '%s\n' "$target"
+        else
+            echo "mutation_gate: FAIL — scope names a missing file: $target" >&2
+            MISSING=1
+        fi
+    done <<< "$targets"
+    while IFS= read -r command_text; do
+        [ -z "$command_text" ] && continue
+        for token in $command_text; do
+            if is_command_path "$token" && [ ! -e "$token" ]; then
+                echo "mutation_gate: FAIL — test command names a missing path: $token" >&2
+                MISSING=1
+            fi
+        done
+    done <<< "$(scope_command_texts)"
+    exit "$MISSING"
+fi
 
 # Emit a per-shard scope manifest (the full manifest minus the files this shard
 # does not own) so the CI sweep mutates exactly this shard's files. One <file>
