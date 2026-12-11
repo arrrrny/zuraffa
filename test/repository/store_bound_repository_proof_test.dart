@@ -96,6 +96,15 @@ final class FailingOnceOutboxStorage implements ZfaOutboxStorage {
 
   @override
   Future<void> compactDelivered() => _inner.compactDelivered();
+
+  @override
+  Future<String?> loadCursor() => _inner.loadCursor();
+
+  @override
+  Future<void> saveCursor(String cursor) => _inner.saveCursor(cursor);
+
+  @override
+  Future<void> clearCursor() => _inner.clearCursor();
 }
 
 /// Rows whose first read fails, so the registration's hydrate error path is

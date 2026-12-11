@@ -174,6 +174,15 @@ final class WorkoutPatch implements ZorphyPatch<Workout> {
   }
 
   @override
+  Set<String> get changedPaths {
+    final paths = <String>{};
+    for (final pointer in this.id.changedPaths) {
+      paths.add(pointer.isEmpty ? '/id' : '/id$pointer');
+    }
+    return paths;
+  }
+
+  @override
   Workout apply(covariant Workout target) {
     if (isEmpty) return target;
     return target.copyWith(
@@ -222,9 +231,10 @@ final class WorkoutPatch implements ZorphyPatch<Workout> {
 
   static WorkoutPatch diff(Workout previous, Workout next) {
     if (identical(previous, next)) return WorkoutPatch();
-    var changes = WorkoutPatch();
-    if (previous.id != next.id) changes = changes.withId(next.id);
-    return changes;
+    final patch_id = previous.id != next.id
+        ? PatchValue<String>.set(next.id)
+        : const PatchValue<String>.unchanged();
+    return WorkoutPatch(id: patch_id);
   }
 
   static ZorphyBoundaryResult<WorkoutPatch> fromWire(Map<String, Object?> raw) {
@@ -425,6 +435,28 @@ final class _WorkoutDescriptor implements ZorphySingleKeyDescriptor<Workout> {
     return null;
   }
 
+  ZorphyBoundaryResult<String> decodeKey(Map<String, Object?> key) {
+    final violations = <FieldViolation>[];
+    final c0 = key['id'];
+    if (c0 is! String) {
+      violations.add(
+        FieldViolation(
+          path: '/id',
+          expected: 'String',
+          actual: c0 == null ? 'null' : c0.runtimeType.toString(),
+          code: c0 == null ? 'missing_principal_key' : 'invalid_principal_key',
+        ),
+      );
+    }
+    if (violations.isNotEmpty) {
+      return BoundaryErr(
+        targetType: 'Workout',
+        violations: List<FieldViolation>.unmodifiable(violations),
+      );
+    }
+    return BoundaryOk(c0 as String);
+  }
+
   List<Field<Workout, Object?>> get fields {
     return [
       Field<Workout, Object?>(
@@ -433,6 +465,10 @@ final class _WorkoutDescriptor implements ZorphySingleKeyDescriptor<Workout> {
         (entity, value) => entity.copyWith(id: value as String),
       ),
     ];
+  }
+
+  List<ZorphyIndex<Workout>> get indexes {
+    return const <ZorphyIndex<Workout>>[];
   }
 
   ZorphyPatch<Workout> diff(Workout previous, Workout next) {

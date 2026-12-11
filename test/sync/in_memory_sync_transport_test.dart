@@ -14,9 +14,10 @@ void main() {
 
       final result = await transport.remotePatches();
 
-      expect(result, isA<Ok<Map<String, ZorphyPatch<Workout>>, AppFailure>>());
-      final patches =
-          (result as Ok<Map<String, ZorphyPatch<Workout>>, AppFailure>).value;
+      expect(result, isA<Ok<ZfaSyncPull<Workout, String>, AppFailure>>());
+      final patches = (result as Ok<ZfaSyncPull<Workout, String>, AppFailure>)
+          .value
+          .patches;
       expect(patches.keys, <String>['w1']);
       expect(
         patches['w1']!.apply(const Workout.fromTrusted(id: 'x')).id,
@@ -35,8 +36,9 @@ void main() {
 
         final patches =
             ((await transport.remotePatches())
-                    as Ok<Map<String, ZorphyPatch<Workout>>, AppFailure>)
-                .value;
+                    as Ok<ZfaSyncPull<Workout, String>, AppFailure>)
+                .value
+                .patches;
 
         expect(
           () => patches['w2'] = WorkoutPatch().withId('x'),
@@ -59,10 +61,10 @@ void main() {
 
       await transport.push(<String, ZorphyPatch<Workout>>{
         'w1': WorkoutPatch().withId('a'),
-      });
+      }, idempotencyKey: 'batch-1');
       await transport.push(<String, ZorphyPatch<Workout>>{
         'w2': WorkoutPatch().withId('b'),
-      });
+      }, idempotencyKey: 'batch-2');
 
       expect(transport.pushed, hasLength(2));
       expect(transport.pushed[0].keys, <String>['w1']);
@@ -78,7 +80,7 @@ void main() {
       final pulled = await transport.remotePatches();
       final pushed = await transport.push(<String, ZorphyPatch<Workout>>{
         'w1': WorkoutPatch().withId('a'),
-      });
+      }, idempotencyKey: 'batch-3');
 
       expect((pulled as Err).failure, same(failure));
       expect((pushed as Err).failure, same(failure));
@@ -99,8 +101,9 @@ void main() {
 
       final patches =
           ((await transport.remotePatches())
-                  as Ok<Map<String, ZorphyPatch<Workout>>, AppFailure>)
-              .value;
+                  as Ok<ZfaSyncPull<Workout, String>, AppFailure>)
+              .value
+              .patches;
       expect(patches.keys, <String>['new']);
     });
   });

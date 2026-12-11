@@ -3,7 +3,9 @@ part of 'listing.dart';
 
 // ignore_for_file: UNNECESSARY_CAST
 // ignore_for_file: type=lint
-final class Listing implements ZorphyEntityBase<Map<String, Object?>> {
+typedef ListingKey = ({String sellerId, String sku});
+
+final class Listing implements ZorphyEntityBase<ListingKey> {
   const Listing.fromTrusted({
     required this.sellerId,
     required this.sku,
@@ -21,7 +23,7 @@ final class Listing implements ZorphyEntityBase<Map<String, Object?>> {
 
   static const ListingLenses lenses = ListingLenses();
 
-  static const ZorphyEntityDescriptor<Listing> descriptor =
+  static const ZorphyCompositeKeyDescriptor<Listing, ListingKey> descriptor =
       _ListingDescriptor._();
 
   static const String sellerIdPointer = '/sellerId';
@@ -51,10 +53,7 @@ final class Listing implements ZorphyEntityBase<Map<String, Object?>> {
   String toString() =>
       'Listing(sellerId: ${sellerId}, sku: ${sku}, title: ${title}, price: ${price})';
 
-  Map<String, Object?> get principalKey => <String, Object?>{
-    'sellerId': sellerId,
-    'sku': sku,
-  };
+  ListingKey get principalKey => (sellerId: sellerId, sku: sku);
 
   static ZorphyBoundaryResult<Listing> fromWire(
     Map<String, Object?> raw, {
@@ -291,6 +290,24 @@ final class ListingPatch implements ZorphyPatch<Listing> {
   }
 
   @override
+  Set<String> get changedPaths {
+    final paths = <String>{};
+    for (final pointer in this.sellerId.changedPaths) {
+      paths.add(pointer.isEmpty ? '/sellerId' : '/sellerId$pointer');
+    }
+    for (final pointer in this.sku.changedPaths) {
+      paths.add(pointer.isEmpty ? '/sku' : '/sku$pointer');
+    }
+    for (final pointer in this.title.changedPaths) {
+      paths.add(pointer.isEmpty ? '/title' : '/title$pointer');
+    }
+    for (final pointer in this.price.changedPaths) {
+      paths.add(pointer.isEmpty ? '/price' : '/price$pointer');
+    }
+    return paths;
+  }
+
+  @override
   Listing apply(covariant Listing target) {
     if (isEmpty) return target;
     return target.copyWith(
@@ -361,13 +378,24 @@ final class ListingPatch implements ZorphyPatch<Listing> {
 
   static ListingPatch diff(Listing previous, Listing next) {
     if (identical(previous, next)) return ListingPatch();
-    var changes = ListingPatch();
-    if (previous.sellerId != next.sellerId)
-      changes = changes.withSellerId(next.sellerId);
-    if (previous.sku != next.sku) changes = changes.withSku(next.sku);
-    if (previous.title != next.title) changes = changes.withTitle(next.title);
-    if (previous.price != next.price) changes = changes.withPrice(next.price);
-    return changes;
+    final patch_sellerId = previous.sellerId != next.sellerId
+        ? PatchValue<String>.set(next.sellerId)
+        : const PatchValue<String>.unchanged();
+    final patch_sku = previous.sku != next.sku
+        ? PatchValue<String>.set(next.sku)
+        : const PatchValue<String>.unchanged();
+    final patch_title = previous.title != next.title
+        ? PatchValue<String>.set(next.title)
+        : const PatchValue<String>.unchanged();
+    final patch_price = previous.price != next.price
+        ? PatchValue<double>.set(next.price)
+        : const PatchValue<double>.unchanged();
+    return ListingPatch(
+      sellerId: patch_sellerId,
+      sku: patch_sku,
+      title: patch_title,
+      price: patch_price,
+    );
   }
 
   static ZorphyBoundaryResult<ListingPatch> fromWire(Map<String, Object?> raw) {
@@ -464,10 +492,10 @@ final class ListingPatch implements ZorphyPatch<Listing> {
 class ListingMockData {
   ListingMockData._();
 
-  static Listing single({int seed = 0, int depth = 0}) {
+  static Listing single({int seed = 0, int depth = 0, ListingKey? key}) {
     return Listing.fromTrusted(
-      sellerId: 'sellerid-${seed}',
-      sku: 'sku-${seed}',
+      sellerId: key != null ? key.sellerId : 'sellerid-${seed}',
+      sku: key != null ? key.sku : 'sku-${seed}',
       title: 'title-${seed}',
       price: (seed % 97 + 601).toDouble() + 0.5,
     );
@@ -655,6 +683,8 @@ abstract final class ListingFields {
     price.asObject,
   ]);
 
+  static const ListingKeyField key = ListingKeyField();
+
   static String _getSellerId(Listing root) => root.sellerId;
 
   static Listing _setSellerId(Listing root, String value) =>
@@ -676,8 +706,46 @@ abstract final class ListingFields {
       root.copyWith(price: value);
 }
 
+/// The composite principal-key field of [Listing]
+/// (zorphy#997).
+final class ListingKeyField {
+  const ListingKeyField();
+
+  ZorphyFilter<Listing> equals({
+    required String sellerId,
+    required String sku,
+  }) {
+    return ZorphyAnd<Listing>(<ZorphyFilter<Listing>>[
+      ListingFields.sellerId.equals(sellerId),
+      ListingFields.sku.equals(sku),
+    ]);
+  }
+
+  ZorphyFilter<Listing> isIn(Iterable<ListingKey> keys) {
+    return ZorphyOr<Listing>([
+      for (final key in keys) equals(sellerId: key.sellerId, sku: key.sku),
+    ]);
+  }
+
+  ZorphyKeySort<Listing> asc({bool nullsFirst = false}) {
+    return ZorphyKeySort<Listing>(
+      components: [ListingFields.sellerId.asObject, ListingFields.sku.asObject],
+      nullsFirst: nullsFirst,
+    );
+  }
+
+  ZorphyKeySort<Listing> desc({bool nullsFirst = false}) {
+    return ZorphyKeySort<Listing>(
+      components: [ListingFields.sellerId.asObject, ListingFields.sku.asObject],
+      descending: true,
+      nullsFirst: nullsFirst,
+    );
+  }
+}
+
 /// The reflection-free descriptor for [Listing] (issue #251).
-final class _ListingDescriptor implements ZorphyEntityDescriptor<Listing> {
+final class _ListingDescriptor
+    implements ZorphyCompositeKeyDescriptor<Listing, ListingKey> {
   const _ListingDescriptor._();
 
   String get typeName {
@@ -742,6 +810,39 @@ final class _ListingDescriptor implements ZorphyEntityDescriptor<Listing> {
     return null;
   }
 
+  ZorphyBoundaryResult<ListingKey> decodeKey(Map<String, Object?> key) {
+    final violations = <FieldViolation>[];
+    final c0 = key['sellerId'];
+    if (c0 is! String) {
+      violations.add(
+        FieldViolation(
+          path: '/sellerId',
+          expected: 'String',
+          actual: c0 == null ? 'null' : c0.runtimeType.toString(),
+          code: c0 == null ? 'missing_principal_key' : 'invalid_principal_key',
+        ),
+      );
+    }
+    final c1 = key['sku'];
+    if (c1 is! String) {
+      violations.add(
+        FieldViolation(
+          path: '/sku',
+          expected: 'String',
+          actual: c1 == null ? 'null' : c1.runtimeType.toString(),
+          code: c1 == null ? 'missing_principal_key' : 'invalid_principal_key',
+        ),
+      );
+    }
+    if (violations.isNotEmpty) {
+      return BoundaryErr(
+        targetType: 'Listing',
+        violations: List<FieldViolation>.unmodifiable(violations),
+      );
+    }
+    return BoundaryOk((sellerId: c0 as String, sku: c1 as String));
+  }
+
   List<Field<Listing, Object?>> get fields {
     return [
       Field<Listing, Object?>(
@@ -765,6 +866,10 @@ final class _ListingDescriptor implements ZorphyEntityDescriptor<Listing> {
         (entity, value) => entity.copyWith(price: value as double),
       ),
     ];
+  }
+
+  List<ZorphyIndex<Listing>> get indexes {
+    return const <ZorphyIndex<Listing>>[];
   }
 
   ZorphyPatch<Listing> diff(Listing previous, Listing next) {

@@ -32,6 +32,9 @@ final class CounterPatch implements ZorphyPatch<int> {
 
   @override
   Map<String, Object?> toWire() => <String, Object?>{'value': value};
+
+  @override
+  Set<String> get changedPaths => <String>{'/value'};
 }
 
 /// The wire decoder a transport is built with: the seam a generated

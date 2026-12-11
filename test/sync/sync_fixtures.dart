@@ -73,6 +73,25 @@ ZfaSyncOutbox<Workout, String> newWorkoutOutbox({
 }
 
 /// A worker over [outbox], draining through [transport] at [nowMs].
+/// The coordinator's unit: an outbox paired with the worker draining it, so a
+/// registration can never name a worker whose queue it does not carry.
+ZfaSyncRegistration<Workout, String> newWorkoutRegistration({
+  required ZfaSyncOutbox<Workout, String> outbox,
+  required ZfaSyncTransport<Workout, String> transport,
+  ZfaSyncDrainPolicy policy = const ZfaSyncDrainPolicy.manual(),
+  int? pageSize,
+  int nowMs = syncNowMillis,
+}) => ZfaSyncRegistration<Workout, String>(
+  worker: newWorkoutWorker(
+    outbox: outbox,
+    transport: transport,
+    policy: policy,
+    pageSize: pageSize,
+    nowMs: nowMs,
+  ),
+  outbox: outbox,
+);
+
 ZfaSyncWorker<Workout, String> newWorkoutWorker({
   required ZfaSyncOutbox<Workout, String> outbox,
   required ZfaSyncTransport<Workout, String> transport,
@@ -90,6 +109,23 @@ ZfaSyncWorker<Workout, String> newWorkoutWorker({
 }
 
 /// A worker over [outbox], draining through [transport] at [nowMs].
+ZfaSyncRegistration<Listing, Object> newListingRegistration({
+  required ZfaSyncOutbox<Listing, Object> outbox,
+  required ZfaSyncTransport<Listing, Object> transport,
+  ZfaSyncDrainPolicy policy = const ZfaSyncDrainPolicy.manual(),
+  int? pageSize,
+  int nowMs = syncNowMillis,
+}) => ZfaSyncRegistration<Listing, Object>(
+  worker: newListingWorker(
+    outbox: outbox,
+    transport: transport,
+    policy: policy,
+    pageSize: pageSize,
+    nowMs: nowMs,
+  ),
+  outbox: outbox,
+);
+
 ZfaSyncWorker<Listing, Object> newListingWorker({
   required ZfaSyncOutbox<Listing, Object> outbox,
   required ZfaSyncTransport<Listing, Object> transport,

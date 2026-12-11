@@ -63,7 +63,9 @@ void main() {
           Result<Object?, AppFailure>.ok(++attempt),
     );
 
-    final failure = result.errorOrNull;
+    // A guard halt is reported as the run's own typed failure, not as an Err:
+    // the bus completes with the hops it fired beside the policy failure.
+    final failure = result.fold((run) => run.failure, (failure) => failure);
     expect(failure, isNotNull);
     expect(failure!.code, 'reaction.cycleDepth');
     expect(failure.message, contains('ScheduleNextRefresh'));
@@ -88,7 +90,7 @@ void main() {
           Result<Object?, AppFailure>.ok(++attempt),
     );
 
-    final failure = result.errorOrNull;
+    final failure = result.fold((run) => run.failure, (failure) => failure);
     expect(failure, isNotNull);
     expect(failure!.code, 'reaction.cycle');
     expect(failure.message, contains('ScheduleNextRefresh'));

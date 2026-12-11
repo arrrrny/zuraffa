@@ -58,12 +58,15 @@ void main() {
         MockClient((request) async {
           seen = request;
           return http.Response(
-            jsonEncode(<Object?>[
-              <String, Object?>{
-                'key': 'w1',
-                'patch': WorkoutPatch().withId('remote').toWire(),
-              },
-            ]),
+            jsonEncode(<String, Object?>{
+              'cursor': 'v1',
+              'entries': <Object?>[
+                <String, Object?>{
+                  'key': 'w1',
+                  'patch': WorkoutPatch().withId('remote').toWire(),
+                },
+              ],
+            }),
             200,
           );
         }),
@@ -73,8 +76,9 @@ void main() {
 
       expect(seen.method, 'GET');
       expect(seen.url, Uri.parse('https://api.example.com/sync/workout'));
-      final patches =
-          (result as Ok<Map<String, ZorphyPatch<Workout>>, AppFailure>).value;
+      final patches = (result as Ok<ZfaSyncPull<Workout, String>, AppFailure>)
+          .value
+          .patches;
       expect(
         patches['w1']!.apply(const Workout.fromTrusted(id: 'x')).id,
         'remote',
@@ -89,9 +93,9 @@ void main() {
       final result = await transport.remotePatches();
 
       final failure =
-          (result as Err<Map<String, ZorphyPatch<Workout>>, AppFailure>)
-              .failure;
-      expect(failure.code, 'sync.http.503');
+          (result as Err<ZfaSyncPull<Workout, String>, AppFailure>).failure;
+      expect(failure, isA<NetworkFailure>());
+      expect((failure as NetworkFailure).statusCode, 503);
       expect(failure.isRetryable, isTrue);
     });
 
@@ -106,7 +110,7 @@ void main() {
         // the body decode is what fails; this pins the actual behavior.
         final failure =
             (await transport.remotePatches()
-                    as Err<Map<String, ZorphyPatch<Workout>>, AppFailure>)
+                    as Err<ZfaSyncPull<Workout, String>, AppFailure>)
                 .failure;
         expect(failure.code, 'sync.pull.body');
       },
@@ -119,7 +123,7 @@ void main() {
 
       final failure =
           (await transport.remotePatches()
-                  as Err<Map<String, ZorphyPatch<Workout>>, AppFailure>)
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
               .failure;
       expect(failure.code, 'sync.pull.body');
     });
@@ -131,10 +135,10 @@ void main() {
 
       final failure =
           (await transport.remotePatches()
-                  as Err<Map<String, ZorphyPatch<Workout>>, AppFailure>)
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
               .failure;
       expect(failure.code, 'sync.pull.body');
-      expect(failure.message, 'sync pull answered a non-list body');
+      expect(failure.message, 'sync pull answered a non-list entries');
     });
 
     test('a 1xx status is a failure, not a success', () async {
@@ -144,20 +148,41 @@ void main() {
 
       final failure =
           (await transport.remotePatches()
-                  as Err<Map<String, ZorphyPatch<Workout>>, AppFailure>)
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
               .failure;
-      expect(failure.code, 'sync.http.100');
+      expect(failure, isA<NetworkFailure>());
+      expect((failure as NetworkFailure).statusCode, 100);
       expect(failure.isRetryable, isTrue);
     });
 
-    test('a non-object entry is a boundary failure', () async {
+    test('a 410 syncCursorRejected names the lost base', () async {
       final transport = _transport(
-        MockClient((request) async => http.Response('[42]', 200)),
+        MockClient((request) async => http.Response('gone', 410)),
       );
 
       final failure =
           (await transport.remotePatches()
-                  as Err<Map<String, ZorphyPatch<Workout>>, AppFailure>)
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+              .failure;
+      expect(failure, isA<SyncCursorRejectedFailure>());
+    });
+
+    test('a non-object entry is a boundary failure', () async {
+      final transport = _transport(
+        MockClient(
+          (request) async => http.Response(
+            jsonEncode(<String, Object?>{
+              'cursor': 'v1',
+              'entries': <Object?>[42],
+            }),
+            200,
+          ),
+        ),
+      );
+
+      final failure =
+          (await transport.remotePatches()
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
               .failure;
       expect(failure.code, 'sync.pull.entry');
     });
@@ -166,9 +191,12 @@ void main() {
       final transport = _transport(
         MockClient(
           (request) async => http.Response(
-            jsonEncode(<Object?>[
-              <String, Object?>{'key': 42, 'patch': <String, Object?>{}},
-            ]),
+            jsonEncode(<String, Object?>{
+              'cursor': 'v1',
+              'entries': <Object?>[
+                <String, Object?>{'key': 42, 'patch': <String, Object?>{}},
+              ],
+            }),
             200,
           ),
         ),
@@ -176,7 +204,7 @@ void main() {
 
       final failure =
           (await transport.remotePatches()
-                  as Err<Map<String, ZorphyPatch<Workout>>, AppFailure>)
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
               .failure;
       expect(failure.code, 'sync.pull.key');
     });
@@ -195,9 +223,12 @@ void main() {
       final transport = _transport(
         MockClient(
           (request) async => http.Response(
-            jsonEncode(<Object?>[
-              <String, Object?>{'key': 'w1', 'patch': <String, Object?>{}},
-            ]),
+            jsonEncode(<String, Object?>{
+              'cursor': 'v1',
+              'entries': <Object?>[
+                <String, Object?>{'key': 'w1', 'patch': <String, Object?>{}},
+              ],
+            }),
             200,
           ),
         ),
@@ -222,7 +253,7 @@ void main() {
 
       final result = await transport.push(<String, ZorphyPatch<Workout>>{
         'w1': WorkoutPatch().withId('local'),
-      });
+      }, idempotencyKey: 'batch-1');
 
       expect(result, isA<Ok<void, AppFailure>>());
       expect(seen.method, 'POST');
@@ -241,10 +272,11 @@ void main() {
 
       final result = await transport.push(<String, ZorphyPatch<Workout>>{
         'w1': WorkoutPatch().withId('local'),
-      });
+      }, idempotencyKey: 'batch-2');
 
       final failure = (result as Err<void, AppFailure>).failure;
-      expect(failure.code, 'sync.http.500');
+      expect(failure, isA<NetworkFailure>());
+      expect((failure as NetworkFailure).statusCode, 500);
       expect(failure.isRetryable, isTrue);
     });
 
@@ -256,7 +288,7 @@ void main() {
       expect(
         await transport.push(<String, ZorphyPatch<Workout>>{
           'w1': WorkoutPatch().withId('local'),
-        }),
+        }, idempotencyKey: 'batch-3'),
         isA<Err>(),
       );
     });

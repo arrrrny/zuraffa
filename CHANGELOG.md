@@ -1,3 +1,15 @@
+## [8.0.0-dev.24] - 2026-12-11
+
+### Added
+
+- Re-emitted against `zuraffa_core 8.0.0-dev.25` and `zuraffa_codegen 8.0.0-dev.24`:
+  the facade now carries the kernel's cursor-aware sync contract (`ZfaSyncPull`,
+  an idempotency key on every push, typed failures), `ZfaStoreAdapter.batch`, and
+  the outbox cursor seam, so a generated store or outbox compiles against the
+  kernel it publishes with.
+- The mutation scope manifest is self-checking and the link suite is restored.
+- Multi-entity sync coordinator with generated transports; the sync half of store-bound repositories now covers creates and deletes.
+
 ## [8.0.0-dev.23] - 2026-12-11
 
 ### Breaking changes

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:test/test.dart';
-import 'package:zorphy_annotation/zorphy_annotation.dart';
 import 'package:zuraffa/zuraffa.dart';
 import 'package:zuraffa_core/durable.dart';
 
@@ -100,6 +99,15 @@ final class _SpyOutboxStorage implements ZfaOutboxStorage {
 
   @override
   Future<void> compactDelivered() => _inner.compactDelivered();
+
+  @override
+  Future<String?> loadCursor() => _inner.loadCursor();
+
+  @override
+  Future<void> saveCursor(String cursor) => _inner.saveCursor(cursor);
+
+  @override
+  Future<void> clearCursor() => _inner.clearCursor();
 }
 
 void main() {
@@ -112,8 +120,8 @@ void main() {
       final spies = <_SpyOutboxStorage>[];
       final outboxes = <ZfaSyncOutbox<Workout, String>>[];
       final transports = <InMemorySyncTransport<Workout, String>>[];
-      final workers =
-          <String, ZfaSyncWorker<ZorphyEntityBase<Object?>, Object?>>{};
+      final registrations =
+          <String, ZfaSyncRegistration<ZorphyEntityBase<Object?>, Object?>>{};
       for (var index = 0; index < sizes.length; index++) {
         final spy = _SpyOutboxStorage(InMemoryOutboxStorage(), admission);
         final outbox = newWorkoutOutbox(storage: spy);
@@ -121,7 +129,7 @@ void main() {
         spies.add(spy);
         outboxes.add(outbox);
         transports.add(transport);
-        workers['Entity$index'] = newWorkoutWorker(
+        registrations['Entity$index'] = newWorkoutRegistration(
           outbox: outbox,
           transport: transport,
         );
@@ -148,7 +156,7 @@ void main() {
       }
       expect(spies.fold<int>(0, (total, spy) => total + spy.upserts), 10000);
 
-      final coordinator = ZfaSyncCoordinator(workers, concurrency: 2);
+      final coordinator = ZfaSyncCoordinator(registrations, concurrency: 2);
       final tick = coordinator.tick();
       for (var released = 0; released < sizes.length; released++) {
         while (admission.gates.length <= released) {

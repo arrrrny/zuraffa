@@ -44,21 +44,25 @@ void main() {
         seenDocument = document;
         seenVariables = variables;
         return <String, Object?>{
-          'syncPull': <Object?>[
-            <String, Object?>{
-              'key': 'w1',
-              'patch': WorkoutPatch().withId('remote').toWire(),
-            },
-          ],
+          'syncPull': <String, Object?>{
+            'cursor': 'v1',
+            'entries': <Object?>[
+              <String, Object?>{
+                'key': 'w1',
+                'patch': WorkoutPatch().withId('remote').toWire(),
+              },
+            ],
+          },
         };
       });
 
       final result = await transport.remotePatches();
 
       expect(seenDocument, 'query SyncPull { syncPull }');
-      expect(seenVariables, isEmpty);
-      final patches =
-          (result as Ok<Map<String, ZorphyPatch<Workout>>, AppFailure>).value;
+      expect(seenVariables, <String, Object?>{'cursor': null});
+      final patches = (result as Ok<ZfaSyncPull<Workout, String>, AppFailure>)
+          .value
+          .patches;
       expect(
         patches['w1']!.apply(const Workout.fromTrusted(id: 'x')).id,
         'remote',
@@ -69,7 +73,9 @@ void main() {
       String? seenDocument;
       final transport = _transport((document, variables) async {
         seenDocument = document;
-        return <String, Object?>{'syncPull': <Object?>[]};
+        return <String, Object?>{
+          'syncPull': <String, Object?>{'entries': <Object?>[]},
+        };
       }, fetchDocument: 'query Mine { mine }');
 
       await transport.remotePatches();
@@ -92,22 +98,24 @@ void main() {
 
       final failure =
           (await transport.remotePatches()
-                  as Err<Map<String, ZorphyPatch<Workout>>, AppFailure>)
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
               .failure;
       expect(failure.code, 'sync.graphql.pull');
-      expect(failure.message, 'syncPull answered a non-list payload');
+      expect(failure.message, 'syncPull answered a non-object payload');
     });
 
     test('a non-object entry is a boundary failure', () async {
       final transport = _transport(
         (document, variables) async => <String, Object?>{
-          'syncPull': <Object?>[42],
+          'syncPull': <String, Object?>{
+            'entries': <Object?>[42],
+          },
         },
       );
 
       final failure =
           (await transport.remotePatches()
-                  as Err<Map<String, ZorphyPatch<Workout>>, AppFailure>)
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
               .failure;
       expect(failure.code, 'sync.graphql.entry');
     });
@@ -115,15 +123,17 @@ void main() {
     test('a key that does not decode to K is a boundary failure', () async {
       final transport = _transport(
         (document, variables) async => <String, Object?>{
-          'syncPull': <Object?>[
-            <String, Object?>{'key': 42, 'patch': <String, Object?>{}},
-          ],
+          'syncPull': <String, Object?>{
+            'entries': <Object?>[
+              <String, Object?>{'key': 42, 'patch': <String, Object?>{}},
+            ],
+          },
         },
       );
 
       final failure =
           (await transport.remotePatches()
-                  as Err<Map<String, ZorphyPatch<Workout>>, AppFailure>)
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
               .failure;
       expect(failure.code, 'sync.graphql.key');
     });
@@ -131,9 +141,11 @@ void main() {
     test('a throwing patch decoder escapes as an exception', () async {
       final transport = _transport(
         (document, variables) async => <String, Object?>{
-          'syncPull': <Object?>[
-            <String, Object?>{'key': 'w1', 'patch': <String, Object?>{}},
-          ],
+          'syncPull': <String, Object?>{
+            'entries': <Object?>[
+              <String, Object?>{'key': 'w1', 'patch': <String, Object?>{}},
+            ],
+          },
         },
         decodePatch: (_) => throw StateError('undecodable patch'),
       );
@@ -151,15 +163,16 @@ void main() {
       final transport = _transport((document, variables) async {
         seenDocument = document;
         seenVariables = variables;
-        return <String, Object?>{};
+        return <String, Object?>{'syncPush': true};
       });
 
       final result = await transport.push(<String, ZorphyPatch<Workout>>{
         'w1': WorkoutPatch().withId('local'),
-      });
+      }, idempotencyKey: 'batch-1');
 
       expect(result, isA<Ok<void, AppFailure>>());
       expect(seenDocument, contains('syncPush'));
+      expect(seenVariables!['idempotencyKey'], 'batch-1');
       final batch = seenVariables!['batch']! as List;
       final entry = Map<String, Object?>.from(batch.single as Map);
       expect(entry['key'], 'w1');
@@ -170,12 +183,12 @@ void main() {
       String? seenDocument;
       final transport = _transport((document, variables) async {
         seenDocument = document;
-        return <String, Object?>{};
+        return <String, Object?>{'syncPush': true};
       }, pushDocument: 'mutation Mine { mine }');
 
       await transport.push(<String, ZorphyPatch<Workout>>{
         'w1': WorkoutPatch().withId('local'),
-      });
+      }, idempotencyKey: 'batch-2');
 
       expect(seenDocument, 'mutation Mine { mine }');
     });
@@ -188,7 +201,7 @@ void main() {
       expect(
         await transport.push(<String, ZorphyPatch<Workout>>{
           'w1': WorkoutPatch().withId('local'),
-        }),
+        }, idempotencyKey: 'batch-3'),
         isA<Err>(),
       );
     });

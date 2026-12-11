@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:test/test.dart';
-import 'package:zorphy_annotation/zorphy_annotation.dart';
 import 'package:zuraffa/zuraffa.dart';
 import 'package:zuraffa_core/durable.dart';
 import 'package:zuraffa_core/runtime.dart';
@@ -19,25 +18,34 @@ final class _GatedTransport<T extends ZorphyEntityBase<K>, K>
   int maxActive = 0;
 
   @override
-  Future<Result<Map<K, ZorphyPatch<T>>, AppFailure>> remotePatches() async {
+  Future<Result<ZfaSyncPull<T, K>, AppFailure>> remotePatches({
+    String? cursor,
+  }) async {
     active++;
     if (active > maxActive) maxActive = active;
     final gate = Completer<void>();
     gates.add(gate);
     await gate.future;
     active--;
-    return Ok<Map<K, ZorphyPatch<T>>, AppFailure>(<K, ZorphyPatch<T>>{});
+    return Ok<ZfaSyncPull<T, K>, AppFailure>(
+      ZfaSyncPull<T, K>(patches: <K, ZorphyPatch<T>>{}, cursor: cursor ?? 'v0'),
+    );
   }
 
   @override
-  Future<Result<void, AppFailure>> push(Map<K, ZorphyPatch<T>> patches) async {
+  Future<Result<void, AppFailure>> push(
+    Map<K, ZorphyPatch<T>> patches, {
+    required String idempotencyKey,
+  }) async {
     return const Ok<void, AppFailure>(null);
   }
 }
 
-Map<String, ZfaSyncWorker<ZorphyEntityBase<Object?>, Object?>> _workers(
-  Map<String, ZfaSyncWorker<ZorphyEntityBase<Object?>, Object?>> workers,
-) => workers;
+Map<String, ZfaSyncRegistration<ZorphyEntityBase<Object?>, Object?>>
+_registrations(
+  Map<String, ZfaSyncRegistration<ZorphyEntityBase<Object?>, Object?>>
+  registrations,
+) => registrations;
 
 void main() {
   group('ZfaSyncCoordinator', () {
@@ -66,19 +74,21 @@ void main() {
           WorkoutPatch().withId('w1-local'),
           requestId: 'r2',
         );
-        final listingWorker = newListingWorker(
+        final listingWorker = newListingRegistration(
           outbox: listingOutbox,
           transport: listingTransport,
         );
         final conflicts = <ZfaSyncEntityReport>[];
         final coordinator = ZfaSyncCoordinator(
-          _workers(<String, ZfaSyncWorker<ZorphyEntityBase<Object?>, Object?>>{
-            listingEntity: listingWorker,
-            workoutEntity: newWorkoutWorker(
-              outbox: workoutOutbox,
-              transport: workoutTransport,
-            ),
-          }),
+          _registrations(
+            <String, ZfaSyncRegistration<ZorphyEntityBase<Object?>, Object?>>{
+              listingEntity: listingWorker,
+              workoutEntity: newWorkoutRegistration(
+                outbox: workoutOutbox,
+                transport: workoutTransport,
+              ),
+            },
+          ),
           onConflict: conflicts.add,
         );
 
@@ -119,13 +129,18 @@ void main() {
         ListingPatch().withTitle('local'),
         requestId: 'r1',
       );
-      final worker = newListingWorker(outbox: outbox, transport: transport);
+      final registration = newListingRegistration(
+        outbox: outbox,
+        transport: transport,
+      );
       final reactions = <ZfaSyncConflict<Listing, Object>>[];
-      worker.onConflict(reactions.add);
+      registration.worker.onConflict(reactions.add);
       final coordinator = ZfaSyncCoordinator(
-        _workers(<String, ZfaSyncWorker<ZorphyEntityBase<Object?>, Object?>>{
-          listingEntity: worker,
-        }),
+        _registrations(
+          <String, ZfaSyncRegistration<ZorphyEntityBase<Object?>, Object?>>{
+            listingEntity: registration,
+          },
+        ),
       );
 
       await coordinator.tick();
@@ -184,23 +199,25 @@ void main() {
           retryBackoff: Duration(seconds: 10),
         );
         final coordinator = ZfaSyncCoordinator(
-          _workers(<String, ZfaSyncWorker<ZorphyEntityBase<Object?>, Object?>>{
-            'Failing': newWorkoutWorker(
-              outbox: failingOutbox,
-              transport: InMemorySyncTransport<Workout, String>(
-                failWith: AppFailure.network(
-                  message: 'down',
-                  code: 'test.down',
+          _registrations(
+            <String, ZfaSyncRegistration<ZorphyEntityBase<Object?>, Object?>>{
+              'Failing': newWorkoutRegistration(
+                outbox: failingOutbox,
+                transport: InMemorySyncTransport<Workout, String>(
+                  failWith: AppFailure.network(
+                    message: 'down',
+                    code: 'test.down',
+                  ),
                 ),
+                policy: policy,
               ),
-              policy: policy,
-            ),
-            'Healthy': newWorkoutWorker(
-              outbox: healthyOutbox,
-              transport: InMemorySyncTransport<Workout, String>(),
-              policy: policy,
-            ),
-          }),
+              'Healthy': newWorkoutRegistration(
+                outbox: healthyOutbox,
+                transport: InMemorySyncTransport<Workout, String>(),
+                policy: policy,
+              ),
+            },
+          ),
         );
 
         final report = await coordinator.tick();
@@ -229,22 +246,24 @@ void main() {
           requestId: 'r1',
         );
         final coordinator = ZfaSyncCoordinator(
-          _workers(<String, ZfaSyncWorker<ZorphyEntityBase<Object?>, Object?>>{
-            workoutEntity: newWorkoutWorker(
-              outbox: outbox,
-              transport: InMemorySyncTransport<Workout, String>(
-                failWith: AppFailure.boundaryViolation(
-                  message: 'bad',
-                  violations: const <FieldViolation>[],
-                  code: 'test.bad',
+          _registrations(
+            <String, ZfaSyncRegistration<ZorphyEntityBase<Object?>, Object?>>{
+              workoutEntity: newWorkoutRegistration(
+                outbox: outbox,
+                transport: InMemorySyncTransport<Workout, String>(
+                  failWith: AppFailure.boundaryViolation(
+                    message: 'bad',
+                    violations: const <FieldViolation>[],
+                    code: 'test.bad',
+                  ),
+                ),
+                policy: const ZfaSyncDrainPolicy.interval(
+                  Duration(seconds: 30),
+                  retryBackoff: Duration(seconds: 10),
                 ),
               ),
-              policy: const ZfaSyncDrainPolicy.interval(
-                Duration(seconds: 30),
-                retryBackoff: Duration(seconds: 10),
-              ),
-            ),
-          }),
+            },
+          ),
         );
 
         final report = await coordinator.tick();
@@ -275,9 +294,14 @@ void main() {
       );
       final transport = InMemorySyncTransport<Workout, String>();
       final coordinator = ZfaSyncCoordinator(
-        _workers(<String, ZfaSyncWorker<ZorphyEntityBase<Object?>, Object?>>{
-          workoutEntity: newWorkoutWorker(outbox: outbox, transport: transport),
-        }),
+        _registrations(
+          <String, ZfaSyncRegistration<ZorphyEntityBase<Object?>, Object?>>{
+            workoutEntity: newWorkoutRegistration(
+              outbox: outbox,
+              transport: transport,
+            ),
+          },
+        ),
       );
 
       final report = await coordinator.tick();
@@ -293,8 +317,8 @@ void main() {
 
     test('a tick never admits more drains than the pool width', () async {
       final transports = <_GatedTransport<Workout, String>>[];
-      final workers =
-          <String, ZfaSyncWorker<ZorphyEntityBase<Object?>, Object?>>{};
+      final registrations =
+          <String, ZfaSyncRegistration<ZorphyEntityBase<Object?>, Object?>>{};
       for (var index = 0; index < 3; index++) {
         final outbox = newWorkoutOutbox();
         await outbox.enqueue(
@@ -304,12 +328,15 @@ void main() {
         );
         final transport = _GatedTransport<Workout, String>();
         transports.add(transport);
-        workers['Entity$index'] = newWorkoutWorker(
+        registrations['Entity$index'] = newWorkoutRegistration(
           outbox: outbox,
           transport: transport,
         );
       }
-      final coordinator = ZfaSyncCoordinator(_workers(workers), concurrency: 2);
+      final coordinator = ZfaSyncCoordinator(
+        _registrations(registrations),
+        concurrency: 2,
+      );
       final gates = <Completer<void>>[];
       var maxInFlight = 0;
       // The transports record admission; the coordinator's pool is what bounds
@@ -341,12 +368,14 @@ void main() {
 
     test('a tick on a closed coordinator defers every outbox', () async {
       final coordinator = ZfaSyncCoordinator(
-        _workers(<String, ZfaSyncWorker<ZorphyEntityBase<Object?>, Object?>>{
-          workoutEntity: newWorkoutWorker(
-            outbox: newWorkoutOutbox(),
-            transport: InMemorySyncTransport<Workout, String>(),
-          ),
-        }),
+        _registrations(
+          <String, ZfaSyncRegistration<ZorphyEntityBase<Object?>, Object?>>{
+            workoutEntity: newWorkoutRegistration(
+              outbox: newWorkoutOutbox(),
+              transport: InMemorySyncTransport<Workout, String>(),
+            ),
+          },
+        ),
       );
       await coordinator.close();
 
@@ -359,8 +388,8 @@ void main() {
     test('a concurrency below one is refused at construction', () {
       expect(
         () => ZfaSyncCoordinator(
-          _workers(
-            <String, ZfaSyncWorker<ZorphyEntityBase<Object?>, Object?>>{},
+          _registrations(
+            <String, ZfaSyncRegistration<ZorphyEntityBase<Object?>, Object?>>{},
           ),
           concurrency: 0,
         ),
