@@ -15,19 +15,13 @@ import 'link_transport_support.dart';
 void main() {
   group('SocketZfaLink', () {
     late ServerSocket server;
-    late Completer<void> thirdEcho;
     final peers = <Socket>[];
-    var echoedFrames = 0;
 
     setUp(() async {
       peers.clear();
-      echoedFrames = 0;
-      thirdEcho = Completer<void>();
       server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-      // The peer process end of the link: echo every received byte back, so the
-      // newline-delimited JSON frames the link writes come home to decode. Each
-      // echoed frame is counted and flushed, and the third one completes
-      // [thirdEcho] so a test can await the echo instead of racing a sleep.
+      // The peer process end of the link: echo every received byte back, so
+      // the newline-delimited JSON frames the link writes come home to decode.
       server.listen((Socket peer) async {
         peers.add(peer);
         // Consume the peer's frames SEQUENTIALLY: `listen` never awaits an
@@ -38,11 +32,7 @@ void main() {
         try {
           await for (final chunk in peer) {
             peer.add(chunk);
-            echoedFrames += chunk.where((byte) => byte == 0x0A).length;
             await peer.flush();
-            if (echoedFrames >= 3 && !thirdEcho.isCompleted) {
-              thirdEcho.complete();
-            }
           }
         } on Object {
           // The peer is destroyed in tearDown; a pending echo on a closed
@@ -175,11 +165,11 @@ void main() {
         InternetAddress.loopbackIPv4,
         server.port,
       );
-      final link = SocketZfaLink<int>(
-        socket,
-        decodeCounter,
-        backpressure: StreamBackpressurePolicy.dropOldest(capacity: 1),
-      );
+      var decoded = 0;
+      final link = SocketZfaLink<int>(socket, (wire) {
+        decoded++;
+        return decodeCounter(wire);
+      }, backpressure: StreamBackpressurePolicy.dropOldest(capacity: 1));
       final received = <ZorphyPatch<int>>[];
       final subscription = link.patches.listen((patch) => received.add(patch));
       subscription.pause();
@@ -188,10 +178,10 @@ void main() {
       await link.send(CounterPatch(1));
       await link.send(CounterPatch(2));
       await link.send(CounterPatch(3));
-      // The echo peer signals the third frame written back and flushed; one
-      // more event-queue drain lets the client read it into the paused policy
-      // buffer, so the buffer holds the newest patch (3) before resume.
-      await thirdEcho.future.timeout(const Duration(seconds: 10));
+      // The counting decoder is the proof, not a heuristic: once frame 3 has
+      // been decoded it has reached the paused policy buffer, which keeps only
+      // the newest patch, so resume must deliver exactly patch 3.
+      await waitFor(() => decoded == 3);
       await drainEventQueue();
 
       subscription.resume();

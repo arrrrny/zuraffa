@@ -3,7 +3,9 @@
 // fails closed on both stale-manifest shapes: a `<file>` target missing from
 // disk, and a `<command>` naming a missing test path. It also keeps the
 // weights census honest: `mutation-weights.txt` must describe exactly the
-// scope, or the shard partition silently assigns a scoped file mass 0.
+// scope with a positive count per row, or the shard partition silently
+// assigns a scoped file mass 0. The counts are a manual census (measured with
+// a no-op sweep command); nothing else in the repo consumes the file yet.
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -91,6 +93,17 @@ void main() {
         isEmpty,
         reason: 'scoped files sweeping with mass 0: $unmeasured',
       );
+    });
+
+    test('every weight is a positive mutant count', () {
+      final table = weightsTable(_read('mutation-weights.txt'));
+      for (final entry in table.entries) {
+        expect(
+          entry.value,
+          greaterThan(0),
+          reason: '${entry.key} has a stale or zero count: ${entry.value}',
+        );
+      }
     });
   });
 }

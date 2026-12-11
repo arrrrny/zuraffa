@@ -32,7 +32,7 @@ void main() {
     late ReceivePort incoming;
     late ReceivePort acknowledgements;
     late ReceivePort errors;
-    late Isolate worker;
+    Isolate? worker;
     late SendPort outgoing;
     var acknowledged = 0;
 
@@ -65,7 +65,10 @@ void main() {
     });
 
     tearDown(() {
-      worker.kill(priority: Isolate.immediate);
+      // `worker` is nullable and the ports are opened before the spawn: a
+      // setUp that throws mid-spawn must surface its own error, not a
+      // LateInitializationError from this teardown.
+      worker?.kill(priority: Isolate.immediate);
       incoming.close();
       acknowledgements.close();
       errors.close();

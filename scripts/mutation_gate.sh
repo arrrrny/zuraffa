@@ -156,6 +156,10 @@ if [ "$LIST_SCOPE" -eq 1 ]; then
         exit 1
     fi
     MISSING=0
+    # Capture the extraction first: a here-string discards its command
+    # substitution's exit status, so an unparseable manifest would print the
+    # FAIL line and still exit 0.
+    targets="$(scope_file_targets)" || exit 1
     while IFS= read -r target; do
         [ -z "$target" ] && continue
         if [ -e "$target" ]; then
@@ -164,7 +168,7 @@ if [ "$LIST_SCOPE" -eq 1 ]; then
             echo "mutation_gate: FAIL — scope names a missing file: $target" >&2
             MISSING=1
         fi
-    done <<< "$(scope_file_targets)"
+    done <<< "$targets"
     while IFS= read -r command_text; do
         [ -z "$command_text" ] && continue
         for token in $command_text; do
