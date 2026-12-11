@@ -112,6 +112,11 @@ while [ $# -gt 0 ]; do
             EMIT_OUT="$3"
             shift 3
             ;;
+        --command-timeout)
+            # Bound each mutant's test command in the manifest this run emits, so a
+            # machine sweeping several shards at once does not turn verdicts into
+            # timeouts. Falls back to $MUTATION_COMMAND_TIMEOUT in the package.
+            args+=(--command-timeout "$2"); shift 2 ;;
         *) echo "mutation_gate: unknown argument: $1" >&2; exit 2 ;;
     esac
 done
