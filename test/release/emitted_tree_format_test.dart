@@ -8,17 +8,23 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
-/// The language version `zuraffa_codegen`'s self-host emitter formats at.
-///
-/// Keep in step with the `Format` step in `.github/workflows/ci.yaml`.
-const _formatterLanguageVersion = '3.13';
-
 void main() {
+  final root = Directory.current.path;
+
+  /// The language version `zuraffa_codegen`'s self-host emitter formats at.
+  ///
+  /// It is read from `tool/format_language_version` — the single source of
+  /// truth the `Format` step in `.github/workflows/ci.yaml` reads too, so the
+  /// two cannot drift apart.
+  String formatterLanguageVersion() =>
+      File('$root/tool/format_language_version').readAsStringSync().trim();
+
   test('the emitted tree is dart format clean', () async {
+    final languageVersion = formatterLanguageVersion();
     final result = await Process.run(Platform.resolvedExecutable, <String>[
       'format',
       '--language-version',
-      _formatterLanguageVersion,
+      languageVersion,
       '--output=none',
       '--set-exit-if-changed',
       'lib',
@@ -28,8 +34,22 @@ void main() {
       result.exitCode,
       0,
       reason:
-          'dart format --language-version $_formatterLanguageVersion '
+          'dart format --language-version $languageVersion '
           'changed files:\n${result.stdout}${result.stderr}',
+    );
+  });
+
+  test('CI formats at the shared language version', () {
+    final workflow = File('$root/.github/workflows/ci.yaml').readAsStringSync();
+    expect(
+      workflow,
+      contains('tool/format_language_version'),
+      reason: 'the Format step must read the shared language version',
+    );
+    expect(
+      workflow,
+      isNot(contains('--language-version 3')),
+      reason: 'the Format step must not hardcode a language version',
     );
   });
 }

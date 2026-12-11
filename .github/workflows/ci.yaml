@@ -30,13 +30,15 @@ jobs:
         run: dart pub get
 
       - name: Format
-        # `--language-version 3.13` matches the language version the emitter
-        # formats its output at (`DartFormatter.latestLanguageVersion` in
-        # zuraffa_codegen). The emitted `pubspec.yaml` still declares
-        # `sdk: ^3.11.0`, so a bare `dart format` parses the tree at 3.11 and
-        # rejects the emitter's own bytes (arrrrny/zuraffa#2405). Drop the flag
-        # once zuraffa_codegen emits the matching `environment: sdk` constraint.
-        run: dart format --language-version 3.13 --set-exit-if-changed lib test
+        # The language version lives in ONE place, tool/format_language_version,
+        # read here and by test/release/emitted_tree_format_test.dart. It
+        # matches the language version the emitter formats its output at
+        # (`DartFormatter.latestLanguageVersion` in zuraffa_codegen). The
+        # emitted `pubspec.yaml` still declares `sdk: ^3.11.0`, so a bare
+        # `dart format` parses the tree at 3.11 and rejects the emitter's own
+        # bytes (arrrrny/zuraffa#2405). Drop the pin once zuraffa_codegen emits
+        # the matching `environment: sdk` constraint.
+        run: dart format --language-version "$(cat tool/format_language_version)" --set-exit-if-changed lib test
 
       - name: Analyze
         run: dart analyze --fatal-infos lib test
