@@ -237,7 +237,7 @@ void main() {
       final wire = zfaEncodePrincipalKey(Listing.descriptor, key);
       final decoded = zfaDecodePrincipalKey(Listing.descriptor, wire);
       // The kernel answers the generated key record, not the components map.
-      expect(decoded.valueOrNull, listing('acme', 'sku-1').principalKey);
+      expect(decoded.valueOrNull, (sellerId: 'acme', sku: 'sku-1'));
     });
 
     test('the store addresses one row for two equal key maps', () {
