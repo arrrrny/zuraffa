@@ -172,7 +172,22 @@ _semver_cmp() { # $1 <=> $2 by Pub's SemVer precedence; prints -1, 0 or 1
 }
 _semver_ge() { [ "$(_semver_cmp "$1" "$2")" -ge 0 ]; }
 _semver_lt() { [ "$(_semver_cmp "$1" "$2")" -lt 0 ]; }
-satisfies() { # $1 = activated version, $2 = a Pub version constraint
+# True when $1 satisfies the Pub constraint $2: a union of ranges joined by
+# `||` (">=1.0.0 <2.0.0 || ^3.0.0"), each range graded by satisfies_range.
+satisfies() {
+    local version="$1" alternatives="$2" alternative
+    while :; do
+        alternative="${alternatives%%||*}"
+        case "$alternatives" in
+            *'||'*) alternatives="${alternatives#*||}" ;;
+            *) alternatives='' ;;
+        esac
+        satisfies_range "$version" "$alternative" && return 0
+        [ -z "$alternatives" ] && return 1
+    done
+}
+
+satisfies_range() { # $1 = activated version, $2 = a single Pub range
     local version="$1" constraint="$2"
     constraint="${constraint#"${constraint%%[![:space:]]*}"}"
     constraint="${constraint%"${constraint##*[![:space:]]}"}"
