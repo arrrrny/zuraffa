@@ -1,3 +1,18 @@
+## [8.0.0-dev.29] - 2026-12-13
+
+### Fixed
+
+- **The facade re-exports the slice states and the signal seams its generated
+  bridges depend on.** The `show` list on the `package:zuraffa_core` re-export
+  now carries `AsyncSliceIdle` / `AsyncSliceLoading` / `AsyncSliceReady` /
+  `AsyncSliceFailed`, `ZfaEffect` and `ZfaSignalLeakDetector`. Emitted code
+  named them while the barrel withheld them, so every consumer that imported
+  the bridge surface got `undefined_class` — 13 analyzer errors in
+  `zuraffa_flutter` alone.
+- **The DI bootstrap owns its process identity and drives recovery from the
+  clock (#493).** The emitted bootstrap takes the identity and clock it was
+  already handed instead of reaching for a process-seeded id.
+
 ## [8.0.0-dev.28] - 2026-12-13
 
 ### Changed
