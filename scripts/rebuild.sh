@@ -38,18 +38,23 @@ echo "🔄 Rebuilding ZFA from $CODEGEN_ROOT..."
 cd "$CODEGEN_ROOT"
 
 # Drop the CLI bundle so the installed binary always reflects current source.
-# The codegen checkout's .dart_tool is left alone: it is another working
-# copy's resolution state, and only the bundle output belongs to this script.
+# Everything but that bundle output belongs to the codegen checkout: its
+# pubspec.lock is another working copy's resolution state and is never
+# rewritten here (the pub get below runs with --enforce-lockfile).
 rm -rf build/zfa_bundle
 
 # Get dependencies.
 # --no-example skips the nested `example/` app: it is a sibling demo with its
 # own pubspec, not part of this build's dependency graph.
+# --enforce-lockfile makes pub FAIL instead of re-resolving: this checkout is
+# another working copy, so a pubspec.lock that no longer matches the pubspec
+# is reported, never silently rewritten. It still refreshes
+# .dart_tool/package_config.json to match that lock, which the compile needs.
 # stderr is captured and only printed on failure — the previous `> /dev/null
 # 2>&1` swallowed the real error and made the script silently hang.
 echo "📥 Getting dependencies..."
 PUB_STDERR=$(mktemp)
-if ! dart pub get --no-example > /dev/null 2> "$PUB_STDERR"; then
+if ! dart pub get --no-example --enforce-lockfile > /dev/null 2> "$PUB_STDERR"; then
   echo "  ❌ dart pub get failed:" >&2
   cat "$PUB_STDERR" >&2
   rm -f "$PUB_STDERR"
@@ -143,12 +148,18 @@ echo "  ✅ zfa --version ok"
 # staleness is unprovable without it.
 if BUILD_COMMIT=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null); then
   printf '%s\n' "$BUILD_COMMIT" > "$INSTALL_DIR/zfa.build_commit"
-  printf '%s\n' "$BUILD_COMMIT" > build/zfa_bundle/bundle/bin/zfa.build_commit
   echo "  ✅ recorded checkout commit ${BUILD_COMMIT:0:12} (zfa.build_commit)"
 else
   rm -f "$INSTALL_DIR/zfa.build_commit"
   echo "  ⚠️ not a git checkout — no build commit recorded (staleness warning disabled)"
 fi
+
+# Record the codegen checkout this install came from. The launcher compares it
+# with the checkout it is about to measure before adopting a binary: two
+# zuraffa_codegen checkouts can be switched without touching mtimes or the
+# facade commit marker, and the binary must follow the SELECTED source.
+printf '%s\n' "$CODEGEN_ROOT" > "$INSTALL_DIR/zfa.codegen_root"
+echo "  ✅ recorded codegen checkout $CODEGEN_ROOT (zfa.codegen_root)"
 
 echo ""
 echo "✅ Rebuild complete — installed to $INSTALL_DIR"
