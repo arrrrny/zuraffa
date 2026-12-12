@@ -37,32 +37,90 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
 CACHE_DIR="$ROOT/.dart_tool/zfa_cli_bin"
 EXE="$CACHE_DIR/zfa_exe"
 TMP="$CACHE_DIR/zfa_exe.tmp"
 LOCK_FILE="$CACHE_DIR/build.lock"
+# The codegen checkout the cached executable was built from. Timestamps and
+# the facade `zfa.build_commit` marker cannot tell two zuraffa_codegen
+# checkouts apart, so the cache records its source identity and is reused
+# only on a match.
+PROVENANCE="$CACHE_DIR/zfa.codegen_root"
+
+# The zfa source checkout (arrrrny/zuraffa#2428): `zfa` is owned by
+# zuraffa_codegen, not this repository, so $ZURAFFA_CODEGEN_ROOT wins and the
+# fleet's side-by-side layout ($ROOT/../zuraffa_codegen) is the fallback. The
+# launcher's cache stays in THIS checkout's .dart_tool; only the source tree it
+# measures and compiles comes from zuraffa_codegen.
+resolve_codegen_root() {
+  local candidate
+  for candidate in "${ZURAFFA_CODEGEN_ROOT:-}" "$ROOT/../zuraffa_codegen"; do
+    [ -n "$candidate" ] || continue
+    if [ -f "$candidate/bin/zfa.dart" ]; then
+      (cd "$candidate" && pwd)
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Resolution is only required to BUILD. A warm cache still runs when the
+# source checkout is absent (a fresh binary used to run without one), but its
+# staleness can no longer be verified, so say that.
+CODEGEN_ROOT="$(resolve_codegen_root || true)"
+if [ -z "$CODEGEN_ROOT" ]; then
+  if [ -f "$EXE" ]; then
+    echo "zfa: zuraffa_codegen checkout not found (no bin/zfa.dart) — running cached $EXE; staleness cannot be verified" >&2
+    exec "$EXE" "$@"
+  fi
+  echo "zfa: zuraffa_codegen checkout not found (no bin/zfa.dart) — set ZURAFFA_CODEGEN_ROOT" >&2
+  exit 1
+fi
 
 # True when every freshness input is older than the reference artifact —
 # anything under bin/, anything under lib/src/, or the pubspec pair (the same
 # freshness contract `ZfaExecutable` enforces at runtime, issue #1184). The
-# copy tier runs this against a system-binary candidate; needs_build runs it
-# against the cache artifact.
+# tree measured is the zuraffa_codegen checkout that owns the CLI.
 is_fresh_against_tree() {
   local reference="$1"
-  for f in "$ROOT/pubspec.yaml" "$ROOT/pubspec.lock"; do
+  for f in "$CODEGEN_ROOT/pubspec.yaml" "$CODEGEN_ROOT/pubspec.lock"; do
     if [ -f "$f" ] && [ "$f" -nt "$reference" ]; then
       return 1
     fi
   done
-  if [ -n "$(find "$ROOT/bin" "$ROOT/lib/src" -type f -newer "$reference" -print -quit 2>/dev/null)" ]; then
+  if [ -n "$(find "$CODEGEN_ROOT/bin" "$CODEGEN_ROOT/lib/src" -type f -newer "$reference" -print -quit 2>/dev/null)" ]; then
     return 1
   fi
   return 0
 }
 
-# True when the cached artifact is missing or older than the CLI source.
+# True when a provenance marker names the currently selected codegen
+# checkout. A missing marker is unknown provenance and never matches: an
+# artifact that cannot be tied to this source is rebuilt, not reused.
+codegen_provenance_matches() {
+  local marker="$1"
+  [ -f "$marker" ] || return 1
+  [ "$(cat "$marker" 2>/dev/null || true)" = "$CODEGEN_ROOT" ]
+}
+
+# Record the selected checkout beside an artifact once it has been published.
+# Written after the executable rename: a crash in between leaves a stale or
+# missing marker, which the next run reads as "rebuild", never as a match.
+record_provenance() {
+  local marker="$1"
+  local tmp="$marker.$$"
+  printf '%s\n' "$CODEGEN_ROOT" > "$tmp"
+  mv -f "$tmp" "$marker"
+}
+
+# True when the cached artifact is missing, was built from another codegen
+# checkout, or is older than the CLI source.
 needs_build() {
   [ ! -f "$EXE" ] && return 0
+  if ! codegen_provenance_matches "$PROVENANCE"; then
+    return 0
+  fi
   if is_fresh_against_tree "$EXE"; then
     return 1
   fi
@@ -106,6 +164,9 @@ copy_if_fresh() {
     if ! candidate_is_commit_proven "$cand"; then
       continue
     fi
+    if ! codegen_provenance_matches "$(dirname "$cand")/zfa.codegen_root"; then
+      continue
+    fi
     sys_bin="$cand"
     break
   done
@@ -125,6 +186,7 @@ copy_if_fresh() {
     rm -f "$stage"
     return 1
   fi
+  record_provenance "$PROVENANCE"
   echo "zfa: copied fresh system binary ($sys_bin) into cache ($EXE)" >&2
   return 0
 }
@@ -162,29 +224,34 @@ acquire_lock() {
 }
 
 if needs_build; then
-  # Fast path: copy a fresh system binary instead of recompiling (issue #1687).
-  if copy_if_fresh; then
-    :
-  elif [ "${ZFA_NO_REBUILD:-}" = "1" ]; then
-    echo "zfa: ZFA_NO_REBUILD=1 but no fresh system binary available — run scripts/rebuild.sh first" >&2
-    exit 1
-  else
-    if [ ! -f "$ROOT/.dart_tool/package_config.json" ]; then
-      echo "zfa: $ROOT/.dart_tool/package_config.json is missing — run 'dart pub get --no-example' first" >&2
+  acquire_lock
+  trap release_lock EXIT
+  # Re-check under the lock: another invocation may have just built or copied
+  # it. The provenance check is part of needs_build, so a cache built from a
+  # different codegen checkout is rejected here too.
+  if needs_build; then
+    # Fast path: copy a fresh system binary instead of recompiling (#1687).
+    # Under the lock so the executable and its provenance marker are
+    # published as one serialized pair.
+    if copy_if_fresh; then
+      :
+    elif [ "${ZFA_NO_REBUILD:-}" = "1" ]; then
+      echo "zfa: ZFA_NO_REBUILD=1 but no fresh system binary available — run scripts/rebuild.sh first" >&2
       exit 1
-    fi
-    acquire_lock
-    trap release_lock EXIT
-    # Re-check under the lock: another invocation may have just built it.
-    if needs_build; then
+    else
+      if [ ! -f "$CODEGEN_ROOT/.dart_tool/package_config.json" ]; then
+        echo "zfa: $CODEGEN_ROOT/.dart_tool/package_config.json is missing — run 'dart pub get --no-example' in the zuraffa_codegen checkout first" >&2
+        exit 1
+      fi
       echo "🔨 compiling zfa (scripts/zfa → $EXE)" >&2
       rm -f "$TMP"
-      dart compile exe "$ROOT/bin/zfa.dart" --output "$TMP" >&2
+      dart compile exe --packages="$CODEGEN_ROOT/.dart_tool/package_config.json" "$CODEGEN_ROOT/bin/zfa.dart" --output "$TMP" >&2
       mv -f "$TMP" "$EXE"
+      record_provenance "$PROVENANCE"
     fi
-    release_lock
-    trap - EXIT
   fi
+  release_lock
+  trap - EXIT
 fi
 
 exec "$EXE" "$@"
