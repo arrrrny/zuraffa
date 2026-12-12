@@ -1,6 +1,6 @@
 name: zuraffa
 description: Layer 3 runtime facade generated from zuraffa_core by zuraffa_codegen.
-version: 8.0.0-dev.29
+version: 8.0.0-dev.30
 repository: https://github.com/arrrrny/zuraffa
 environment:
   sdk: ^3.13.0
@@ -10,6 +10,6 @@ dependencies:
   sqlite3: ^2.9.0
   uuid: ^4.0.0
   zorphy_annotation: ^3.6.0
-  zuraffa_core: 8.0.0-dev.28
+  zuraffa_core: 8.0.0-dev.30
 dev_dependencies:
   test: ^1.25.0

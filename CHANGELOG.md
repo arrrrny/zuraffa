@@ -1,3 +1,13 @@
+## [8.0.0-dev.30] - 2026-12-13
+
+### Changed
+
+- Re-emitted against `zuraffa_core 8.0.0-dev.30`: every emitted file's
+  `source:zuraffa_core@` stamp, the package `version` and the declared core pin
+  name one line, which `test/release/emitted_core_pin_test.dart` requires.
+  No emitted behaviour changed — the kernel's dev.29/dev.30 releases are
+  version-line releases.
+
 ## [8.0.0-dev.29] - 2026-12-13
 
 ### Fixed
