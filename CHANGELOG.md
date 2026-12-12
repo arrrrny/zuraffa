@@ -1,3 +1,20 @@
+## [8.0.0-dev.28] - 2026-12-13
+
+### Changed
+
+- Re-emitted against `zuraffa_core 8.0.0-dev.28`, so every emitted file's
+  `source:zuraffa_core@` stamp names the kernel this tree resolves and
+  `self-host verify --strict` reports byte-identical output.
+- The facade re-exports core dev.28's sync axis (`ZfaSyncCoordinator`,
+  `ZfaSyncReport`, the `ZfaSyncTransport` adapters) through
+  `package:zuraffa/zuraffa.dart`.
+
+### Tests
+
+- **Sync-axis contract proofs (#2426).** The emitted facade is asserted against
+  the kernel's sync seams end to end, so a re-export that drops a symbol fails
+  this suite instead of a consumer's build.
+
 ## [8.0.0-dev.27] - 2026-12-12
 
 ### Changed
