@@ -51,6 +51,11 @@ void main() {
         contains("import 'package:zuraffa_flutter/zuraffa_flutter.dart';"),
       );
       expect(rendered, contains('final GetIt di = GetIt.instance;'));
+      // GetIt must be in scope from the app module's OWN imports: the
+      // zuraffa_flutter barrel re-exports zuraffa, whose v8 barrel does not
+      // export get_it (issue #2430). Relying on the consumer to import it
+      // leaves the day-zero baseline non-compiling.
+      expect(rendered, contains("import 'package:get_it/get_it.dart';"));
       // Bootstrap DI: an empty graph — registering nothing day zero.
       expect(rendered, contains('void bootstrap() {}'));
     });
@@ -60,6 +65,9 @@ void main() {
       expect(rendered, contains("import 'package:zuraffa/zuraffa.dart';"));
       expect(rendered, contains('class MylibContainer'));
       expect(rendered, isNot(contains('zuraffa_flutter')));
+      // package:zuraffa already re-exports get_it (lib/zuraffa.dart), so the
+      // pure-Dart module stays on the single zuraffa import.
+      expect(rendered, isNot(contains("import 'package:get_it/get_it.dart';")));
     });
 
     test('writes lib/app.dart into the project', () async {
