@@ -56,6 +56,15 @@ void main() {
       // export get_it (issue #2430). Relying on the consumer to import it
       // leaves the day-zero baseline non-compiling.
       expect(rendered, contains("import 'package:get_it/get_it.dart';"));
+      // `directives_ordering`: get_it sorts before the framework barrel.
+      expect(
+        rendered.indexOf("import 'package:get_it/get_it.dart';"),
+        lessThan(
+          rendered.indexOf(
+            "import 'package:zuraffa_flutter/zuraffa_flutter.dart';",
+          ),
+        ),
+      );
       // Bootstrap DI: an empty graph — registering nothing day zero.
       expect(rendered, contains('void bootstrap() {}'));
     });
@@ -65,9 +74,14 @@ void main() {
       expect(rendered, contains("import 'package:zuraffa/zuraffa.dart';"));
       expect(rendered, contains('class MylibContainer'));
       expect(rendered, isNot(contains('zuraffa_flutter')));
-      // package:zuraffa already re-exports get_it (lib/zuraffa.dart), so the
-      // pure-Dart module stays on the single zuraffa import.
-      expect(rendered, isNot(contains("import 'package:get_it/get_it.dart';")));
+      // The same explicit get_it import as the Flutter branch: the published
+      // v8 zuraffa barrel does not export get_it (issue #2430), so relying on
+      // the re-export would leave the pure-Dart module non-compiling too.
+      expect(rendered, contains("import 'package:get_it/get_it.dart';"));
+      expect(
+        rendered.indexOf("import 'package:get_it/get_it.dart';"),
+        lessThan(rendered.indexOf("import 'package:zuraffa/zuraffa.dart';")),
+      );
     });
 
     test('writes lib/app.dart into the project', () async {
