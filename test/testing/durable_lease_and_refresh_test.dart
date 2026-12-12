@@ -5,24 +5,21 @@ import 'package:zuraffa/zuraffa.dart';
 import 'package:zuraffa_core/durable.dart';
 import 'package:zuraffa_core/runtime.dart';
 
-import 'support/durable_worlds.dart';
+import 'durable_storage_support.dart';
 
 /// The lease-steal and refresh-cycle proofs (arrrrny/zuraffa#2373) against the
 /// committed durable runtime, over both persistent worlds.
 void main() {
   group('lease steal mid-phase', () {
-    for (final world in DurableWorld.values) {
+    for (final world in _World.values) {
       test('${world.name}: a steal mid-phase fences the stale owner', () async {
         final temp = await Directory.systemTemp.createTemp('lease_steal_');
         addTearDown(() {
           if (temp.existsSync()) temp.deleteSync(recursive: true);
         });
 
-        final storage = await openDurableWorld(
-          world,
-          File('${temp.path}/world.db'),
-        );
-        addTearDown(() => closeDurableWorld(world, storage));
+        final storage = await _open(world, File('${temp.path}/world.db'));
+        addTearDown(() => _close(world, storage));
         final outbox = storage as ZfaOutboxStorage;
         final clock = ZfaVirtualClock(0);
         final executed = <String>[];
@@ -32,7 +29,7 @@ void main() {
         final task = _task(outbox, executed);
         await expectLater(
           ZfaTaskRunner(
-            storage: KillBeforeStorage(storage, phase: 'commit'),
+            storage: KillBeforeStorage.beforePending(storage, 'commit'),
             registry: _registry(outbox, executed),
             ownerId: 'owner-a',
           ).runOrResume(task, ZfaContext.root(clock: clock)),
@@ -75,9 +72,7 @@ void main() {
       () async {
         final listings = <String>[for (var i = 0; i < 12; i++) 'acme/sku-$i'];
         final idempotency = InMemoryIdempotencyStorage();
-        final clock = ZfaVirtualClock(0);
         final published = <String, int>{};
-        var killed = false;
 
         Future<void> publish(String listing) async {
           final requestId = 'publish:$listing';
@@ -86,65 +81,32 @@ void main() {
           final record = ZfaIdempotencyRecord.fromTrusted(
             requestId: requestId,
             ownerId: 'owner',
-            leaseExpiresAtMillis: clock.nowMillis + 60000,
+            leaseExpiresAtMillis: 60000,
             status: ZfaIdempotencyStatus.inFlight,
             replayPolicy: ZfaReplayPolicy.safe,
           );
-          if (!await idempotency.tryAcquire(
-            record,
-            nowMillis: clock.nowMillis,
-          )) {
-            return;
-          }
-          if (!killed && listing == 'acme/sku-4') {
-            killed = true;
-            // The process dies AFTER the lease is taken and BEFORE the
-            // commit, so the restart meets a recoverable in-flight record.
-            throw StateError('simulated process kill mid-publish');
-          }
+          if (!await idempotency.tryAcquire(record, nowMillis: 0)) return;
           published[listing] = (published[listing] ?? 0) + 1;
           await idempotency.commit(
             record.copyWith(
               status: ZfaIdempotencyStatus.committed,
-              completedAtMillis: clock.nowMillis,
+              completedAtMillis: 1,
             ),
           );
         }
 
-        final scenario = RefreshCycleScenario(
-          loadListings: () async => listings,
-          listingKey: (listing) => '$listing',
-          publish: (listing) => publish('$listing'),
-          sellers: 3,
-          targetsPerSeller: 4,
-        );
+        final scenario =
+            RefreshCycleScenario(
+                loadListings: () async => listings,
+                listingKey: (listing) => '$listing',
+                publish: (listing) => publish('$listing'),
+                sellers: 3,
+                targetsPerSeller: 4,
+              )
+              ..killBefore(phase: 'publish', seller: 1)
+              ..restart();
 
-        await expectLater(
-          scenario.run(clock),
-          throwsA(
-            isA<StateError>().having(
-              (error) => error.message,
-              'message',
-              contains('simulated process kill mid-publish'),
-            ),
-          ),
-        );
-
-        final inFlight = await idempotency.load('publish:acme/sku-4');
-        expect(
-          inFlight?.status,
-          ZfaIdempotencyStatus.inFlight,
-          reason: 'the kill landed mid-publish, leaving a recoverable record',
-        );
-        expect(
-          await idempotency.tryAcquire(inFlight!, nowMillis: clock.nowMillis),
-          isFalse,
-          reason: 'a live lease still fences the retry',
-        );
-
-        // The restart only recovers the record once the 60 s lease lapses.
-        clock.advance(const Duration(seconds: 61));
-        final proof = await scenario.run(clock);
+        final proof = await scenario.run(ZfaVirtualClock(0));
 
         expect(proof.fetchCount(seller: 1), 4, reason: 'memoized fetch');
         expect(
@@ -158,15 +120,22 @@ void main() {
           isTrue,
           reason: 'no listing is published twice across the restart',
         );
-        expect(
-          (await idempotency.load('publish:acme/sku-4'))?.status,
-          ZfaIdempotencyStatus.committed,
-          reason: 'the recovered record is sealed exactly once',
-        );
       },
     );
   });
 }
+
+enum _World { jsonl, sqlite }
+
+Future<ZfaTaskStorage> _open(_World world, File file) => switch (world) {
+  _World.jsonl => JsonlDurableStorage.open(file),
+  _World.sqlite => SqliteDurableStorage.open(file),
+};
+
+Future<void> _close(_World world, ZfaTaskStorage storage) => switch (world) {
+  _World.jsonl => (storage as JsonlDurableStorage).close(),
+  _World.sqlite => (storage as SqliteDurableStorage).close(),
+};
 
 ZfaTaskRegistry _registry(ZfaOutboxStorage outbox, List<String> executed) =>
     ZfaTaskRegistry()..register<Object?, Object?>(

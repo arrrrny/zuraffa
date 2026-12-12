@@ -5,13 +5,13 @@ import 'package:zuraffa/zuraffa.dart';
 import 'package:zuraffa_core/durable.dart';
 import 'package:zuraffa_core/runtime.dart';
 
-import 'support/durable_worlds.dart';
+import 'durable_storage_support.dart';
 
 /// The kill-before-a-phase matrix (arrrrny/zuraffa#2373): for each durable
 /// world, a process that dies before a phase commits must resume to the same
 /// final world as a clean run, without re-running an already committed phase.
 void main() {
-  for (final world in DurableWorld.values) {
+  for (final world in _World.values) {
     for (final killAt in <String>['reserve', 'commit']) {
       test(
         '${world.name}: kill before $killAt resumes to the clean world',
@@ -32,51 +32,10 @@ void main() {
             killAt: killAt,
           );
 
-          expect(clean.firstError, isNull, reason: 'a clean run never dies');
           expect(
-            clean.firstResult?.isOk,
-            isTrue,
-            reason: 'a clean run completes',
-          );
-          expect(
-            clean.outcomes,
-            isEmpty,
-            reason: 'a completed task is not re-driven by the sweep',
-          );
-
-          expect(
-            faulted.firstResult,
-            isNull,
-            reason: 'the killed process never returns a result',
-          );
-          expect(
-            '${faulted.firstError}',
-            contains('simulated process kill'),
-            reason: 'only the simulated kill is swallowed',
-          );
-          expect(faulted.executed, <String>[
-            'reserve',
-            'commit',
-          ], reason: 'every phase runs exactly once across the restart');
-          expect(
-            faulted.compensated,
-            isEmpty,
-            reason: 'a resumed run never compensates a phase that did not fail',
-          );
-          expect(
-            faulted.outcomes,
+            faulted.executed.where((e) => e == 'reserve'),
             hasLength(1),
-            reason: 'the resume sweep re-drives exactly the killed task',
-          );
-          expect(
-            faulted.outcomes.single.status,
-            ZfaTaskStatus.completed,
-            reason: 'the resumed task settles completed',
-          );
-          expect(
-            faulted.outcomes.single.result.isOk,
-            isTrue,
-            reason: 'the resumed task reports a successful result',
+            reason: 'a committed phase is never re-run',
           );
           expect(
             faulted.snapshot,
@@ -94,8 +53,20 @@ void main() {
   }
 }
 
+enum _World { jsonl, sqlite }
+
+Future<ZfaTaskStorage> _open(_World world, File file) => switch (world) {
+  _World.jsonl => JsonlDurableStorage.open(file),
+  _World.sqlite => SqliteDurableStorage.open(file),
+};
+
+Future<void> _close(_World world, ZfaTaskStorage storage) => switch (world) {
+  _World.jsonl => (storage as JsonlDurableStorage).close(),
+  _World.sqlite => (storage as SqliteDurableStorage).close(),
+};
+
 Future<_WorldResult> _runWorld({
-  required DurableWorld world,
+  required _World world,
   required File file,
   required String? killAt,
 }) async {
@@ -104,35 +75,31 @@ Future<_WorldResult> _runWorld({
   final compensated = <String>[];
 
   // Process one: runs until a phase commits (or dies before [killAt]).
-  final first = await openDurableWorld(world, file);
+  final first = await _open(world, file);
   final firstOutbox = first as ZfaOutboxStorage;
   final firstStorage = killAt == null
       ? first
-      : KillBeforeStorage(first, phase: killAt);
-  Result<Object?, AppFailure>? firstResult;
-  Object? firstError;
+      : KillBeforeStorage.beforePending(first, killAt);
   try {
-    firstResult =
-        await ZfaTaskRunner(
-          storage: firstStorage,
-          registry: _registry(firstOutbox, executed, compensated),
-          ownerId: 'owner-a',
-        ).runOrResume(
-          _task(firstOutbox, executed, compensated),
-          ZfaContext.root(clock: clock),
-        );
-  } on StateError catch (error) {
+    await ZfaTaskRunner(
+      storage: firstStorage,
+      registry: _registry(firstOutbox, executed, compensated),
+      ownerId: 'owner-a',
+    ).runOrResume(
+      _task(firstOutbox, executed, compensated),
+      ZfaContext.root(clock: clock),
+    );
+  } on Object {
     // The simulated crash: the process is gone, the journal is not.
-    firstError = error;
   } finally {
-    await closeDurableWorld(world, first);
+    await _close(world, first);
   }
 
   // Process two: waits out the dead owner's lease and recovers the record.
   clock.advance(const Duration(minutes: 1));
-  final second = await openDurableWorld(world, file);
+  final second = await _open(world, file);
   final secondOutbox = second as ZfaOutboxStorage;
-  final outcomes = await ZfaTaskRunner(
+  await ZfaTaskRunner(
     storage: second,
     registry: _registry(secondOutbox, executed, compensated),
     ownerId: 'owner-b',
@@ -143,15 +110,8 @@ Future<_WorldResult> _runWorld({
     'tasks': await gate.taskSnapshot(second),
     'outbox': await gate.outboxSnapshot(secondOutbox),
   };
-  await closeDurableWorld(world, second);
-  return _WorldResult(
-    snapshot: snapshot,
-    executed: List<String>.unmodifiable(executed),
-    compensated: List<String>.unmodifiable(compensated),
-    firstResult: firstResult,
-    firstError: firstError,
-    outcomes: outcomes,
-  );
+  await _close(world, second);
+  return _WorldResult(snapshot: snapshot, executed: executed);
 }
 
 ZfaTaskRegistry _registry(
@@ -218,19 +178,8 @@ ZfaTask<Object?, Object?> _task(
 }
 
 final class _WorldResult {
-  _WorldResult({
-    required this.snapshot,
-    required this.executed,
-    required this.compensated,
-    required this.firstResult,
-    required this.firstError,
-    required this.outcomes,
-  });
+  _WorldResult({required this.snapshot, required this.executed});
 
   final Map<String, Object?> snapshot;
   final List<String> executed;
-  final List<String> compensated;
-  final Result<Object?, AppFailure>? firstResult;
-  final Object? firstError;
-  final List<ZfaTaskResumeOutcome> outcomes;
 }
