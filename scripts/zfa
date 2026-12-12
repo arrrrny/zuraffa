@@ -37,6 +37,29 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# The zfa source checkout (arrrrny/zuraffa#2428): `zfa` is owned by
+# zuraffa_codegen, not this repository, so $ZURAFFA_CODEGEN_ROOT wins and the
+# fleet's side-by-side layout ($ROOT/../zuraffa_codegen) is the fallback. The
+# launcher's cache stays in THIS checkout's .dart_tool; only the source tree it
+# measures and compiles comes from zuraffa_codegen.
+resolve_codegen_root() {
+  local candidate
+  for candidate in "${ZURAFFA_CODEGEN_ROOT:-}" "$ROOT/../zuraffa_codegen"; do
+    [ -n "$candidate" ] || continue
+    if [ -f "$candidate/bin/zfa.dart" ]; then
+      (cd "$candidate" && pwd)
+      return 0
+    fi
+  done
+  return 1
+}
+
+CODEGEN_ROOT="$(resolve_codegen_root)" || {
+  echo "zfa: zuraffa_codegen checkout not found (no bin/zfa.dart) — set ZURAFFA_CODEGEN_ROOT" >&2
+  exit 1
+}
+
 CACHE_DIR="$ROOT/.dart_tool/zfa_cli_bin"
 EXE="$CACHE_DIR/zfa_exe"
 TMP="$CACHE_DIR/zfa_exe.tmp"
@@ -45,16 +68,15 @@ LOCK_FILE="$CACHE_DIR/build.lock"
 # True when every freshness input is older than the reference artifact —
 # anything under bin/, anything under lib/src/, or the pubspec pair (the same
 # freshness contract `ZfaExecutable` enforces at runtime, issue #1184). The
-# copy tier runs this against a system-binary candidate; needs_build runs it
-# against the cache artifact.
+# tree measured is the zuraffa_codegen checkout that owns the CLI.
 is_fresh_against_tree() {
   local reference="$1"
-  for f in "$ROOT/pubspec.yaml" "$ROOT/pubspec.lock"; do
+  for f in "$CODEGEN_ROOT/pubspec.yaml" "$CODEGEN_ROOT/pubspec.lock"; do
     if [ -f "$f" ] && [ "$f" -nt "$reference" ]; then
       return 1
     fi
   done
-  if [ -n "$(find "$ROOT/bin" "$ROOT/lib/src" -type f -newer "$reference" -print -quit 2>/dev/null)" ]; then
+  if [ -n "$(find "$CODEGEN_ROOT/bin" "$CODEGEN_ROOT/lib/src" -type f -newer "$reference" -print -quit 2>/dev/null)" ]; then
     return 1
   fi
   return 0
@@ -169,8 +191,8 @@ if needs_build; then
     echo "zfa: ZFA_NO_REBUILD=1 but no fresh system binary available — run scripts/rebuild.sh first" >&2
     exit 1
   else
-    if [ ! -f "$ROOT/.dart_tool/package_config.json" ]; then
-      echo "zfa: $ROOT/.dart_tool/package_config.json is missing — run 'dart pub get --no-example' first" >&2
+    if [ ! -f "$CODEGEN_ROOT/.dart_tool/package_config.json" ]; then
+      echo "zfa: $CODEGEN_ROOT/.dart_tool/package_config.json is missing — run 'dart pub get --no-example' in the zuraffa_codegen checkout first" >&2
       exit 1
     fi
     acquire_lock
@@ -179,7 +201,7 @@ if needs_build; then
     if needs_build; then
       echo "🔨 compiling zfa (scripts/zfa → $EXE)" >&2
       rm -f "$TMP"
-      dart compile exe "$ROOT/bin/zfa.dart" --output "$TMP" >&2
+      dart compile exe --packages="$CODEGEN_ROOT/.dart_tool/package_config.json" "$CODEGEN_ROOT/bin/zfa.dart" --output "$TMP" >&2
       mv -f "$TMP" "$EXE"
     fi
     release_lock

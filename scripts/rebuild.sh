@@ -1,25 +1,50 @@
 #!/bin/bash
 
-# Rebuild and reinstall ZFA MCP server
-# Compiles executables to ~/.local/bin/
+# Rebuild and reinstall the zfa CLI.
+#
+# `zfa` is owned by zuraffa_codegen, not this repository (arrrrny/zuraffa#2428):
+# this checkout is the emitted Layer 3 runtime facade and has no bin/. The
+# script resolves the zuraffa_codegen checkout, compiles its bin/zfa.dart and
+# installs the result into $INSTALL_DIR.
 # Never touches ~/.pub-cache/ — native binaries there crash pub.
 
 set -e
 
 INSTALL_DIR="${ZURAFFA_BIN:-$HOME/.local/bin}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-echo "🔄 Rebuilding ZFA..."
+# The zfa source checkout: $ZURAFFA_CODEGEN_ROOT wins, otherwise the fleet's
+# side-by-side layout ($ROOT/../zuraffa_codegen). A candidate only counts when
+# it actually carries the CLI entrypoint.
+resolve_codegen_root() {
+  local candidate
+  for candidate in "${ZURAFFA_CODEGEN_ROOT:-}" "$ROOT/../zuraffa_codegen"; do
+    [ -n "$candidate" ] || continue
+    if [ -f "$candidate/bin/zfa.dart" ]; then
+      (cd "$candidate" && pwd)
+      return 0
+    fi
+  done
+  return 1
+}
 
-# Clear ALL build caches so the installed binary always reflects current source.
-# A partial cleanup (only .dart_tool/build_cache, hooks_runner, pub/bin) left a stale
-# dart build cli artifact in place, causing zfa to run pre-fix code after a source
-# change — see .specify/bugs/rebuild-stale-binary.
-rm -rf build .dart_tool
+CODEGEN_ROOT="$(resolve_codegen_root)" || {
+  echo "❌ zuraffa_codegen checkout not found (no bin/zfa.dart)." >&2
+  echo "   Set ZURAFFA_CODEGEN_ROOT to the zuraffa_codegen checkout." >&2
+  exit 1
+}
+
+echo "🔄 Rebuilding ZFA from $CODEGEN_ROOT..."
+cd "$CODEGEN_ROOT"
+
+# Drop the CLI bundle so the installed binary always reflects current source.
+# The codegen checkout's .dart_tool is left alone: it is another working
+# copy's resolution state, and only the bundle output belongs to this script.
+rm -rf build/zfa_bundle
 
 # Get dependencies.
-# --no-example skips the nested `example/` Flutter app so `dart pub get`
-# doesn't fail with "the Flutter SDK is not available" when only the Dart
-# SDK is on PATH. The example app is a sibling demo, not a build dep.
+# --no-example skips the nested `example/` app: it is a sibling demo with its
+# own pubspec, not part of this build's dependency graph.
 # stderr is captured and only printed on failure — the previous `> /dev/null
 # 2>&1` swallowed the real error and made the script silently hang.
 echo "📥 Getting dependencies..."
@@ -109,33 +134,21 @@ if ! perl -e 'alarm shift; exec @ARGV or die "exec failed: $!"' "$ZFA_SMOKE_TIME
 fi
 echo "  ✅ zfa --version ok"
 
-# Record the source commit this binary was built from (issue #1184). The
-# installed CLI reads $INSTALL_DIR/zfa.build_commit at startup and warns —
-# "⚠️ installed zfa (<commit>) is older than this checkout (<commit>) — run
-# scripts/rebuild.sh" — when run inside a zuraffa worktree whose HEAD
-# differs from the recorded commit. No marker (pre-#1184 install) means the
-# CLI stays silent: staleness is unprovable without it.
-if BUILD_COMMIT=$(git rev-parse HEAD 2>/dev/null); then
+# Record the checkout commit this install was made for (issue #1184). The
+# installed CLI's staleness probe compares $INSTALL_DIR/zfa.build_commit to
+# the enclosing `zuraffa` worktree's HEAD, so the marker is THIS checkout's
+# HEAD even though the binary compiles from zuraffa_codegen: recording the
+# codegen HEAD would make the probe warn on every run inside a zuraffa
+# checkout. No marker (pre-#1184 install) means the CLI stays silent:
+# staleness is unprovable without it.
+if BUILD_COMMIT=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null); then
   printf '%s\n' "$BUILD_COMMIT" > "$INSTALL_DIR/zfa.build_commit"
   printf '%s\n' "$BUILD_COMMIT" > build/zfa_bundle/bundle/bin/zfa.build_commit
-  echo "  ✅ recorded build commit ${BUILD_COMMIT:0:12} (zfa.build_commit)"
+  echo "  ✅ recorded checkout commit ${BUILD_COMMIT:0:12} (zfa.build_commit)"
 else
   rm -f "$INSTALL_DIR/zfa.build_commit"
   echo "  ⚠️ not a git checkout — no build commit recorded (staleness warning disabled)"
 fi
-
-# Compile zuraffa_mcp_server — same error-surfacing pattern.
-echo "🔨 Compiling zuraffa_mcp_server..."
-rm -rf build/mcp_server_bundle
-MCP_STDERR=$(mktemp)
-if ! dart build cli --target=bin/zuraffa_mcp_server.dart -o build/mcp_server_bundle > /dev/null 2> "$MCP_STDERR"; then
-  echo "  ❌ mcp compile failed:" >&2
-  cat "$MCP_STDERR" >&2
-  rm -f "$MCP_STDERR"
-  exit 1
-fi
-rm -f "$MCP_STDERR"
-install_binary_atomically build/mcp_server_bundle/bundle/bin/zuraffa_mcp_server zuraffa_mcp_server
 
 echo ""
 echo "✅ Rebuild complete — installed to $INSTALL_DIR"
