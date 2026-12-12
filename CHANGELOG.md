@@ -1,3 +1,26 @@
+## [8.0.0-dev.27] - 2026-12-12
+
+### Changed
+
+- Re-emitted against `zuraffa_core 8.0.0-dev.27`, so every emitted file's
+  `source:zuraffa_core@` stamp names the kernel this tree resolves and
+  `verify --strict` reports byte-identical output.
+- **A composite sync key is the entity's own key type, not a canonical
+  string.** `zfaDescriptorOutboxCodec` no longer takes `keyFromWire`
+  (zuraffa_core#244): the descriptor's `decodeKey` answers the generated
+  `ListingKey` record, and a record's structural equality is what lets a
+  decoded key address a remote keyed by an equal record. The fixtures drop the
+  hand-written key decoder that existed only to make two decoded maps compare
+  equal.
+
+### Tests
+
+- **Durable kill matrix, lease steal and refresh-cycle proofs (#2373).** A kill
+  before reserve and before commit resumes to the clean world on both backends
+  (jsonl + sqlite), the JSONL journal replays exactly the committed prefix, a
+  stolen lease resumes under its new owner, and the refresh-cycle scenario
+  halts with the typed `cycleDepth` / `cycle` failure.
+
 ## [8.0.0-dev.26] - 2026-12-11
 
 ### Changed

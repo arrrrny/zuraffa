@@ -40,9 +40,11 @@ which zfa && zfa --version
 cat "$(which zfa).build_commit" 2>/dev/null || echo "no build stamp"
 ```
 
-- Binary is normally at `~/.local/bin/zfa`. If it is stale, reinstall from the
-  zuraffa repo — **`scripts/rebuild.sh` installs the system binary; it is not
-  part of the dev loop**:
+- Binary is normally at `~/.local/bin/zfa`. If it is stale, reinstall it from a
+  zuraffa checkout — **`scripts/rebuild.sh` installs the system binary; it is
+  not part of the dev loop**. The script builds the CLI from the
+  `zuraffa_codegen` checkout (`$ZURAFFA_CODEGEN_ROOT`, else
+  `../zuraffa_codegen`), which owns `zfa`:
 
 ```bash
 cd ~/Developer/zuraffa && scripts/rebuild.sh
@@ -51,17 +53,15 @@ cd ~/Developer/zuraffa && scripts/rebuild.sh
 - **The dev/TDD loop always runs a COMPILED zfa** (the no-JIT policy: nothing
   may spawn the zfa CLI through the Dart VM — a `dart bin/zfa.dart …` child
   pays the full front-end + JIT compile per spawn, ~20s cold, issue #531).
-  While iterating on zuraffa source, drive the CLI through the repo launcher,
-  which compiles once into `.dart_tool/zfa_cli_bin/zfa_exe` (the shared cache
-  `ZfaExecutable` and the test helper use) and reuses it until the source
-  changes:
+  While iterating on generator source, drive the CLI through the repo launcher,
+  which compiles the `zuraffa_codegen` checkout once into
+  `.dart_tool/zfa_cli_bin/zfa_exe` and reuses it until the source changes:
 
 ```bash
 cd ~/Developer/zuraffa && scripts/zfa tdd run 090-my-feature --project /tmp/proj
 ```
 
-  `dart bin/zfa.dart` is reserved for `dart test` itself (the test runner
-  spawns the source directly); never use it as the loop's entrypoint.
+  Never use a VM spawn of the CLI as the loop's entrypoint.
 
 - Every `zfa tdd` subcommand accepts `--json` and emits a versioned verdict
   envelope (`zfa tdd verdicts` prints the schema). Script against the exit code
