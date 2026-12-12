@@ -1,3 +1,14 @@
+## [8.0.0-dev.32] - 2026-12-13
+
+### Changed
+
+- Re-emitted against `zuraffa_core 8.0.0-dev.32`.
+- **The bootstrap composes the kernel's `ZfaContainer` instead of
+  re-declaring it (zuraffa_codegen#536),** and an app-level `run` accepts the
+  caller's `ZfaStore`, so a container never holds a second store
+  (zuraffa_codegen#526). The composed pubspec is merged rather than clobbering an
+  existing manifest (zuraffa_codegen#535).
+
 ## [8.0.0-dev.31] - 2026-12-13
 
 ### Changed
