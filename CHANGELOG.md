@@ -1,3 +1,19 @@
+## [8.0.0-dev.31] - 2026-12-13
+
+### Changed
+
+- Re-emitted against `zuraffa_core 8.0.0-dev.31`.
+- **A corrupt sync patch answers a typed `Err`, not a throw
+  (zuraffa_codegen#522/#524).** Both emitted transports wrap their
+  `_decodePatch` call, so a payload the codec cannot decode becomes
+  `AppFailure.boundaryViolation` with `sync.pull.patch` (HTTP/JSON) or
+  `sync.graphql.patch` (GraphQL) instead of escaping the `Result` contract.
+
+### Tests
+
+- The two transport suites that pinned the old escape now assert the typed
+  boundary failure and its code, so a regression to a raw throw is red.
+
 ## [8.0.0-dev.30] - 2026-12-13
 
 ### Changed

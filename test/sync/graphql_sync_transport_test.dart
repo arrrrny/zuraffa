@@ -138,7 +138,7 @@ void main() {
       expect(failure.code, 'sync.graphql.key');
     });
 
-    test('a throwing patch decoder escapes as an exception', () async {
+    test('a throwing patch decoder answers a typed boundary Err', () async {
       final transport = _transport(
         (document, variables) async => <String, Object?>{
           'syncPull': <String, Object?>{
@@ -150,9 +150,12 @@ void main() {
         decodePatch: (_) => throw StateError('undecodable patch'),
       );
 
-      // The decoder runs outside the transport's try/catch, so a throw is not
-      // normalized into an Err; this pins the current boundary behavior.
-      await expectLater(transport.remotePatches(), throwsStateError);
+      // A decoder that throws on a corrupt patch is a boundary failure, not an
+      // escape: the transport normalizes it so the caller always sees Result
+      // (zuraffa_codegen#522).
+      final result = await transport.remotePatches();
+      expect(result.isErr, isTrue);
+      expect(result.errorOrNull?.code, 'sync.graphql.patch');
     });
   });
 
