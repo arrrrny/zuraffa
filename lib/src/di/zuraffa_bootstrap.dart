@@ -71,6 +71,12 @@ final class ZuraffaBootstrap {
 
   final CachePolicy? cachePolicy;
 
+  /// Composes the application root and resumes interrupted durable work.
+  ///
+  /// Recovery durations are read from `ZfaContext.clock`, so passing a
+  /// `ZfaVirtualClock` drives them deterministically. The per-task
+  /// deadline is still a real-time bound (`Future.timeout` schedules a
+  /// real timer) (#493).
   static Future<Result<ZuraffaBootstrap, AppFailure>> run({
     required List<ZorphyEntityDescriptor> descriptors,
     required ZfaPersistenceDescriptor persistence,
@@ -88,12 +94,12 @@ final class ZuraffaBootstrap {
     String? ownerId,
     Duration idempotencyTtl = const Duration(milliseconds: 86400000),
   }) async {
-    final startedAt = Stopwatch()..start();
+    final effectiveContext = context?.call() ?? ZfaContext.root();
+    final startedAt = effectiveContext.clock.now;
     final registry = ZfaTypeRegistry();
     for (final descriptor in descriptors) {
       registry.register(descriptor);
     }
-    final effectiveContext = context?.call() ?? ZfaContext.root();
     late final ZfaTaskStorage taskStorage;
     late final ZfaIdempotencyStorage idempotencyStorage;
     late final ZfaJournalStorage journalStorage;
@@ -140,7 +146,7 @@ final class ZuraffaBootstrap {
       );
     }
     try {
-      final owner = _ProcessOwner(ownerId ?? pid.toString());
+      final owner = _ProcessOwner(ownerId ?? _processOwnerId());
       final taskRegistry = ZfaTaskRegistry();
       final taskRunner = ZfaTaskRunner(
         storage: taskStorage,
@@ -209,18 +215,30 @@ final class ZuraffaBootstrap {
         <Future<Result<ZfaTaskResumeOutcome, AppFailure>>>[
           for (final record in pendingTasks)
             pool.withResource<ZfaTaskResumeOutcome>(() async {
-              final taskWatch = Stopwatch()..start();
+              final taskStartedAt = effectiveContext.clock.now;
               final taskContext = effectiveContext.child();
-              final runaway = Timer(perTaskDeadline, () {
-                taskContext.cancellation.cancel('resume deadline exceeded');
-              });
               try {
                 return await taskRunner
                     .resumeOne(record, taskContext)
-                    .timeout(perTaskDeadline);
+                    .timeout(
+                      perTaskDeadline,
+                      onTimeout: () {
+                        taskContext.cancellation.cancel(
+                          'resume deadline exceeded',
+                        );
+                        throw TimeoutException(
+                          'resume deadline exceeded',
+                          perTaskDeadline,
+                        );
+                      },
+                    );
               } finally {
-                runaway.cancel();
-                durationsMillis[record.taskId] = taskWatch.elapsedMilliseconds;
+                final taskElapsedMillis = effectiveContext.clock.now
+                    .difference(taskStartedAt)
+                    .inMilliseconds;
+                durationsMillis[record.taskId] = taskElapsedMillis < 0
+                    ? 0
+                    : taskElapsedMillis;
               }
             }),
         ],
@@ -284,13 +302,16 @@ final class ZuraffaBootstrap {
       final syncOutboxPending = sync == null
           ? 0
           : (await outboxStorage.readPending()).length;
+      final elapsedMillis = effectiveContext.clock.now
+          .difference(startedAt)
+          .inMilliseconds;
       final startupReport = ZfaStartupReport(
         recoveredTasks: recoveredTasks,
         failedRecoveries: failedRecoveries,
         waitingTasks: waitingTasks,
         hydratedEntities: hydratedEntities,
         syncOutboxPending: syncOutboxPending,
-        durationMillis: startedAt.elapsedMilliseconds,
+        durationMillis: elapsedMillis < 0 ? 0 : elapsedMillis,
       );
       return Ok<ZuraffaBootstrap, AppFailure>(
         ZuraffaBootstrap._(
@@ -415,6 +436,22 @@ final class _ProcessOwner implements IdempotencyOwnerService {
 
   @override
   final String ownerId;
+}
+
+String _processOwnerId() {
+  return '${Platform.localHostname}-$pid-${_bootId()}';
+}
+
+String _bootId() {
+  final boot = File('/proc/sys/kernel/random/boot_id');
+  if (boot.existsSync()) {
+    try {
+      return boot.readAsStringSync().trim();
+    } on FileSystemException {
+      // procfs masked/unreadable: use the boot-unique fallback below.
+    }
+  }
+  return DateTime.now().microsecondsSinceEpoch.toRadixString(16);
 }
 
 /// What one [ZuraffaBootstrap.run] recovered, in typed rows.
