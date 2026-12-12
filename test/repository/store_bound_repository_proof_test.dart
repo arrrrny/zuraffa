@@ -40,7 +40,6 @@ ZfaSyncOutbox<Listing, Object> newOutbox([ZfaOutboxStorage? storage]) {
     codec: zfaDescriptorOutboxCodec<Listing, Object>(
       Listing.descriptor,
       patchFromWire: ListingPatch.fromWire,
-      keyFromWire: (wire) => zfaDecodePrincipalKey(Listing.descriptor, wire),
     ),
   );
 }
@@ -237,7 +236,13 @@ void main() {
       );
       final wire = zfaEncodePrincipalKey(Listing.descriptor, key);
       final decoded = zfaDecodePrincipalKey(Listing.descriptor, wire);
-      expect(decoded.valueOrNull, key);
+      // The two halves are deliberately asymmetric (kernel #244): the key the
+      // store and the repository speak is the components map that `encodeKey`
+      // and `zfaPrincipalKeyOf` answer, while the decoder answers the entity's
+      // generated `ListingKey` record. One identity, two shapes — the record's
+      // structural equality is what lets a decoded key address a remote keyed
+      // by an equal record.
+      expect(decoded.valueOrNull, (sellerId: 'acme', sku: 'sku-1'));
     });
 
     test('the store addresses one row for two equal key maps', () {
