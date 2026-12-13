@@ -5,7 +5,7 @@
 // window is a predicate, so a suite can kill on a phase's pending checkpoint
 // (the classic crash-before-commit window) or on its committed checkpoint (the
 // crash-after-body window).
-import 'package:zuraffa_core/durable.dart';
+import 'package:zuraffa/zuraffa.dart';
 
 /// A storage that simulates a process kill at the first matching checkpoint
 /// write, leaving the journal as the crashed process left it.

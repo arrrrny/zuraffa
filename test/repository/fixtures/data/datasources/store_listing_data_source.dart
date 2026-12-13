@@ -1,7 +1,6 @@
 import 'dart:async';
 
-import 'package:zorphy_annotation/zorphy_annotation.dart';
-import 'package:zuraffa_core/zuraffa_core.dart';
+import 'package:zuraffa/zuraffa.dart';
 
 import '../../domain/entities/listing/listing.dart';
 import '../../domain/repositories/listing_repository.dart';
