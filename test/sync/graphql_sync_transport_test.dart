@@ -1,7 +1,6 @@
 import 'package:test/test.dart';
 import 'package:zorphy_annotation/zorphy_annotation.dart';
 import 'package:zuraffa/zuraffa.dart';
-import 'package:zuraffa_core/runtime.dart';
 
 import '../repository/fixtures/domain/entities/workout/workout.dart';
 

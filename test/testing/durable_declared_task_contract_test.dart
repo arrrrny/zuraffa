@@ -1,10 +1,11 @@
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
-import 'package:zuraffa_core/durable.dart';
-import 'package:zuraffa_core/runtime.dart';
 import 'package:zuraffa_core/testing.dart';
 
 import 'durable_storage_support.dart';
+
+import 'package:zorphy_annotation/zorphy_annotation.dart'
+    show ZorphyBoundedWireEncodable;
 
 /// The declared durable task contract (arrrrny/zuraffa#2377) proven against
 /// the committed kernel surface the generated use case binds to:
@@ -428,7 +429,8 @@ final class _RefreshListingsUseCase
 }
 
 /// The declared intent: only `sellerId` and `configVersion` are identity.
-final class _RefreshInput implements ZorphyIntentBase {
+final class _RefreshInput
+    implements ZorphyIntentBase, ZorphyBoundedWireEncodable {
   const _RefreshInput({
     required this.sellerId,
     required this.configVersion,

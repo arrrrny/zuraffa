@@ -2,8 +2,7 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
-import 'package:zuraffa_core/durable.dart';
-import 'package:zuraffa_core/testing.dart';
+import 'package:zuraffa/zuraffa_testing.dart';
 
 import 'durable_storage_support.dart';
 

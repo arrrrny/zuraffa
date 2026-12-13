@@ -1,5 +1,4 @@
 import 'package:zuraffa/zuraffa.dart';
-import 'package:zuraffa_core/durable.dart';
 
 import '../repository/fixtures/domain/entities/listing/listing.dart';
 import '../repository/fixtures/domain/entities/workout/workout.dart';

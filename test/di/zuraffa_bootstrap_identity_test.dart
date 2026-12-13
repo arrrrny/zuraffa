@@ -3,7 +3,8 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
 import 'package:zuraffa_core/testing.dart';
-import 'package:zuraffa_core/durable.dart' show ZfaTypeRegistry;
+import 'package:zorphy_annotation/zorphy_annotation.dart'
+    show ZorphyBoundedWireEncodable;
 
 /// Whether the kernel boot id is readable: without it the bootstrap's
 /// fallback owner suffix is recomputed per call while the owner provider
@@ -13,10 +14,12 @@ final bool _hasProcBootId = File('/proc/sys/kernel/random/boot_id')
 
 /// A marker-only entity, enough to parameterize [ZfaStoreAdapter].
 ///
-/// `toWire` is the one member the archetype bases require since zorphy 3.7.0,
-/// so the probe must declare it; it carries no field, so its wire form is an
-/// empty map.
-final class _ProbeEntity implements ZorphyEntityBase<Object> {
+/// `toWire` is not a member of the archetype base (it is deliberately
+/// memberless so a part generated before it keeps compiling, zorphy #1041):
+/// a part that carries a wire form declares `ZorphyBoundedWireEncodable`, and
+/// so does this probe. It carries no field, so its wire form is an empty map.
+final class _ProbeEntity
+    implements ZorphyEntityBase<Object>, ZorphyBoundedWireEncodable {
   @override
   Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) =>
       const <String, Object?>{};

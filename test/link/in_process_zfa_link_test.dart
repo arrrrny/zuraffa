@@ -4,7 +4,6 @@ import 'dart:async';
 
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
-import 'package:zuraffa_core/zuraffa_core.dart';
 
 import 'link_transport_support.dart';
 

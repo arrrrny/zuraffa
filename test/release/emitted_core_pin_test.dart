@@ -3,8 +3,19 @@
 // This suite pins that invariant two ways: the locked core version equals
 // every emitted file's `source:zuraffa_core@` stamp anywhere in the tree
 // (hidden directories and build outputs are skipped), and the declared
-// constraint's floor IS the locked version, so the emitter may write either
-// the exact pin or a caret anchored at it while a range or `any` is rejected.
+// constraint's FLOOR is the locked version — whatever shape the constraint
+// takes. The emitter writes a range anchored at that floor
+// (`>=8.0.0-dev.37 <9.0.0`, zuraffa_codegen#591); a caret (`^8.0.0-dev.N`) and
+// the exact pin are floor-equivalent and equally accepted, while `any` and a
+// range flooring elsewhere are rejected.
+//
+// Why the floor, and not the exact pin: the pin the facade used to declare
+// (`zuraffa_core: 8.0.0-dev.N`) made the facade unsatisfiable beside every
+// library that depends on `zuraffa_core: ^8.0.0-dev.N` in one solve, which is
+// exactly the deadlock #591 removed — a published facade on dev.N could not
+// co-resolve with a kernel on dev.N+1, while a kernel on dev.N+1 was required
+// to emit that facade. The floor keeps this tree's constraint, lock and
+// emitted stamps agreeing by construction without imposing that conflict.
 //
 // Residual drift, a documented limitation rather than something this suite
 // rejects: a caret anchored at the lock (`^8.0.0-dev.N`) still lets
@@ -18,13 +29,16 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
-/// The lower bound a `zuraffa_core` constraint names: `8.0.0-dev.22` for both
-/// the exact pin and `^8.0.0-dev.22`. Any other form (a range such as
-/// `8.0.0-dev.22 <9.0.0`, `any`, …) is rejected because it can resolve a core
-/// the facade was never emitted for.
+/// The lower bound a `zuraffa_core` constraint names: `8.0.0-dev.22` for the
+/// exact pin, `^8.0.0-dev.22` for a caret, and `8.0.0-dev.22` for the emitter's
+/// range `>=8.0.0-dev.22 <9.0.0`. `any`, a range whose lower bound is not the
+/// core the facade was emitted from, and any other form are rejected because
+/// they can resolve a core the facade was never emitted for.
 String constraintFloor(String constraint) {
   final value = constraint.replaceAll('"', '').replaceAll("'", '').trim();
   if (value.startsWith('^')) return value.substring(1);
+  final range = RegExp(r'^>=\s*(\S+)\s+<\s*\S+$').firstMatch(value);
+  if (range != null) return range.group(1)!;
   if (RegExp(r'^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$').hasMatch(value)) {
     return value;
   }
@@ -84,8 +98,10 @@ void main() {
 
   test('the zuraffa_core constraint resolves from the locked core', () {
     final pubspec = read('pubspec.yaml');
+    // The whole value, not one whitespace-delimited token: the emitter quotes a
+    // range (`'>=8.0.0-dev.37 <9.0.0'`), which a `(\S+)` capture cannot read.
     final match = RegExp(
-      r'^  zuraffa_core: (\S+)$',
+      r'^  zuraffa_core: (.+)$',
       multiLine: true,
     ).firstMatch(pubspec);
     expect(match, isNotNull, reason: 'pubspec.yaml has no zuraffa_core entry');
@@ -105,11 +121,20 @@ void main() {
       expect(constraintFloor('8.0.0-dev.22'), '8.0.0-dev.22');
     });
 
-    test('rejects a range', () {
-      expect(
-        () => constraintFloor('>=8.0.0-dev.22 <9.0.0'),
-        throwsA(isA<TestFailure>()),
-      );
+    test('floors the emitted range at the core the facade resolved', () {
+      final lock = lockedCoreVersion();
+      final major = int.parse(lock.split('.').first);
+      expect(constraintFloor('>=$lock <${major + 1}.0.0'), lock);
+    });
+
+    test('a range flooring elsewhere is not the locked core', () {
+      // The emitter anchors the range's lower bound at the core it emitted the
+      // facade from (zuraffa_codegen#591). A range flooring anywhere else can
+      // resolve a core the facade was never emitted for, so it fails the
+      // invariant asserted above even though it parses.
+      final floor = constraintFloor('>=8.0.0-dev.36 <9.0.0');
+      expect(floor, '8.0.0-dev.36');
+      expect(floor, isNot(lockedCoreVersion()));
     });
 
     test('rejects a bare lower-bound range', () {

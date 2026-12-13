@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:zuraffa/zuraffa.dart';
-import 'package:zuraffa_core/durable.dart';
 
 /// The durable storage worlds the testing proofs run against.
 enum DurableWorld { jsonl, sqlite }

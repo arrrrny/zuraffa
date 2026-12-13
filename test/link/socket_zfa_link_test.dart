@@ -5,10 +5,6 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
-// The kernel ships its own `SocketZfaLink` plumbing class; these tests are
-// about the emitted Layer 3 adapter of the same name, so the kernel's is
-// hidden rather than shadowed.
-import 'package:zuraffa_core/zuraffa_core.dart' hide SocketZfaLink;
 
 import 'link_transport_support.dart';
 
@@ -48,12 +44,12 @@ void main() {
       await server.close();
     });
 
-    Future<SocketZfaLink<int>> connect() async {
+    Future<SocketZfaLinkAdapter<int>> connect() async {
       final socket = await Socket.connect(
         InternetAddress.loopbackIPv4,
         server.port,
       );
-      return SocketZfaLink<int>(socket, decodeCounter);
+      return SocketZfaLinkAdapter<int>(socket, decodeCounter);
     }
 
     test(
@@ -99,7 +95,7 @@ void main() {
           InternetAddress.loopbackIPv4,
           server.port,
         );
-        final link = SocketZfaLink<int>(
+        final link = SocketZfaLinkAdapter<int>(
           socket,
           decodeCounter,
           context: ZfaContext.root(cancellation: cancellation),
@@ -132,7 +128,7 @@ void main() {
         InternetAddress.loopbackIPv4,
         server.port,
       );
-      final link = SocketZfaLink<int>(
+      final link = SocketZfaLinkAdapter<int>(
         socket,
         decodeCounter,
         context: ZfaContext.root(
@@ -166,7 +162,7 @@ void main() {
         server.port,
       );
       var decoded = 0;
-      final link = SocketZfaLink<int>(socket, (wire) {
+      final link = SocketZfaLinkAdapter<int>(socket, (wire) {
         decoded++;
         return decodeCounter(wire);
       }, backpressure: StreamBackpressurePolicy.dropOldest(capacity: 1));

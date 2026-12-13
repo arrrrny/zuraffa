@@ -5,10 +5,6 @@ import 'dart:isolate';
 
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
-// The kernel ships its own `IsolateZfaLink` plumbing class; these tests are
-// about the emitted Layer 3 adapter of the same name, so the kernel's is
-// hidden rather than shadowed.
-import 'package:zuraffa_core/zuraffa_core.dart' hide IsolateZfaLink;
 
 import 'link_transport_support.dart';
 
@@ -77,7 +73,11 @@ void main() {
     test(
       'carries a patch to another isolate and back on its patches stream',
       () async {
-        final link = IsolateZfaLink<int>(outgoing, incoming, decodeCounter);
+        final link = IsolateZfaLinkAdapter<int>(
+          outgoing,
+          incoming,
+          decodeCounter,
+        );
         final received = <ZorphyPatch<int>>[];
         final subscription = link.patches.listen(
           (patch) => received.add(patch),
@@ -96,7 +96,11 @@ void main() {
     test(
       'delivers several sends in send order across the isolate boundary',
       () async {
-        final link = IsolateZfaLink<int>(outgoing, incoming, decodeCounter);
+        final link = IsolateZfaLinkAdapter<int>(
+          outgoing,
+          incoming,
+          decodeCounter,
+        );
         final received = <ZorphyPatch<int>>[];
         final subscription = link.patches.listen(
           (patch) => received.add(patch),
@@ -117,7 +121,7 @@ void main() {
     test('rejects a send on a cancelled context before the frame reaches the '
         'peer isolate', () async {
       final cancellation = CancellationToken()..cancel('link cancelled');
-      final link = IsolateZfaLink<int>(
+      final link = IsolateZfaLinkAdapter<int>(
         outgoing,
         incoming,
         decodeCounter,
@@ -144,7 +148,7 @@ void main() {
     });
 
     test('rejects a send once the deadline budget has elapsed', () async {
-      final link = IsolateZfaLink<int>(
+      final link = IsolateZfaLinkAdapter<int>(
         outgoing,
         incoming,
         decodeCounter,
@@ -174,7 +178,7 @@ void main() {
 
     test('forwards the backpressure policy across the isolate boundary: a '
         'paused consumer keeps only the newest patch (dropOldest)', () async {
-      final link = IsolateZfaLink<int>(
+      final link = IsolateZfaLinkAdapter<int>(
         outgoing,
         incoming,
         decodeCounter,
@@ -205,7 +209,11 @@ void main() {
     test(
       'close completes the patches stream and makes a later send a no-op',
       () async {
-        final link = IsolateZfaLink<int>(outgoing, incoming, decodeCounter);
+        final link = IsolateZfaLinkAdapter<int>(
+          outgoing,
+          incoming,
+          decodeCounter,
+        );
         final received = <ZorphyPatch<int>>[];
         final done = Completer<void>();
         final subscription = link.patches.listen(

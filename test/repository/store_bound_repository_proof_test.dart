@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:zorphy_annotation/zorphy_annotation.dart';
 import 'package:zuraffa/zuraffa.dart';
-import 'package:zuraffa_core/durable.dart';
 import 'package:zuraffa_core/testing.dart';
 
 import 'fixtures/data/datasources/store_listing_data_source.dart';

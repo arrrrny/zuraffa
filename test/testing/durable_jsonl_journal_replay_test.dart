@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
-import 'package:zuraffa_core/durable.dart';
 
 /// The crash-replay contract of the file-WAL durable store (arrrrny/zuraffa#2373).
 ///

@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
-import 'package:zuraffa_core/durable.dart';
 
 import '../repository/fixtures/domain/entities/workout/workout.dart';
 import 'sync_fixtures.dart';
