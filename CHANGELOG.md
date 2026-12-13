@@ -6,8 +6,9 @@
   (dev.36 sources) on `zorphy` / `zorphy_annotation` 3.8.0.** `zfa self-host
   emit` + `verify --strict` are byte-identical on the emitted tree.
   - The route surface is emitted against the kernel's navigation ports (#551):
-    `ZfaRoute`, `ZfaRouteParams`, `ZfaRouteGuard`, `ZfaRouteState`, with
-    observers and DI wired through `GoRouterNavigationAdapter`.
+    the facade barrel re-exports `ZfaRoute` only. `ZfaRouteParams`,
+    `ZfaRouteGuard` and `ZfaRouteState` ship in `zuraffa_core` and are imported
+    from `package:zuraffa_core/runtime.dart`.
   - The DI surface emits `AppCompositionFactory` and a two-phase `ZfaModule`
     bootstrap (#552): `GetItContainerAdapter` is gone, and where the resolved
     kernel ships `ZfaModule` / `ZfaBootstrapBuilder` the emitted bootstrap
