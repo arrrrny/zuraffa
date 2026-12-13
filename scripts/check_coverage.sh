@@ -38,14 +38,20 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CI_VERSION="${ZURAFFA_CI_VERSION:-^0.5.0}"
+# Pinned exactly: a caret lets the engine drift between CI runs, and a stale
+# global activation of any older version may predate `coverage --lcov`.
+CI_VERSION="${ZURAFFA_CI_VERSION:-0.5.0}"
 
 MIN=100
 LCOV="coverage/lcov.info"
 while [ $# -gt 0 ]; do
     case "$1" in
-        --min) MIN="$2"; shift 2 ;;
-        --lcov) LCOV="$2"; shift 2 ;;
+        --min)
+            [ $# -ge 2 ] || { echo "check_coverage: --min needs a value" >&2; exit 2; }
+            MIN="$2"; shift 2 ;;
+        --lcov)
+            [ $# -ge 2 ] || { echo "check_coverage: --lcov needs a value" >&2; exit 2; }
+            LCOV="$2"; shift 2 ;;
         -h|--help) sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "check_coverage: unknown argument: $1" >&2; exit 2 ;;
     esac
@@ -69,6 +75,9 @@ if [ -n "$PACKAGE_DIR" ]; then
         exit 2
     fi
     cd "$PACKAGE_DIR"
+    # Pin the absolute path: the caller's relative PACKAGE_DIR means something
+    # else once we return to ROOT_DIR below.
+    PACKAGE_DIR="$PWD"
     # Name the revision being run. The ceiling keeps `git rev-parse` inside the
     # package: without it a package that is not its own checkout reports the
     # consumer's HEAD.
@@ -82,8 +91,8 @@ if [ -n "$PACKAGE_DIR" ]; then
 fi
 
 activated="$(dart pub global list 2>/dev/null | awk '$1=="zuraffa_ci"{print $2; exit}')"
-if [ -z "$activated" ]; then
-    echo "check_coverage: activating zuraffa_ci $CI_VERSION" >&2
+if [ "$activated" != "$CI_VERSION" ]; then
+    echo "check_coverage: activating zuraffa_ci $CI_VERSION (had ${activated:-none})" >&2
     dart pub global activate zuraffa_ci "$CI_VERSION"
 fi
 

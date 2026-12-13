@@ -34,7 +34,7 @@ const double recordedFloor = 42.86;
 
 /// The floor the gate is handed, as committed.
 double committedFloor() {
-  final file = File('coverage-floor.txt');
+  final file = File('${repositoryRoot().path}/coverage-floor.txt');
   expect(
     file.existsSync(),
     isTrue,
@@ -143,11 +143,15 @@ void main() {
   });
 
   test('a floor nothing checks is a slogan: a workflow runs the gate', () {
+    // The invocation, not two substrings: a workflow that names the script in
+    // one step and the floor in another wires nothing.
+    final gate = RegExp(
+      r'scripts/check_coverage\.sh\s+--min\s+"\$\(cat\s+coverage-floor\.txt\)"',
+    );
     final wired = <String>[];
     for (final source in workflows().values) {
       final code = withoutComments(source);
-      if (code.contains('scripts/check_coverage.sh') &&
-          code.contains('coverage-floor.txt')) {
+      if (gate.hasMatch(code)) {
         wired.add(source);
       }
     }
