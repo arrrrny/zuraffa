@@ -1,3 +1,26 @@
+## [8.0.0-dev.36] - 2026-12-13
+
+### Changed
+
+- **Re-emitted against `zuraffa_core` 8.0.0-dev.36 with `zuraffa_codegen`
+  (dev.36 sources) on `zorphy` / `zorphy_annotation` 3.8.0.** `zfa self-host
+  emit` + `verify --strict` are byte-identical on the emitted tree.
+  - The route surface is emitted against the kernel's navigation ports (#551):
+    `ZfaRoute`, `ZfaRouteParams`, `ZfaRouteGuard`, `ZfaRouteState`, with
+    observers and DI wired through `GoRouterNavigationAdapter`.
+  - The DI surface emits `AppCompositionFactory` and a two-phase `ZfaModule`
+    bootstrap (#552): `GetItContainerAdapter` is gone, and where the resolved
+    kernel ships `ZfaModule` / `ZfaBootstrapBuilder` the emitted bootstrap
+    inherits that contract instead of declaring a second one.
+  - A `@ZorphyValue`'s `fromTrusted` snapshots its collection fields with
+    `<Type>.unmodifiable(...)` (zorphy #1040), and a generic `T` carrying a
+    `List` / `Set` / `Map` encodes instead of throwing (zorphy #1039).
+
+### Dependency
+
+- `zuraffa_core: 8.0.0-dev.36` (the kernel is pinned exactly, per the lockstep
+  rule), `zorphy_annotation: ^3.8.0`.
+
 ## [8.0.0-dev.35] - 2026-12-13
 
 ### Changed
