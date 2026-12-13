@@ -236,23 +236,16 @@ final class ZuraffaBootstrap {
       }
       for (final module in orderedModules) {
         try {
+          startedModules.add(module);
           final started = await module.start(effectiveContext);
           if (started.isErr) {
             throw started.errorOrNull!;
           }
         } on Object catch (error, stackTrace) {
           final failure = AppFailure.from(error, stackTrace, failureClassifier);
-          for (final startedModule in startedModules.reversed) {
-            try {
-              await startedModule.stop();
-            } on Object {
-              // Isolated: one failing stop must not skip the rest.
-            }
-          }
-          await closeStorage();
+          await _teardownModules(startedModules, closeStorage);
           return Err<ZuraffaBootstrap, AppFailure>(failure);
         }
-        startedModules.add(module);
       }
       switch (recovery) {
         case RecoverOnStartupPolicy():
@@ -400,14 +393,7 @@ final class ZuraffaBootstrap {
         ),
       );
     } on Object catch (error, stackTrace) {
-      for (final startedModule in startedModules.reversed) {
-        try {
-          await startedModule.stop();
-        } on Object {
-          // Isolated: one failing stop must not skip the rest.
-        }
-      }
-      await closeStorage();
+      await _teardownModules(startedModules, closeStorage);
       return Err<ZuraffaBootstrap, AppFailure>(
         AppFailure.from(error, stackTrace, failureClassifier),
       );
@@ -578,6 +564,22 @@ final class ZuraffaBootstrap {
               'only existing ids in dependsOn.',
       code: code,
     );
+  }
+
+  /// Stops every started module in reverse order, isolating a failing
+  /// stop, then releases the single-owner storage lock.
+  static Future<void> _teardownModules(
+    List<ZfaModule> startedModules,
+    Future<void> Function() closeStorage,
+  ) async {
+    for (final startedModule in startedModules.reversed) {
+      try {
+        await startedModule.stop();
+      } on Object {
+        // Isolated: one failing stop must not skip the rest.
+      }
+    }
+    await closeStorage();
   }
 
   Future<void> dispose() async {
