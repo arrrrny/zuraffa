@@ -15,9 +15,8 @@ The v8 DI surface is the container, not the service locator:
 - **`ZfaContainer`** (`lib/src/di/zfa_container.dart`) holds the type registry,
   the store, the sync outbox and the reaction bus, and owns the per-entity
   store-adapter / sync-outbox registrations.
-- **`GetItContainerAdapter`** (`lib/src/di/get_it_container_adapter.dart`)
-  adapts a `ZfaContainer` to GetIt-shaped accessors (`store`, `registry`,
-  `outboxStorage`, `reactionBus`) for code written against GetIt.
+  It also exposes the GetIt-shaped accessors directly: `registry`, `store`
+  (or `requireStore()` after bootstrap), `outboxStorage` and `reactionBus`.
 - **`ZuraffaBootstrap.run(...)`** builds the container from your descriptors and
   persistence descriptor and exposes it as `bootstrap.container`; register use
   cases through `bootstrap.registerUseCase(...)`.
@@ -29,7 +28,10 @@ final result = await ZuraffaBootstrap.run(
 );
 final bootstrap = result.valueOrNull!;
 final container = bootstrap.container;
-final adapter = GetItContainerAdapter(container); // GetIt-shaped accessors
+final registry = container.registry; // the former adapter's accessors
+final store = container.requireStore();
+final outboxStorage = container.outboxStorage;
+final reactionBus = container.reactionBus;
 ```
 
 If you still want the `GetIt` service locator, add `get_it` to your own
