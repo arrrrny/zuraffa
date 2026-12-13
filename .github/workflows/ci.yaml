@@ -43,8 +43,18 @@ jobs:
       - name: Analyze
         run: dart analyze --fatal-infos lib test
 
-      - name: Smoke test
-        run: dart test
+      - name: Suite + line-coverage floor
+        # One suite run, two verdicts. `zci coverage` drives this package's own
+        # `dart test` suite and exits 3 when the suite is red — coverage of a red
+        # suite is not a verdict — so folding the smoke test in here does not
+        # weaken it, and it does not buy a second full suite either. The gate is
+        # `zuraffa_ci`'s `zci coverage`; this repository carries only the
+        # one-line adapter. The floor is committed at `coverage-floor.txt` and
+        # only ever rises toward 100:
+        # `test/release/coverage_floor_ratchet_test.dart` fails on a lowered one,
+        # and `zuraffa_ci/docs/coverage-fleet.md` records every repository's
+        # measured percentage and floor.
+        run: bash scripts/check_coverage.sh --min "$(cat coverage-floor.txt)"
 
       - name: The facade is 100% generated
         # `verify --strict` re-emits from the resolved `zuraffa_core` and diffs
