@@ -17,7 +17,9 @@ void main() {
     // `ZfaContainer` appear in unrelated parts of a long guide, so they can
     // stay green after this section is deleted.
     expect(migration, contains('## Removed in v8: `GetIt` from the barrel'));
-    expect(migration, contains('GetItContainerAdapter'));
+    expect(migration, contains('ZfaContainer'));
+    // The adapter was deleted in v8: the guide must not recommend it.
+    expect(migration, isNot(contains('GetItContainerAdapter')));
     expect(migration, contains("Undefined class 'GetIt'"));
   });
 
