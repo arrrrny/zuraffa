@@ -5,7 +5,15 @@ import 'package:zuraffa/zuraffa.dart';
 import 'package:zuraffa_core/durable.dart';
 
 /// A marker-only entity, enough to parameterize [ZfaStoreAdapter].
-final class _ProbeEntity implements ZorphyEntityBase<Object> {}
+///
+/// `toWire` is the one member the archetype bases require since zorphy 3.7.0,
+/// so the probe must declare it; it carries no field, so its wire form is an
+/// empty map.
+final class _ProbeEntity implements ZorphyEntityBase<Object> {
+  @override
+  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) =>
+      const <String, Object?>{};
+}
 
 /// The descriptor stub the container keys a registered adapter by: it reads
 /// only `typeName`, and the probe entity carries no schema of its own.

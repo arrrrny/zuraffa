@@ -1,3 +1,13 @@
+## [8.0.0-dev.35] - 2026-12-13
+
+### Changed
+
+- Re-emitted against zuraffa_core 8.0.0-dev.35, which rebuilds the kernel on the
+  zorphy 3.7.0 surface: the archetype bases declare toWire, the example imports
+  the kernel testing barrel, and the annotation constraint moves to ^3.7.0.
+- The hand-written probe fixtures declare the members those bases now require
+  (toWire on the marker entity, toWire plus intentDigest on the declared intent).
+
 ## [8.0.0-dev.34] - 2026-12-13
 
 ### Changed

@@ -441,12 +441,19 @@ final class _RefreshInput implements ZorphyIntentBase {
   final List<String> targets;
   final int concurrency;
 
-  Map<String, Object?> toWire() => <String, Object?>{
-    'sellerId': sellerId,
-    'configVersion': configVersion,
-    'targets': targets,
-    'concurrency': concurrency,
-  };
+  @override
+  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) =>
+      <String, Object?>{
+        'sellerId': sellerId,
+        'configVersion': configVersion,
+        'targets': targets,
+        'concurrency': concurrency,
+      };
+
+  /// The identity digest over the two declared identity fields, and nothing
+  /// else (zorphy 3.7.0 declares intentDigest() on ZorphyIntentBase).
+  @override
+  String intentDigest() => Object.hash(sellerId, configVersion).toString();
 
   static _RefreshInput fromWire(Map<String, Object?> wire) => _RefreshInput(
     sellerId: wire['sellerId']! as String,
