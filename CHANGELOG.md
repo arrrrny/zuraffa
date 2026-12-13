@@ -1,3 +1,21 @@
+## [8.0.0-dev.38] - 2026-12-13
+
+### Changed
+
+- **Re-emitted against `zuraffa_core` 8.0.0-dev.38.** The constraint floor moves
+  with it — `zuraffa_core: '>=8.0.0-dev.38 <9.0.0'` — and every emitted file is
+  stamped `source:zuraffa_core@8.0.0-dev.38`.
+- **`ZuraffaBootstrap` stops the module whose `start` failed**
+  (zuraffa_codegen#605). A module is recorded before its `start` runs, so a
+  `start` that throws is torn down by the same reverse-order pass (each `stop`
+  isolated) that a later failure already used, through one shared
+  `_teardownModules` helper. This is the first publish to carry that fix: the
+  dev.37 archive was emitted before it, so its bytes disagreed with master.
+- **Takes the kernel's breaking `ZfaPluginContract` conversion**
+  (`zuraffa_core` #322, dev.38). The facade re-exports the kernel's plugin seam,
+  so a consumer that implemented the old hand-written contract follows the
+  migration documented in the `zuraffa_core` 8.0.0-dev.38 CHANGELOG.
+
 ## [8.0.0-dev.37] - 2026-12-13
 
 ### Changed
