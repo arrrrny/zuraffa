@@ -416,3 +416,54 @@ What it cannot reproduce, and prints per job instead of guessing:
 - **Parallelism and matrix `include` / `exclude`.** Jobs run sequentially;
   included/excluded matrix rows are not expanded.
 <!-- local-ci:end -->
+
+## The line-coverage floor — and why `lib/src/testing/**` counts
+
+`lib/` is held to a committed floor by `bash scripts/check_coverage.sh --min
+"$(cat coverage-floor.txt)"`, where the gate is `zuraffa_ci`'s `zci coverage`
+(one published implementation, and this repository carries only the one-line
+adapter). `test/release/coverage_floor_ratchet_test.dart` is the ratchet: the
+floor may be raised by a one-line commit, and it may never be lowered.
+
+**The shipped test doubles are in the denominator, on purpose.** `lib/src/` is
+emitted, and among the emitted files are `lib/src/testing/**` — the four
+fault-injecting storages plus the proof harness — exported from
+`lib/zuraffa_testing.dart`. A consumer imports them as
+`package:zuraffa/zuraffa_testing.dart`; they are published surface with a public
+name, not test-only code that happens to live under `lib/`. The fleet's rule is
+that shipped surface is measured, and the only exemption anywhere in it is
+zorphy's non-executing `$`-archetype bodies (zuraffa_core#94), which the engine
+names line by line. So the doubles owe tests like any other shipped source, and
+they have them: `test/testing/fault_injecting_storages_test.dart` exercises every
+operation of every double in all three branches (delegate, armed `failure`,
+`tornWrite`), plus `delay`, `hangUntil`, the queue accessors and the argument
+guard, and asserts that its call map covers each doubled enum exactly so a newly
+emitted operation cannot slip past unexercised.
+
+Two consequences, both deliberate:
+
+- **A new emitted file lands in the denominator the day it is re-emitted.** That
+  is the re-emit order that matters: re-emit, then extend the tests, then raise
+  the floor — never lower the floor to absorb an emit. If a re-emit does remove
+  coverage, the fix is the missing test.
+- **`lib/` is not to be hand-edited to make the number move.** It is generated;
+  a hand edit is caught by `The facade is 100% generated` in CI anyway. Move the
+  number with tests in `test/`, or with a codegen/core change in those repos.
+
+Not covered, and known: `lib/src/testing/world_differential_gate.dart` and the
+persistence backends (`hive`, `sqlite`, `file_wal`) are below the floor's
+average. They are real behaviour that a facade suite has to earn with real
+backends, not doubles that can be delegated to an in-memory store, so they are
+the next tranche — not an exemption.
+
+**The floor is measured on the platform the gate runs on.** CI runs
+`ubuntu-latest`; a developer's macOS run reports a slightly different number,
+because two emitted providers branch on a platform fact
+(`ProcessIdempotencyOwnerProvider._bootId()` reads
+`/proc/sys/kernel/random/boot_id` when it exists — it does on Linux, not on
+macOS — so the `/proc` branch and the fallback branch are each uncovered on the
+other OS). Two lines in that one file; there is no seam to inject, and `lib/`
+is generated. So `coverage-floor.txt` carries the **CI** number: locally the
+report reads two lines higher, which still passes, and the gate on the platform
+that enforces it is exact. Set a floor from a run on `ubuntu-latest`, never from
+a laptop run that happens to be higher.
