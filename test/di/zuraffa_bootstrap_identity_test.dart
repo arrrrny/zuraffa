@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
+import 'package:zuraffa_core/testing.dart';
 import 'package:zuraffa_core/durable.dart' show ZfaTypeRegistry;
-import 'package:zuraffa_core/runtime.dart' show ZfaContext, ZfaVirtualClock;
 
 /// Whether the kernel boot id is readable: without it the bootstrap's
 /// fallback owner suffix is recomputed per call while the owner provider

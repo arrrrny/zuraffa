@@ -1,3 +1,14 @@
+## [8.0.0-dev.34] - 2026-12-13
+
+### Changed
+
+- Re-emitted against `zuraffa_core 8.0.0-dev.34`, carrying #301 through the
+  facade: the emitted `lib/src/testing/` layer now imports the kernel's
+  `package:zuraffa_core/testing.dart` barrel (the proof harnesses and world
+  gates moved out of the production surface), the archetype wire overrides carry
+  the `zorphy_annotation 3.7.0` signature, and the emitted app composition
+  lands `AppComposition`.
+
 ## [8.0.0-dev.33] - 2026-12-13
 
 ### Changed
