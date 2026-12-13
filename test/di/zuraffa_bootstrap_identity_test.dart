@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
-import 'package:zuraffa_core/testing.dart';
+import 'package:zuraffa/zuraffa_testing.dart';
 import 'package:zorphy_annotation/zorphy_annotation.dart'
     show ZorphyBoundedWireEncodable;
 

@@ -7,7 +7,6 @@
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
 import 'package:zuraffa/zuraffa_testing.dart';
-import 'package:zuraffa_core/runtime.dart';
 
 void main() {
   test('the refresh harness ticks cadence under the virtual clock', () async {
