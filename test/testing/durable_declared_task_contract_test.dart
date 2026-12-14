@@ -5,7 +5,7 @@ import 'package:zuraffa/zuraffa_testing.dart';
 import 'durable_storage_support.dart';
 
 import 'package:zorphy_annotation/zorphy_annotation.dart'
-    show ZorphyBoundedWireEncodable;
+    show ZorphyBoundedWireEncodable, ZorphyIntentDigestible;
 
 /// The declared durable task contract (arrrrny/zuraffa#2377) proven against
 /// the committed kernel surface the generated use case binds to:
@@ -430,7 +430,10 @@ final class _RefreshListingsUseCase
 
 /// The declared intent: only `sellerId` and `configVersion` are identity.
 final class _RefreshInput
-    implements ZorphyIntentBase, ZorphyBoundedWireEncodable {
+    implements
+        ZorphyIntentBase,
+        ZorphyIntentDigestible,
+        ZorphyBoundedWireEncodable {
   const _RefreshInput({
     required this.sellerId,
     required this.configVersion,
@@ -453,7 +456,8 @@ final class _RefreshInput
       };
 
   /// The identity digest over the two declared identity fields, and nothing
-  /// else (zorphy 3.7.0 declares intentDigest() on ZorphyIntentBase).
+  /// else. Since zorphy 3.9.0 the digest is the opt-in ZorphyIntentDigestible
+  /// capability rather than a member of the ZorphyIntentBase marker (#1041).
   @override
   String intentDigest() => Object.hash(sellerId, configVersion).toString();
 
