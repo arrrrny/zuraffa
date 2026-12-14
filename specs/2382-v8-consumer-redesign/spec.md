@@ -46,13 +46,20 @@ passes; `zfa self-host verify --strict` is green against the committed tree.
 
 **Acceptance Scenarios**:
 
-1. **Given** a registered set of store adapters, **When** the application bootstrap runs, **Then** it opens storage, recovers the WAL, hydrates every registered adapter into the store, resumes tasks via the pool with per-task contexts, starts sync, applies cache policy and returns a typed startup report. **Type**: acceptance
-2. **Given** an entity with a composite principal key, **When** its repository is generated, **Then** the repository is bound to the store adapter with watch/query, descriptor registration and outbox enqueue on write, and a lookup missing a principal-key part does not compile. **Type**: unit
-3. **Given** several registered outboxes, **When** the sync coordinator drains them, **Then** one drain policy applies to all of them, each entity keeps its declared conflict strategy, and the HTTP/GraphQL transports are generated adapters. **Type**: unit
-4. **Given** a task declared with its phases, identity fields and compensation, **When** code is generated, **Then** the use case, phase wiring, identity extraction, compensation and fan-out are emitted from the declaration. **Type**: unit
-5. **Given** a refresh policy and a completed run, **When** the completion reaction fires, **Then** the next refresh is scheduled with a `retryKey`, bounded by the context budgets and the pool. **Type**: unit
-6. **Given** the capability-provider set, **When** a plugin-free application resolves it, **Then** it includes a stable per-process idempotency owner, a key-value store port and a scheduler service on top of clock/random/crypto/i18n/session. **Type**: unit
-7. **Given** the testing harness, **When** a durable scenario arms it, **Then** it can inject faults into durable storage (kill between phases, torn write, lease steal) and run the refresh-cycle proof scenario. **Type**: unit
+1. **Given** a registered set of store adapters, **When** the application bootstrap runs, **Then** it opens storage, recovers the WAL, hydrates every registered adapter into the store, resumes tasks via the pool with per-task contexts, starts sync, applies cache policy and returns a typed startup report.
+   **Type**: acceptance
+2. **Given** an entity with a composite principal key, **When** its repository is generated, **Then** the repository is bound to the store adapter with watch/query, descriptor registration and outbox enqueue on write, and a lookup missing a principal-key part does not compile.
+   **Type**: unit
+3. **Given** several registered outboxes, **When** the sync coordinator drains them, **Then** one drain policy applies to all of them, each entity keeps its declared conflict strategy, and the HTTP/GraphQL transports are generated adapters.
+   **Type**: unit
+4. **Given** a task declared with its phases, identity fields and compensation, **When** code is generated, **Then** the use case, phase wiring, identity extraction, compensation and fan-out are emitted from the declaration.
+   **Type**: unit
+5. **Given** a refresh policy and a completed run, **When** the completion reaction fires, **Then** the next refresh is scheduled with a `retryKey`, bounded by the context budgets and the pool.
+   **Type**: unit
+6. **Given** the capability-provider set, **When** a plugin-free application resolves it, **Then** it includes a stable per-process idempotency owner, a key-value store port and a scheduler service on top of clock/random/crypto/i18n/session.
+   **Type**: unit
+7. **Given** the testing harness, **When** a durable scenario arms it, **Then** it can inject faults into durable storage (kill between phases, torn write, lease steal) and run the refresh-cycle proof scenario.
+   **Type**: unit
 
 ---
 
@@ -73,12 +80,18 @@ v8-only UI rule; the app's generated manifest emits its composition root and `zf
 
 **Acceptance Scenarios**:
 
-8. **Given** the listing domain, **When** it is declared, **Then** `Seller`/`Channel`, `Listing`, `Offer`, `PriceObservation`, `ScrapeRun` and `ScrapeTarget` live in one store as Zorphy entities with composite principal keys such as `(sellerId, sku)` and query selectors, and the v7 fetch-copy-diff pipelines become store reads plus patch diffs. **Type**: unit
-9. **Given** a lookup by SKU, **When** it is written without a seller, **Then** it is a compile error because the principal key requires the seller named parameter. **Type**: unit
-10. **Given** a seller's refresh, **When** it runs, **Then** it is a durable task (`RefreshListingsTask`, `PriceCheckTask`, `ScrapeAndParseTask`) whose phases are fetch, parse, normalize, diff-and-patch and idempotent compensated publish, with identity extracted only from seller, listing and config version. **Type**: unit
-11. **Given** a completed scrape run, **When** the reaction fires, **Then** the next refresh is scheduled from a per-seller/channel `RefreshPolicy`, with budgets from the context and concurrency from the pool. **Type**: unit
-12. **Given** the UI, **When** a screen is built, **Then** it uses generated dispatch controllers, `AsyncSlice` and pure presenters with hand-written widgets only, `ZfaContainer` is the locator, and platform features stay behind generated service contracts. **Type**: widget
-13. **Given** offline edits, **When** the app reconnects, **Then** edits drain through the outbox via the generated store adapter and sync coordinator. **Type**: unit
+8. **Given** the listing domain, **When** it is declared, **Then** `Seller`/`Channel`, `Listing`, `Offer`, `PriceObservation`, `ScrapeRun` and `ScrapeTarget` live in one store as Zorphy entities with composite principal keys such as `(sellerId, sku)` and query selectors, and the v7 fetch-copy-diff pipelines become store reads plus patch diffs.
+   **Type**: unit
+9. **Given** a lookup by SKU, **When** it is written without a seller, **Then** it is a compile error because the principal key requires the seller named parameter.
+   **Type**: unit
+10. **Given** a seller's refresh, **When** it runs, **Then** it is a durable task (`RefreshListingsTask`, `PriceCheckTask`, `ScrapeAndParseTask`) whose phases are fetch, parse, normalize, diff-and-patch and idempotent compensated publish, with identity extracted only from seller, listing and config version.
+   **Type**: unit
+11. **Given** a completed scrape run, **When** the reaction fires, **Then** the next refresh is scheduled from a per-seller/channel `RefreshPolicy`, with budgets from the context and concurrency from the pool.
+   **Type**: unit
+12. **Given** the UI, **When** a screen is built, **Then** it uses generated dispatch controllers, `AsyncSlice` and pure presenters with hand-written widgets only, `ZfaContainer` is the locator, and platform features stay behind generated service contracts.
+   **Type**: widget
+13. **Given** offline edits, **When** the app reconnects, **Then** edits drain through the outbox via the generated store adapter and sync coordinator.
+   **Type**: unit
 
 ---
 
@@ -97,9 +110,12 @@ generated use case memoizes a committed fetch across a resume and publishes type
 
 **Acceptance Scenarios**:
 
-14. **Given** the scraper core, **When** its dependency graph is resolved, **Then** it contains the fetchers, parser graph, cleaners, config validation and session registries as pure ports with typed failures and zero zuraffa runtime dependency. **Type**: unit
-15. **Given** the v8 adapter, **When** a scrape-and-parse intent is submitted, **Then** the durable use case runs fetch, parse, normalize with a memoized fetch (a resume never re-fetches a committed phase), context deadline/cancellation/budget, artifact retention as a phase output and stage events on the reaction bus. **Type**: unit
-16. **Given** a scraper config keyed by channel, country and page kind, **When** a target pins a config version and the config changes, **Then** the pinned parse is reproducible and the invalidation is explicit. **Type**: unit
+14. **Given** the scraper core, **When** its dependency graph is resolved, **Then** it contains the fetchers, parser graph, cleaners, config validation and session registries as pure ports with typed failures and zero zuraffa runtime dependency.
+   **Type**: unit
+15. **Given** the v8 adapter, **When** a scrape-and-parse intent is submitted, **Then** the durable use case runs fetch, parse, normalize with a memoized fetch (a resume never re-fetches a committed phase), context deadline/cancellation/budget, artifact retention as a phase output and stage events on the reaction bus.
+   **Type**: unit
+16. **Given** a scraper config keyed by channel, country and page kind, **When** a target pins a config version and the config changes, **Then** the pinned parse is reproducible and the invalidation is explicit.
+   **Type**: unit
 
 ---
 
@@ -118,11 +134,16 @@ serving its board with the same claim guarantees.
 
 **Acceptance Scenarios**:
 
-17. **Given** a pool task, **When** an agent claims it, **Then** the claim is a lease from the idempotency store with the same execute-once guarantees, replacing the bespoke lease, claim-release, heartbeat-staleness and claim-recovery modules. **Type**: unit
-18. **Given** a task with declared dependencies, **When** the last dependency is done, **Then** the transition from locked to queued is a reaction over task-dependency entities. **Type**: unit
-19. **Given** the pool server, **When** lanes and sweeps run, **Then** dispatchers are declared tasks with phases and compensation, the pool is bounded by the task pool, and reconcile sweeps are scheduled durable tasks. **Type**: unit
-20. **Given** a webhook event, **When** it is ingested, **Then** it is applied exactly once through the supervisor and WAL with the event digest as the intent digest. **Type**: unit
-21. **Given** any forklift surface, **When** it is reviewed, **Then** it makes no model call and holds no model credential (#269). **Type**: unit
+17. **Given** a pool task, **When** an agent claims it, **Then** the claim is a lease from the idempotency store with the same execute-once guarantees, replacing the bespoke lease, claim-release, heartbeat-staleness and claim-recovery modules.
+   **Type**: unit
+18. **Given** a task with declared dependencies, **When** the last dependency is done, **Then** the transition from locked to queued is a reaction over task-dependency entities.
+   **Type**: unit
+19. **Given** the pool server, **When** lanes and sweeps run, **Then** dispatchers are declared tasks with phases and compensation, the pool is bounded by the task pool, and reconcile sweeps are scheduled durable tasks.
+   **Type**: unit
+20. **Given** a webhook event, **When** it is ingested, **Then** it is applied exactly once through the supervisor and WAL with the event digest as the intent digest.
+   **Type**: unit
+21. **Given** any forklift surface, **When** it is reviewed, **Then** it makes no model call and holds no model credential (#269).
+   **Type**: unit
 
 ---
 
@@ -140,11 +161,16 @@ evidence; no gate is declared green from prose.
 
 **Acceptance Scenarios**:
 
-22. **Given** the generated facade, **When** the self-host gate runs, **Then** the committed tree is byte-identical to the emit (the generated header on every emitted file) and the lockstep release (#2332) is published. **Type**: acceptance
-23. **Given** an application, **When** `zfa app` runs from its manifest, **Then** the composition root is emitted, `dart analyze` is clean, `dart test` is green, and `zfa proof check --app` proves zero hand-written files outside the allowed directories, with the v7 zik_zak tree as the positive control. **Type**: acceptance
-24. **Given** N sellers and M targets, **When** the refresh proof kills the run between any two phases and resumes, **Then** no fetch is duplicated (memo) and no publish is duplicated (idempotency). **Type**: acceptance
-25. **Given** the three applications, **When** their dependency graphs are resolved, **Then** no edge reaches a `zuraffa_*` 7.x package and the scraper core has no zuraffa runtime dependency. **Type**: acceptance
-26. **Given** the backlog, **When** the epic closes, **Then** the reconciliation against #2365 and #2335 (prerequisites of C1) and #2367 (accepted, not worked around) is recorded in the closing evidence. **Type**: acceptance
+22. **Given** the generated facade, **When** the self-host gate runs, **Then** the committed tree is byte-identical to the emit (the generated header on every emitted file) and the lockstep release (#2332) is published.
+   **Type**: acceptance
+23. **Given** an application, **When** `zfa app` runs from its manifest, **Then** the composition root is emitted, `dart analyze` is clean, `dart test` is green, and `zfa proof check --app` proves zero hand-written files outside the allowed directories, with the v7 zik_zak tree as the positive control.
+   **Type**: acceptance
+24. **Given** N sellers and M targets, **When** the refresh proof kills the run between any two phases and resumes, **Then** no fetch is duplicated (memo) and no publish is duplicated (idempotency).
+   **Type**: acceptance
+25. **Given** the three applications, **When** their dependency graphs are resolved, **Then** no edge reaches a `zuraffa_*` 7.x package and the scraper core has no zuraffa runtime dependency.
+   **Type**: acceptance
+26. **Given** the backlog, **When** the epic closes, **Then** the reconciliation against #2365 and #2335 (prerequisites of C1) and #2367 (accepted, not worked around) is recorded in the closing evidence.
+   **Type**: acceptance
 
 ### Edge Cases
 
@@ -156,8 +182,6 @@ evidence; no gate is declared green from prose.
   is never hand-patched (it is generator output).
 - **A v7 zik_zak capability has no v8 design home.** It is dropped, not ported: backward
   compatibility with v7 is explicitly not a goal.
-- **The epic brief is requeued.** Freshness is judged by `heartbeatAt` (restamped at every claim),
-  never `createdAt`; the task is never cancelled by the agent.
 - **A kill lands between a commit phase and its publish.** The resume re-executes only the
   uncommitted phase; the publish is compensated/idempotent so the artifact is written once.
 - **The store holds a document pinned to an older config version.** The pinned parse stays
@@ -190,8 +214,10 @@ evidence; no gate is declared green from prose.
   offers, price observations, scrape runs and scrape targets as Zorphy entities with composite
   principal keys, query selectors, a document per listing, and patch-based diffs replacing the v7
   fetch-copy-diff pipelines.
+  traces: Listing, Offer, PriceObservation, ScrapeRun, ScrapeTarget
 - **FR-009**: A zik_zak lookup that omits a principal-key part (for example the seller for a SKU)
   MUST be a compile error, not a runtime guard.
+  traces: Listing
 - **FR-010**: zik_zak refreshes MUST be durable tasks with fetch, parse, normalize, diff-and-patch
   and idempotent compensated publish phases, and identity extracted only from seller, listing and
   config version.
@@ -212,9 +238,11 @@ evidence; no gate is declared green from prose.
 - **FR-016**: `ScraperConfig` MUST be keyed by channel, country and page kind plus a config
   version; a scrape target pins the version it ran under so parses are reproducible and config
   changes invalidate explicitly.
+  traces: ScraperConfig
 - **FR-017**: The forklift pool task MUST be a store entity whose claim is an idempotency-store
   lease, retiring the bespoke lease, claim/release, heartbeat-staleness and claim-recovery
   modules; dependency locks MUST be entities whose release is a reaction.
+  traces: PoolTask
 - **FR-018**: Forklift lanes/dispatchers MUST be declared tasks with phases and compensation, the
   pool server MUST be bounded by the task pool, and reconcile sweeps MUST be scheduled durable
   tasks.
@@ -248,6 +276,9 @@ evidence; no gate is declared green from prose.
 | `ScraperConfig` | `channel: String`, `country: String`, `pageKind: String`, `configVersion: String`, `document: ScraperConfigDocument` | Composite-key config resolved per target |
 | `PoolTask` | `taskId: String`, `title: String`, `status: String`, `leaseId: String`, `dependencies: List<String>` | Forklift's durable task in the store |
 | `ScrapeAndParseIntent` | `targetId: String`, `configVersion: String`, `request: ScrapeRequest` | The durable intent the generated adapter executes |
+| `ZfaDocument` | the kernel's stored document envelope | Field type of `Listing`; exported by `zuraffa_core` |
+| `ScraperConfigDocument` | the versioned config document payload | Field type of `ScraperConfig`; owned by the scraper config store |
+| `ScrapeRequest` | the scrape intent payload | Field type of `ScrapeAndParseIntent`; its contract is declared in #2379 |
 
 ## Lanes
 
@@ -258,10 +289,10 @@ A14-A16 User Story 3's (dart_web_scraper), A17-A21 User Story 4's (forklift), A2
 ```yaml
 Lanes:
   - lane: CORE
-    behaviors: [A1-A10, A12-A26, U1-U25]
+    behaviors: [A1-A11, A13-A26, U1-U25]
     flutter_allowed: false
   - lane: SKIN
-    behaviors: [A11 (zik_zak UI through zuraffa_flutter v8)]
+    behaviors: [A12 (zik_zak UI through zuraffa_flutter v8)]
     flutter_allowed: true
     adaptive_slots: [ios, android, macos]
 ```
@@ -271,8 +302,10 @@ the app's own design spec (child #2381), not to this framework epic.
 
 ## Delivery Status (2026-12-15)
 
-The framework half is emitted and proved in this repository. The app halves are tracked by their
-child issues and live in their own repositories.
+The framework half is emitted with named gaps: C1 and C3-C7 are emitted and proved in this
+repository, while C2 is emitted per application with the remaining emitter gaps named in its row
+(tracker #2375 is still open). The app halves are tracked by their child issues and live in their
+own repositories.
 
 | Capability | Emitted surface in this repo | Proof |
 | -- | -- | -- |
