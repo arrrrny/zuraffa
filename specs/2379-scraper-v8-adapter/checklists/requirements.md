@@ -6,7 +6,7 @@
 
 ## Content Quality
 
-- [x] No implementation details (languages, frameworks, APIs)
+- [x] No implementation details (languages, frameworks, APIs) — exception: the contract vocabulary named by the source issue is kept deliberately (see Notes)
 - [x] Focused on user value and business needs
 - [x] Written for non-technical stakeholders
 - [x] All mandatory sections completed
@@ -27,7 +27,7 @@
 - [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
-- [x] No implementation details leak into specification
+- [x] No implementation details leak into specification — same documented exception as Content Quality (see Notes)
 
 ## Notes
 
@@ -36,6 +36,7 @@
   they ARE the requested contract vocabulary, not an implementation choice made here.
 - The engine half of the redesign is owned by arrrrny/dart_web_scraper#427; this spec records
   that boundary in Assumptions rather than duplicating its requirements.
-- `## Lanes` and `## Skin Contract` are omitted: the adapter is engine-side pure Dart; the
-  on-device plugin surface is a port implementation covered by a conformance requirement,
-  not a UI surface this feature designs.
+- `## Lanes` is declared (engine-side pure Dart in CORE, the on-device port
+  implementations in SKIN); `## Skin Contract` is omitted because the on-device
+  plugin surface is a port implementation behind an existing contract, not a UI
+  surface this feature designs.
