@@ -1,0 +1,50 @@
+# scripts.yaml — the zuraffa task surface, run by `sip_cli`
+# (arrrrny/zuraffa#2460, the convention arrrrny/zorphy#1120 introduced).
+#
+#   dart pub global activate sip_cli   # once per machine
+#   sip list                          # every task below
+#   sip run analyze                   # the analyze gate
+#   sip run release train-dry-run     # the 5-repo release train, planned
+#
+# The commands are the ones AGENTS.md documents; this file is their single
+# named surface, not a second copy of the gate.
+
+pub:
+  (command): dart pub
+  get:
+    (command): dart pub get --no-example
+  upgrade:
+    (command): dart pub upgrade
+
+analyze:
+  (command): dart analyze --fatal-infos lib test
+
+format:
+  (command): dart format --language-version "$(cat tool/format_language_version)" lib test
+  check:
+    (command): dart format --language-version "$(cat tool/format_language_version)" --set-exit-if-changed lib test
+
+# The fast tier's sanctioned entrypoint: it owns the serial cap (AGENTS.md).
+test:
+  (command): dart run tools/run_fast_suite.dart
+
+ci:
+  local:
+    (command): bash scripts/local_ci.sh
+
+release:
+  # The 5-repo framework train: release-train.json declares the stops and
+  # scripts/release_train.sh sequences them (docs/release-train.md).
+  train:
+    (command): bash scripts/release_train.sh
+  train-dry-run:
+    (command): bash scripts/release_train.sh --dry-run
+  # This repo's own lockstep gate (arrrrny/zuraffa#2332).
+  gate:
+    (command): bash scripts/lockstep_release_gate.sh
+
+hooks:
+  install:
+    (command): bash scripts/install_hooks.sh
+  uninstall:
+    (command): hooksman uninstall

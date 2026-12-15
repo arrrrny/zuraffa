@@ -188,6 +188,16 @@ scripts/zfa <command>                    # the zfa CLI (compiled, no JIT)
   step that can take over a minute in
   `~/Developer/forklift/scripts/bounded-command.sh --timeout 120 -- <command…>`
   when that checkout is available.
+- The task surface is `scripts.yaml` (`sip_cli`): `sip run analyze`,
+  `sip run test`, `sip run release train-dry-run`, … It names the commands
+  above; it is not a second gate.
+- Git hooks are hooksman's sources in `hooks/` (pre-commit, commit-msg,
+  pre-push). Install once per clone with `bash scripts/install_hooks.sh`
+  (needs `dart pub global activate hooksman`; without it the same sources are
+  copied into `.git/hooks`).
+- The five framework repositories release as ONE train:
+  `release-train.json` declares the stops and `scripts/release_train.sh`
+  sequences them (see `docs/release-train.md`).
 
 ## Generation contract: the v8 Zorphy-first workflow
 
@@ -247,7 +257,7 @@ is wrong, that is a zuraffa bug to report, not a file to patch.
   must never emit one. The word `implementation` (e.g. `implementation_generator.dart`)
   is fine — only the `Impl` anti-pattern is banned.
 - **Always run `dart pub get --no-example` before formatting, then `dart format --language-version "$(cat tool/format_language_version)" lib test` before every commit and push.** Formatting without package resolution (a fresh clone has none) makes `dart format` fall back to a different language version than the package config declares and rewrite hundreds of unrelated files (#1506). The explicit `--language-version` (the value in `tool/format_language_version` — the single source of truth shared with CI and `test/release/emitted_tree_format_test.dart`) matches the version `zuraffa_codegen`'s emitter formats its output at. CI enforces the same command with `--set-exit-if-changed`. Run pub get, format, stage the results, then commit. Never push without formatting first.
-- **Commit identity is pinned, and commits carry no co-author trailer.** Commit as `ARRRRNY <ahmettok@gmail.com>` — and, as the review bot, as `zuraffa-review[bot] <326983185+zuraffa-review[bot]@users.noreply.github.com>` — never under a personal `*@users.noreply.github.com` address. No `Co-Authored-By:` trailer: `scripts/git-hooks/commit-msg` rejects one (install once with `scripts/install_hooks.sh`).
+- **Commit identity is pinned, and commits carry no co-author trailer.** Commit as `ARRRRNY <ahmettok@gmail.com>` — and, as the review bot, as `zuraffa-review[bot] <326983185+zuraffa-review[bot]@users.noreply.github.com>` — never under a personal `*@users.noreply.github.com` address. No `Co-Authored-By:` trailer: `hooks/commit_msg.sh` rejects one (register the hooks once with `scripts/install_hooks.sh`).
 
 ## No-JIT rule: every zfa child is a COMPILED binary
 

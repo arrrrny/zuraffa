@@ -132,3 +132,6 @@ mutation-test-1693-report/
 .specify/reports/
 .specify/stats/
 .specify/grade/
+
+# hooksman-managed shims (regenerate with scripts/install_hooks.sh).
+hooks/_/
