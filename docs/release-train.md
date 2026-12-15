@@ -8,8 +8,19 @@ unification; builds on arrrrny/zorphy#1120's `sip_cli` + `hooksman` convention)
 The five framework repositories release as ONE line:
 
 ```
-zuraffa_core -> zuraffa_codegen -> zuraffa -> zuraffa_flutter -> zuraffa_ui
+zuraffa_core -> zuraffa_codegen -> zuraffa -> zuraffa_ui -> zuraffa_flutter
 ```
+
+The order is a topological claim, not a preference: a stop releases only
+after every stop it depends on. `scripts/publish_fleet.sh`'s EDGES (the
+legacy v7 cascade) declares `zuraffa_flutter|zuraffa_ui`, and the published
+7.x line carries the same edge (`zuraffa_flutter 7.6.1` depends on
+`zuraffa_ui ^7.6.1`), so `zuraffa_ui` precedes `zuraffa_flutter`. The current
+v8 checkouts declare no edge in either direction (`zuraffa_flutter` depends
+on `zuraffa`, `zuraffa_ui` on `zuraffa_core`), so the conservative order is
+valid for both graphs. `test/release/release_train_manifest_test.dart` grades
+the manifest against the fleet EDGES, so the two cannot silently diverge
+again.
 
 Each repository used to own a different mechanism for that (a manual publish,
 `release.sh`, the legacy `publish_fleet.sh`, a self-host gate, a tag-triggered
