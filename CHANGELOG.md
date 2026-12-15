@@ -1,3 +1,33 @@
+## [8.0.0-dev.40] - 2026-12-15
+
+### Changed
+
+- **Re-emitted against `zuraffa_core` 8.0.0-dev.40.** The constraint floor moves
+  with it — `zuraffa_core: '>=8.0.0-dev.40 <9.0.0'` — and every emitted file is
+  stamped `source:zuraffa_core@8.0.0-dev.40`. This closes the Layer 1/Layer 3
+  skew the release train reported: the facade was published at dev.38 while the
+  kernel had already reached dev.40, so `zuraffa` and `zuraffa_core` resolved on
+  different `8.0.0-dev.N` lines.
+- **Takes the kernel's breaking `PatchDraft<T>.toWire()` removal**
+  (`zuraffa_core` #327, dev.39). A draft is a behaviour-only value, so its wire
+  form is the one the wrapped `ZorphyPatch` owns: read `draft.patch` and encode
+  that. The facade re-exports the kernel type, so the removal is visible in
+  `api.txt` and nothing in this package called it.
+- **`zorphy_annotation` floor moves to `^3.9.0`**, following the kernel's own
+  adoption of the `zorphy` 3.9.0 line (`zuraffa_core` #1027, dev.40). The
+  emitted pubspec declares the floor the kernel declares, so the facade can
+  never name a `zorphy_annotation` the kernel it re-exports rejects.
+
+### Fixed
+
+- **`scripts/release_train.sh` runs on the bash macOS ships**
+  (`/bin/bash` 3.2). An empty array assignment (`ONLY=()`) leaves the name
+  *unset* before bash 4.4, so `set -u` rejected `"${ONLY[@]}"` and the train
+  died on its first `--only` loop while the process still reported success —
+  ten `test/release/release_train_test.dart` cases failed on every macOS host
+  and none on Linux CI. The empty-array expansions are arm-guarded
+  (`${ONLY[@]+"${ONLY[@]}"}`), so the script behaves the same on both.
+
 ## [8.0.0-dev.38] - 2026-12-13
 
 ### Changed
