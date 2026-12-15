@@ -1,0 +1,8 @@
+# Runtime dependency map of the root pubspec.yaml, pinned by scripts/check_api.sh.
+# Regenerate with: bash scripts/check_api.sh --write
+crypto: ^3.0.0
+http: ^1.2.0
+sqlite3: ^3.0.0
+uuid: ^4.0.0
+zorphy_annotation: ^3.8.0
+zuraffa_core: '>=8.0.0-dev.38 <9.0.0'

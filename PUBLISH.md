@@ -57,6 +57,11 @@ every repo, which is exactly what a single-package fix must not do.
   `--sibling` path overrides for fleet deps not yet live on pub.dev.
   Needs bash >= 4 (`/usr/local/bin/bash` on macOS).
   `--check` mode reports drift only.
+- **API golden**: a version bump changes the emitted `lib/src/version.dart`
+  constants pinned in `api.txt` (and the `zuraffa_core` constraint pinned in
+  `api_deps.txt`), so after `update_fleet.sh` run
+  `bash scripts/check_api.sh --write` and commit the regenerated goldens.
+  CI's "Public API golden" step fails otherwise.
 - **Publish**: `./scripts/publish_fleet.sh <version> [--dry-run-only] [--only <pkgs>]` —
   publishes every fleet package topologically (Kahn order from a hardcoded
   inventory + edges), skipping anything already on pub.dev at the target
