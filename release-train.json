@@ -1,0 +1,37 @@
+{
+  "line": "8.0.0-dev",
+  "stops": [
+    {
+      "repo": "zuraffa_core",
+      "package": "zuraffa_core",
+      "dir": "${DEV_ROOT}/zuraffa_core",
+      "release": "./scripts/publish.sh ${VERSION}"
+    },
+    {
+      "repo": "zuraffa_codegen",
+      "package": "zuraffa_codegen",
+      "dir": "${DEV_ROOT}/zuraffa_codegen",
+      "release": "./scripts/release.sh ${ENVIRONMENT}"
+    },
+    {
+      "repo": "zuraffa",
+      "package": "zuraffa",
+      "dir": "${DEV_ROOT}/zuraffa",
+      "release": "./scripts/lockstep_release_gate.sh --tag"
+    },
+    {
+      "repo": "zuraffa_flutter",
+      "package": "zuraffa_flutter",
+      "dir": "${DEV_ROOT}/zuraffa_flutter",
+      "release": null,
+      "manual": "no release script yet: publish from tool/zfa_self_host_gate (arrrrny/zuraffa_flutter#48)"
+    },
+    {
+      "repo": "zuraffa_ui",
+      "package": "zuraffa_ui",
+      "dir": "${DEV_ROOT}/zuraffa_ui",
+      "release": null,
+      "manual": "publish via .github/workflows/publish.yaml (tag-triggered; arrrrny/zuraffa#2454)"
+    }
+  ]
+}

@@ -188,6 +188,16 @@ scripts/zfa <command>                    # the zfa CLI (compiled, no JIT)
   step that can take over a minute in
   `~/Developer/forklift/scripts/bounded-command.sh --timeout 120 -- <command…>`
   when that checkout is available.
+- The task surface is `scripts.yaml` (`sip_cli`): `sip run analyze`,
+  `sip run test`, `sip run release train-dry-run`, … It names the commands
+  above; it is not a second gate.
+- Git hooks are hooksman's sources in `hooks/` (pre-commit, commit-msg,
+  pre-push). Install once per clone with `bash scripts/install_hooks.sh`
+  (needs `dart pub global activate hooksman`; without it the same sources are
+  copied into `.git/hooks`).
+- The five framework repositories release as ONE train:
+  `release-train.json` declares the stops and `scripts/release_train.sh`
+  sequences them (see `docs/release-train.md`).
 
 ## Generation contract: the v8 Zorphy-first workflow
 
