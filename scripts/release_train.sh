@@ -204,7 +204,13 @@ index_of() {
   return 1
 }
 
-for name in "${ONLY[@]}"; do
+# Every empty-array expansion below is arm-guarded (`${ONLY[@]+"${ONLY[@]}"}`).
+# macOS ships bash 3.2, where `ONLY=()` leaves the name UNSET, so `set -u`
+# rejects `"${ONLY[@]}"` outright — the script died on its first `--only` loop
+# with `ONLY[@]: unbound variable` and the whole train exited 0 having done
+# nothing. bash 4.4+ made an empty assignment count as set, which is why this
+# only ever failed on a macOS host.
+for name in ${ONLY[@]+"${ONLY[@]}"}; do
   index_of "$name" >/dev/null || die_usage "--only: unknown stop: $name (manifest: ${REPOS[*]})"
 done
 [ -n "$FROM" ] && { index_of "$FROM" >/dev/null || die_usage "--from: unknown stop: $FROM"; }
@@ -218,14 +224,14 @@ END=$((${#REPOS[@]} - 1))
 
 SELECTED=()
 for ((i = START; i <= END; i++)); do
-  if [ ${#ONLY[@]} -gt 0 ]; then
+  if [ "${ONLY[@]+set}" = set ]; then
     match=0
-    for name in "${ONLY[@]}"; do [ "${REPOS[$i]}" = "$name" ] && match=1; done
+    for name in ${ONLY[@]+"${ONLY[@]}"}; do [ "${REPOS[$i]}" = "$name" ] && match=1; done
     [ "$match" -eq 1 ] || continue
   fi
   SELECTED+=("$i")
 done
-[ ${#SELECTED[@]} -gt 0 ] || die_usage "no stop selected"
+[ "${SELECTED[@]+set}" = set ] || die_usage "no stop selected"
 
 # --- handoff ---------------------------------------------------------------
 
