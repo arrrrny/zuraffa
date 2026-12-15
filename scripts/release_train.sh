@@ -3,7 +3,7 @@
 # release_train.sh — the single lockstep release train of the five framework
 # repositories (arrrrny/zuraffa#2460):
 #
-#   zuraffa_core -> zuraffa_codegen -> zuraffa -> zuraffa_flutter -> zuraffa_ui
+#   zuraffa_core -> zuraffa_codegen -> zuraffa -> zuraffa_ui -> zuraffa_flutter
 #
 # The train is DATA, not code: release-train.json declares the stops, their
 # topological order, the checkout each one lives in, and the release command

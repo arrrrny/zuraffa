@@ -14,7 +14,9 @@ import 'package:test/test.dart';
 List<(String, String)> fleetEdges(String script) {
   final lines = const LineSplitter().convert(script);
   final start = lines.indexWhere((line) => line.startsWith('EDGES='));
-  if (start < 0) return const [];
+  if (start < 0) {
+    throw StateError('no EDGES heredoc found in scripts/publish_fleet.sh');
+  }
   final edges = <(String, String)>[];
   for (final line in lines.skip(start + 1)) {
     if (line.trim() == 'EOF') break;
@@ -36,7 +38,6 @@ void main() {
 
   test('the manifest declares the five framework stops exactly once', () {
     expect(stops, hasLength(5));
-    expect(stops.toSet(), hasLength(stops.length));
     expect(stops.toSet(), {
       'zuraffa_core',
       'zuraffa_codegen',
@@ -47,6 +48,11 @@ void main() {
   });
 
   test('every stop releases after the fleet stops it depends on', () {
+    expect(
+      edges,
+      isNotEmpty,
+      reason: 'scripts/publish_fleet.sh declares no EDGES',
+    );
     final position = {for (var i = 0; i < stops.length; i++) stops[i]: i};
     final violations = [
       for (final (package, dependency) in edges)

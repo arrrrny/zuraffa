@@ -43,6 +43,9 @@ invocation. `release-train.json` now declares the line in one place and
   release command is a shell fixture appending to `$TRAIN_LOG`, so order,
   selection, version parity, manual stops and stop-on-failure are graded
   without a publish, a sibling checkout or network access.
+- `test/release/release_train_manifest_test.dart` — the order guard: grades
+  `release-train.json` against `scripts/publish_fleet.sh`'s EDGES graph, so a
+  reorder that violates a declared dependency cannot land silently.
 
 ## Running it
 
