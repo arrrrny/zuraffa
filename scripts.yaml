@@ -20,9 +20,9 @@ analyze:
   (command): dart analyze --fatal-infos lib test
 
 format:
-  (command): dart format --language-version "$(cat tool/format_language_version)" lib test
+  (command): dart format lib test
   check:
-    (command): dart format --language-version "$(cat tool/format_language_version)" --set-exit-if-changed lib test
+    (command): dart format --set-exit-if-changed lib test
 
 # The fast tier's sanctioned entrypoint: it owns the serial cap (AGENTS.md).
 test:

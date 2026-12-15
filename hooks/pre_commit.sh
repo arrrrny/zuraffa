@@ -41,6 +41,5 @@ for file in "${files[@]}"; do
   fi
 done
 
-dart format --language-version "$(cat tool/format_language_version)" \
-  --output=none --set-exit-if-changed "${files[@]}"
+dart format --output=none --set-exit-if-changed "${files[@]}"
 dart analyze --fatal-infos "${files[@]}"

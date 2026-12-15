@@ -161,7 +161,7 @@ remember from an older guide.
 
 ```bash
 dart pub get --no-example                 # resolve (pubspec.lock is committed)
-dart format --language-version "$(cat tool/format_language_version)" lib test
+dart format lib test
 dart analyze lib test                    # or the paths you touched
 dart run tools/run_fast_suite.dart <test file or dir>   # serial fast tier; owns the cap
 ./scripts/local_ci.sh                    # the repository's real gate
@@ -256,7 +256,7 @@ is wrong, that is a zuraffa bug to report, not a file to patch.
   `LocalDataSourceBuilder`. This bans `Impl` in hand-written AND generated names — `zfa`
   must never emit one. The word `implementation` (e.g. `implementation_generator.dart`)
   is fine — only the `Impl` anti-pattern is banned.
-- **Always run `dart pub get --no-example` before formatting, then `dart format --language-version "$(cat tool/format_language_version)" lib test` before every commit and push.** Formatting without package resolution (a fresh clone has none) makes `dart format` fall back to a different language version than the package config declares and rewrite hundreds of unrelated files (#1506). The explicit `--language-version` (the value in `tool/format_language_version` — the single source of truth shared with CI and `test/release/emitted_tree_format_test.dart`) matches the version `zuraffa_codegen`'s emitter formats its output at. CI enforces the same command with `--set-exit-if-changed`. Run pub get, format, stage the results, then commit. Never push without formatting first.
+- **Always run `dart pub get --no-example` before formatting, then `dart format lib test` before every commit and push.** Formatting without package resolution (a fresh clone has none) makes `dart format` fall back to a different language version than the package config declares and rewrite hundreds of unrelated files (#1506). The emitted `pubspec.yaml` declares the same `environment: sdk` language version `zuraffa_codegen`'s emitter formats its output at, so the plain command is the gate. CI enforces the same command with `--set-exit-if-changed`. Run pub get, format, stage the results, then commit. Never push without formatting first.
 - **Commit identity is pinned, and commits carry no co-author trailer.** Commit as `ARRRRNY <ahmettok@gmail.com>` — and, as the review bot, as `zuraffa-review[bot] <326983185+zuraffa-review[bot]@users.noreply.github.com>` — never under a personal `*@users.noreply.github.com` address. No `Co-Authored-By:` trailer: `hooks/commit_msg.sh` rejects one (register the hooks once with `scripts/install_hooks.sh`).
 
 ## No-JIT rule: every zfa child is a COMPILED binary

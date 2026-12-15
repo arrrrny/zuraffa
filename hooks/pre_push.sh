@@ -16,6 +16,5 @@ fi
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
 
-dart format --language-version "$(cat tool/format_language_version)" \
-  --output=none --set-exit-if-changed lib test
+dart format --output=none --set-exit-if-changed lib test
 dart analyze --fatal-infos lib test
