@@ -16,6 +16,19 @@ on:
 permissions:
   contents: read
 
+# A superseded push must not keep a runner. The sibling repositories
+# (zorphy, zuraffa_core, zuraffa_codegen) all group by workflow and ref with
+# `cancel-in-progress` on pull requests; this one had no group at all, so every
+# push to a busy branch queued another full run and nothing ever retired the
+# previous one. That is what backed the queue up: ~90 runs a day, none of them
+# cancelled by its successor.
+#
+# `pull_request` cancels, `push` does not: a run on master is the record of what
+# landed and must finish. Same rule, same reason as the siblings.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     name: emitted facade is byte-identical and clean
