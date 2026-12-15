@@ -6,8 +6,13 @@
 # which is an attribution claim this repo does not make automatically.
 #
 # Git passes the message file as $1. Bypass one commit with
-# `git commit --no-verify` (or HOOKSMAN=0 / SKIP=1).
+# `git commit --no-verify` (or HOOKSMAN=0 / SKIP=1 / SKIP=true, honoured by
+# this hook itself as well as by hooksman's shim).
 set -euo pipefail
+
+if [ "${HOOKSMAN:-}" = "0" ] || [ "${SKIP:-}" = "1" ] || [ "${SKIP:-}" = "true" ]; then
+  exit 0
+fi
 
 message_file="${1:?commit-msg hook: missing commit message file}"
 

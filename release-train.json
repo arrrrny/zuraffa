@@ -1,5 +1,6 @@
 {
   "line": "8.0.0-dev",
+  "final": "./scripts/lockstep_release_gate.sh --gate parity",
   "stops": [
     {
       "repo": "zuraffa_core",
@@ -17,7 +18,7 @@
       "repo": "zuraffa",
       "package": "zuraffa",
       "dir": "${DEV_ROOT}/zuraffa",
-      "release": "./scripts/lockstep_release_gate.sh --tag"
+      "release": "./scripts/publish.sh ${VERSION}"
     },
     {
       "repo": "zuraffa_flutter",

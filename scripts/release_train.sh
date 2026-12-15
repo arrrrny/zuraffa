@@ -125,13 +125,14 @@ fi
 # dir, release, manual.
 
 STOPS_FILE="$(mktemp)"
-trap 'rm -f "$STOPS_FILE"' EXIT
+GATE_FILE="$(mktemp)"
+trap 'rm -f "$STOPS_FILE" "$GATE_FILE"' EXIT
 
-python3 - "$MANIFEST" "$DEV_ROOT" "$VERSION" "$ENVIRONMENT" > "$STOPS_FILE" <<'PY' || exit 2
+python3 - "$MANIFEST" "$DEV_ROOT" "$VERSION" "$ENVIRONMENT" "$GATE_FILE" > "$STOPS_FILE" <<'PY' || exit 2
 import json
 import sys
 
-manifest, dev_root, version, environment = sys.argv[1:5]
+manifest, dev_root, version, environment, gate_path = sys.argv[1:6]
 try:
     with open(manifest, encoding="utf-8") as handle:
         data = json.load(handle)
@@ -176,7 +177,14 @@ for stop in stops:
         if "\0" in field or "\n" in field:
             raise SystemExit("release_train: stop fields cannot contain NUL or newline")
         out.write(field.encode() + b"\0")
+
+# The whole-line gate runs after the last stop (never mid-line, where the
+# later packages are not published yet).
+with open(gate_path, "w", encoding="utf-8") as handle:
+    handle.write(expand(data.get("final")))
 PY
+
+FINAL_GATE="$(cat "$GATE_FILE")"
 
 REPOS=(); PACKAGES=(); DIRS=(); RELEASES=(); MANUALS=()
 while IFS= read -r -d '' repo \
@@ -223,21 +231,33 @@ done
 
 wait_for_publish() {
   local package="$1" version="$2" deadline=$((SECONDS + WAIT_SECONDS))
+  local remaining sleep_for
   while :; do
-    if curl -fsS "$PUB_API/$package" 2>/dev/null \
+    remaining=$((deadline - SECONDS))
+    if [ "$remaining" -le 0 ]; then
+      echo "release_train: FAIL — $package $version did not appear on $PUB_API within ${WAIT_SECONDS}s" >&2
+      return 1
+    fi
+    # Bound each request and each sleep by what is left, so a server that
+    # accepts the connection and stalls cannot outlast the handoff timeout.
+    if curl -fsS --max-time "$remaining" "$PUB_API/$package" 2>/dev/null \
       | python3 -c '
 import json, sys
 version = sys.argv[1]
-data = json.load(sys.stdin)
+# A 404 (the normal state while a publish propagates) writes nothing to
+# stdout; that is a quiet retry, not a traceback.
+try:
+    data = json.load(sys.stdin)
+except ValueError:
+    sys.exit(1)
 sys.exit(0 if any(v.get("version") == version for v in data.get("versions", [])) else 1)
 ' "$version"; then
       return 0
     fi
-    if [ "$SECONDS" -ge "$deadline" ]; then
-      echo "release_train: FAIL — $package $version did not appear on $PUB_API within ${WAIT_SECONDS}s" >&2
-      return 1
-    fi
-    sleep "$POLL_SECONDS"
+    remaining=$((deadline - SECONDS))
+    [ "$remaining" -gt 0 ] || continue
+    sleep_for=$(( remaining < POLL_SECONDS ? remaining : POLL_SECONDS ))
+    sleep "$sleep_for"
   done
 }
 
@@ -253,13 +273,21 @@ for i in "${SELECTED[@]}"; do
   release="${RELEASES[$i]}"; manual_note="${MANUALS[$i]}"
   echo "--- $position/${#SELECTED[@]} $repo ($package) at $VERSION"
 
+  # A dry run is the one mode that needs neither the sibling checkouts nor a
+  # halt: it prints every stop's command (or its manual note) and executes
+  # none.
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "    would run: ${release:-manual: ${manual_note:-no release command declared}}"
+    continue
+  fi
+
   if [ ! -d "$dir" ]; then
     echo "release_train: FAIL — missing checkout: $dir (clone $repo or set --dev-root)" >&2
     exit 1
   fi
 
   if [ "$CHECK_VERSION" -eq 1 ]; then
-    have="$(sed -n 's/^version:[[:space:]]*//p' "$dir/pubspec.yaml" 2>/dev/null | head -n1 | tr -d '[:space:]')"
+    have="$(sed -n 's/^version:[[:space:]]*//p' "$dir/pubspec.yaml" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
     if [ -z "$have" ]; then
       echo "release_train: FAIL — no version in $dir/pubspec.yaml (pass --no-version-check)" >&2
       exit 1
@@ -280,10 +308,6 @@ for i in "${SELECTED[@]}"; do
     exit 1
   fi
 
-  if [ "$DRY_RUN" -eq 1 ]; then
-    echo "    would run: $release"
-    continue
-  fi
   echo "    run: $release"
   ( cd "$dir" && bash -c "$release" ) \
     || { echo "release_train: FAIL — $repo release command exited non-zero" >&2; exit 1; }
@@ -295,6 +319,21 @@ for i in "${SELECTED[@]}"; do
     echo "    published: $package $VERSION is live"
   fi
 done
+
+# The whole-line gate, after every selected stop was handled: parity only
+# holds once the line is fully published, so it never runs mid-line.
+if [ -n "$FINAL_GATE" ] \
+  && [ "${SELECTED[${#SELECTED[@]}-1]}" -eq "$(( ${#REPOS[@]} - 1 ))" ] \
+  && [ "$manual" -eq 0 ]; then
+  echo "--- final gate"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "    would run: $FINAL_GATE"
+  else
+    echo "    run: $FINAL_GATE"
+    ( cd "$ROOT" && bash -c "$FINAL_GATE" ) \
+      || { echo "release_train: FAIL — final gate exited non-zero" >&2; exit 1; }
+  fi
+fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "release train: DRY RUN ($position stops at $VERSION, nothing executed)"

@@ -32,8 +32,23 @@ if command -v hooksman >/dev/null 2>&1; then
   exit 0
 fi
 
-git_dir="$(git rev-parse --git-dir)"
-hooks_dir="$git_dir/hooks"
+# A clone that ran the previous installer still carries its
+# core.hooksPath=scripts/git-hooks, which makes git ignore $GIT_DIR/hooks
+# entirely (and scripts/git-hooks/ is gone in this change). Clear that legacy
+# value; any other configured path is where git will read hooks from, so
+# install into the directory git resolves from it rather than reporting a
+# copy git never runs.
+legacy_hooks_path="$(git config --get core.hooksPath || true)"
+if [ "$legacy_hooks_path" = "scripts/git-hooks" ]; then
+  git config --unset core.hooksPath
+  echo "   cleared the legacy core.hooksPath=scripts/git-hooks"
+elif [ -n "$legacy_hooks_path" ]; then
+  echo "   core.hooksPath=$legacy_hooks_path is set; installing into it"
+fi
+# --git-path resolves the hooks directory git actually reads: core.hooksPath
+# when set, and the COMMON dir in a linked worktree (--git-dir there is the
+# worktree-private admin dir, where git never looks).
+hooks_dir="$(git rev-parse --git-path hooks)"
 mkdir -p "$hooks_dir"
 cp hooks/pre_commit.sh "$hooks_dir/pre-commit"
 cp hooks/commit_msg.sh "$hooks_dir/commit-msg"

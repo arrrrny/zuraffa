@@ -20,8 +20,9 @@ invocation. `release-train.json` now declares the line in one place and
 ## Files
 
 - `release-train.json` — the manifest: the stops in topological order, the
-  checkout each one lives in (`${DEV_ROOT}`), and the release command each
-  repository owns today (`null` + a `manual` note where none exists yet).
+  checkout each one lives in (`${DEV_ROOT}`), the release command each
+  repository owns today (`null` + a `manual` note where none exists yet), and
+  the optional `final` whole-line gate that runs after the last stop.
 - `scripts/release_train.sh` — the orchestrator. Per stop it enforces:
   1. **lockstep** — the checkout's `pubspec.yaml` version equals the train's
      version before that stop releases;
@@ -60,7 +61,21 @@ The manifest is the unification seam, not the finished migration. Today:
 
 - `zuraffa_core`, `zuraffa_codegen`, `zuraffa` and `zuraffa_ui` are on different
   `8.0.0-dev.N` versions, so the train's lockstep check fails until the line is
-  aligned (`scripts/update_fleet.sh <version>`);
+  aligned. `scripts/update_fleet.sh <version>` cannot do it: its guard accepts
+  only a stable `x.y.z` (`Version must be semver`) and its fleet list omits
+  `zuraffa_core` and `zuraffa_codegen`. Align the five checkouts at the train
+  version directly — set `version:` in each checkout's `pubspec.yaml` (and the
+  matching version constant, if the package carries one) to `8.0.0-dev.N`, then
+  read them back:
+
+  ```bash
+  for repo in zuraffa_core zuraffa_codegen zuraffa zuraffa_flutter zuraffa_ui; do
+    grep -H '^version:' "$DEV_ROOT/$repo/pubspec.yaml"
+  done
+  ```
+
+  In `zuraffa` itself `pubspec.yaml` and `lib/src/version.dart` are generator
+  output (AGENTS.md): align them through the codegen release, never by hand;
 - `zuraffa_flutter` and `zuraffa_ui` have no release script to call, so they are
   `manual` stops;
 - the v8 companion plugins (`zuraffa_observability`, `zuraffa_auth`, …) still

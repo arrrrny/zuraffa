@@ -34,10 +34,13 @@ void main() {
     ];
   }
 
-  void writeManifest(List<Map<String, Object?>> entries) {
+  void writeManifest(List<Map<String, Object?>> entries, {String? finalGate}) {
     manifest.writeAsStringSync(
-      const JsonEncoder.withIndent('  ')
-          .convert({'line': '8.0.0-dev', 'stops': entries}),
+      const JsonEncoder.withIndent('  ').convert({
+        'line': '8.0.0-dev',
+        if (finalGate != null) 'final': finalGate,
+        'stops': entries,
+      }),
     );
   }
 
@@ -113,6 +116,52 @@ void main() {
     expect(ran(), isEmpty);
     expect(result.stdout, contains('would run'));
     expect(result.stdout, contains('zuraffa_core'));
+  });
+
+  test('--dry-run needs neither checkouts nor an aligned version', () async {
+    writeManifest(stops());
+    for (final repo in ['zuraffa_core', 'zuraffa_codegen', 'zuraffa']) {
+      Directory('${root.path}/$repo').deleteSync(recursive: true);
+    }
+
+    final result = await train(['--version', version, '--dry-run']);
+
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(result.stdout, contains('would run'));
+  });
+
+  test('--stop-after ends the train at the named stop', () async {
+    writeManifest(stops());
+
+    final result = await train([
+      '--version',
+      version,
+      '--no-wait',
+      '--stop-after',
+      'zuraffa_codegen',
+    ]);
+
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(ran(), ['zuraffa_core', 'zuraffa_codegen']);
+  });
+
+  test('the final gate runs after the last stop, never mid-line', () async {
+    writeManifest(stops(), finalGate: 'printf "gate\\n" >> "\$TRAIN_LOG"');
+
+    final full = await train(['--version', version, '--no-wait']);
+    expect(full.exitCode, 0, reason: '${full.stderr}');
+    expect(ran(), ['zuraffa_core', 'zuraffa_codegen', 'zuraffa', 'gate']);
+
+    log.writeAsStringSync('');
+    final partial = await train([
+      '--version',
+      version,
+      '--no-wait',
+      '--stop-after',
+      'zuraffa_codegen',
+    ]);
+    expect(partial.exitCode, 0, reason: '${partial.stderr}');
+    expect(ran(), ['zuraffa_core', 'zuraffa_codegen']);
   });
 
   test('--from resumes the train at the named stop', () async {
@@ -217,4 +266,23 @@ void main() {
       expect(result.stdout, contains('is live'));
     },
   );
+
+  test('the handoff wait is bounded by --wait-seconds', () async {
+    writeManifest(stops().take(1).toList());
+    // No metadata file for zuraffa_core: every poll is a 404.
+    final api = Directory('${root.path}/pub-api')..createSync();
+
+    final result = await train([
+      '--version',
+      version,
+      '--pub-api',
+      'file://${api.path}',
+      '--wait-seconds',
+      '1',
+    ]);
+
+    expect(result.exitCode, 1);
+    expect(result.stderr, contains('did not appear'));
+    expect(result.stderr, isNot(contains('Traceback')));
+  });
 }

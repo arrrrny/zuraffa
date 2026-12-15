@@ -5,8 +5,13 @@
 # version the emitter uses. The full gate is `sip run ci local`
 # (scripts/local_ci.sh) and belongs to the PR, not to every push.
 #
-# Bypass: HOOKSMAN=0 / SKIP=1, or `git push --no-verify`.
+# Bypass: HOOKSMAN=0, SKIP=1 or SKIP=true (honoured by this hook itself as
+# well as by hooksman's shim), or `git push --no-verify`.
 set -euo pipefail
+
+if [ "${HOOKSMAN:-}" = "0" ] || [ "${SKIP:-}" = "1" ] || [ "${SKIP:-}" = "true" ]; then
+  exit 0
+fi
 
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
