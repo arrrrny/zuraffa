@@ -1,0 +1,12 @@
+# The resolver for the api.txt golden gate (scripts/check_api.sh).
+#
+# Kept out of the root pubspec on purpose: the root package is emitted by
+# `zfa self-host emit`, so its dev_dependencies are generator output and cannot
+# grow `api_summary` by hand. This package is release tooling, never a runtime
+# dependency of anything.
+name: api_summary_gate
+publish_to: none
+environment:
+  sdk: ^3.11.0
+dependencies:
+  api_summary: 1.3.1

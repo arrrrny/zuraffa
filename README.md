@@ -76,7 +76,7 @@ Add Zuraffa to your project:
 
 ```yaml
 dependencies:
-  zuraffa: ^8.0.0-dev.17-dev.17-dev.14
+  zuraffa: ^8.0.0-dev.38
 
 dev_dependencies:
   zorphy_annotation: ^3.0.2
@@ -86,7 +86,7 @@ dev_dependencies:
 Install the CLI globally if you want `zfa` on your PATH:
 
 ```bash
-dart pub global activate zuraffa
+dart pub global activate zuraffa_codegen
 ```
 
 ---
