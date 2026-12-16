@@ -22,7 +22,10 @@ templates/ci-app/scaffold.sh <app-dir>
 ```
 
 The copy step is all-or-nothing: it refuses when the app already carries any of
-the four files, and writes nothing in that case.
+the four files (a dangling symlink counts as carried), and writes nothing in
+that case. It stages every copy before touching the app, never replaces a file
+that appears mid-copy, and refuses a destination directory that resolves
+outside the app.
 
 Then, in the app:
 
@@ -73,11 +76,17 @@ Then, in the app:
   --shard <i>/4 --weights mutation-weights.txt --out mutation-out/shard-<i>`.
 - **`mutation-gate`** (skipped while the scope is empty) — aggregates every
   shard artifact and grades the union against the whole scope, so a shard that
-  silently swept nothing cannot pass.
+  silently swept nothing cannot pass:
 
-The shard count lives in two places that must move together: the
-`matrix.shard` list in the workflow and the `--shards` value of
-`mutation-gate`. Four is a starting point; raise it as the scope grows.
+  ```sh
+  dart run zuraffa_mutation_gate:zmutation_gate \
+    --aggregate-shards mutation-out --shards 4
+  ```
+
+The shard count lives in three places that must move together: the
+`matrix.shard` list in the workflow, the `/4` denominator of the `--shard`
+argument in the `mutation` job, and the `--shards` value of `mutation-gate`.
+Four is a starting point; raise it as the scope grows.
 
 ## Verification checklist (all green before shipping)
 

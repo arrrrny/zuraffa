@@ -31,9 +31,11 @@ TARGETS=(
 )
 
 # Refuse BEFORE copying anything: a half-scaffolded app is worse than none.
+# -e OR -L: a dangling symlink is a clash too - it exists as a directory entry,
+# and a copy through it would write wherever it points.
 clashes=()
 for rel in "${TARGETS[@]}"; do
-  if [ -e "$DIR/$rel" ]; then
+  if [ -e "$DIR/$rel" ] || [ -L "$DIR/$rel" ]; then
     clashes+=("$DIR/$rel")
   fi
 done
@@ -44,9 +46,35 @@ if [ "${#clashes[@]}" -gt 0 ]; then
   exit 1
 fi
 
+# Stage every copy first: a failure here (disk full, a missing source, a
+# permission error) leaves the app untouched.
+stage="$(mktemp -d)"
+trap 'rm -rf "$stage"' EXIT
 for rel in "${TARGETS[@]}"; do
-  mkdir -p "$DIR/$(dirname "$rel")"
-  cp "$HERE/files/$rel" "$DIR/$rel"
+  mkdir -p "$stage/$(dirname "$rel")"
+  cp "$HERE/files/$rel" "$stage/$rel"
+done
+
+# Then write into place. The app root is resolved once, so a symlinked
+# destination directory cannot carry a write outside the app the user named,
+# and each write is an exclusive create: a file that appeared after the
+# preflight is never replaced.
+root="$(cd "$DIR" && pwd -P)"
+for rel in "${TARGETS[@]}"; do
+  dest="$DIR/$rel"
+  dir="$(dirname "$dest")"
+  mkdir -p "$dir"
+  case "$(cd "$dir" && pwd -P)/" in
+    "$root"/*) ;;
+    *)
+      echo "refusing: $dir resolves outside $DIR" >&2
+      exit 1
+      ;;
+  esac
+  if ! ( set -C; cat "$stage/$rel" > "$dest" ) 2>/dev/null; then
+    echo "refusing: $dest appeared during the copy - not overwriting" >&2
+    exit 1
+  fi
 done
 chmod +x "$DIR/scripts/local_ci.sh"
 
