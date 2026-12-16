@@ -15,13 +15,19 @@ if [ -z "$VERSION" ]; then
     exit 1
 fi
 
-# Validate version format (simple check for X.Y.Z pattern)
-if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "❌ Invalid version format. Expected format: X.Y.Z (e.g., 4.0.2)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Validate version format: semver, prerelease and build metadata included.
+# The v8 line is 8.0.0-dev.N, so an X.Y.Z-only check rejects the fleet's own
+# version (issue #2471). The grammar lives in lib/semver.sh, shared with
+# update_fleet.sh and fleet_pubspec_tool.py.
+# shellcheck source=lib/semver.sh
+. "$SCRIPT_DIR/lib/semver.sh"
+if [[ ! "$VERSION" =~ ^$SEMVER$ ]]; then
+    echo "❌ Invalid version format. Expected semver: X.Y.Z[-prerelease][+build] (e.g., 4.0.2 or 8.0.0-dev.44)"
     exit 1
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PACKAGE_DIR="$(dirname "$SCRIPT_DIR")"
 cd "$PACKAGE_DIR"
 

@@ -89,7 +89,7 @@ fi
 # examples excluded). Order is recomputed topologically below.
 INVENTORY=$(cat <<'EOF'
 zuraffa|zuraffa|pubspec.yaml
-zuraffa_core|zuraffa|zuraffa_core/pubspec.yaml
+zuraffa_core|zuraffa_core|pubspec.yaml
 zuraffa_agent|zuraffa_agent|pubspec.yaml
 zuraffa_agent_platform_interface|zuraffa_agent|packages/zuraffa_agent_platform_interface/pubspec.yaml
 zuraffa_agent_android|zuraffa_agent|packages/zuraffa_agent_android/pubspec.yaml
@@ -421,6 +421,15 @@ for pkg in $ORDER; do
   fi
   spec="${PUBSPEC_OF[$pkg]}"
   dir=$(dirname "$spec")
+  # The subshell below runs in a `||` list, where bash disables errexit: a
+  # failed `cd` would leave it running `dart pub publish` in the CALLER's
+  # directory and still report success. A stale INVENTORY row must fail loudly,
+  # and so must a directory that exists but cannot be entered (permissions) —
+  # `-d` alone does not prove the `cd` will succeed, so the subshell checks it.
+  if [ ! -d "$dir" ]; then
+    echo -e "${RED}$pkg: $dir does not exist — the INVENTORY row is stale${NC}" >&2
+    FAILED=1; break
+  fi
   echo -e "${BLUE}--- $pkg ($dir)${NC}"
 
   # `dart pub publish` ships the package's own `version:`, so the whole gate
@@ -511,7 +520,7 @@ PY
     fi
   fi
 
-  ( cd "$dir"
+  ( cd "$dir" || exit 1
     if [ "$DRY_ONLY" == "1" ]; then
       OUT=$(dart pub publish --dry-run 2>&1) || true
       echo "$OUT" | tail -3 | sed 's/^/    /'
