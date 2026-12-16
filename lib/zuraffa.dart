@@ -3,8 +3,12 @@
 
 export 'package:zorphy_annotation/zorphy_annotation.dart'
     show
+        BoundaryErr,
+        BoundaryOk,
         FieldViolation,
+        PatchValue,
         ZorphyBoundaryResult,
+        ZorphyBoundedWireEncodable,
         ZorphyEntity,
         ZorphyEntityBase,
         ZorphyEntityDescriptor,
@@ -13,7 +17,9 @@ export 'package:zorphy_annotation/zorphy_annotation.dart'
         ZorphyIntentBase,
         ZorphyLens,
         ZorphyPatch,
+        ZorphyPatchWire,
         ZorphyState,
+        ZorphyStateBase,
         ZorphyWireMode;
 export 'package:zuraffa_core/durable.dart';
 export 'package:zuraffa_core/runtime.dart'
@@ -43,7 +49,6 @@ export 'src/link/in_process_zfa_link.dart';
 export 'src/link/isolate_zfa_link.dart';
 export 'src/link/socket_zfa_link.dart';
 export 'src/persistence/file_wal_store_datasource.dart';
-export 'src/persistence/hive_store_datasource.dart';
 export 'src/persistence/in_memory_store_datasource.dart';
 export 'src/persistence/persistent_rows.dart';
 export 'src/persistence/sqlite_store_datasource.dart';

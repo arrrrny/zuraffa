@@ -7,7 +7,7 @@ import 'dart:io';
 
 /// The durable rows a persistent store adapter reads and writes its wire maps through (ZCG-011 / issue #192).
 ///
-/// The seam is deliberately mechanism-neutral: the `hive_ce` box wrapper, the `sqlite3` table wrapper and the emitted [FileWalRows] driver all satisfy it, so an adapter never names — and the emitted facade never depends on — a backend package.
+/// The seam is deliberately mechanism-neutral: the `sqlite3` table wrapper and the emitted [FileWalRows] driver all satisfy it, so an adapter never names — and the emitted facade never depends on — a backend package.
 abstract interface class PersistentStoreRows {
   /// Every row persisted for [collection], in first-write order.
   Future<List<Map<String, Object?>>> rows(String collection);

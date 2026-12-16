@@ -13,9 +13,13 @@ import 'package:zuraffa_core/runtime.dart';
 ///
 /// The contract is identical to [JsonlDurableStorage] — the four
 /// runtime durability interfaces under one single-owner lock — with
-/// one table per interface (`tasks`, `checkpoints`, `idempotency`,
-/// `journal` and `outbox`). Every mutation is a committed SQL statement,
-/// so a crash leaves the database at its last committed transaction.
+/// one `durable_`-prefixed table per interface (`durable_tasks`,
+/// `durable_checkpoints`, `durable_idempotency`, `durable_journal`,
+/// `durable_outbox` and `durable_cursor`) plus `durable_meta` for the
+/// schema stamp: the store can share a host database without adopting
+/// (or being refused by) the host's own tables or `user_version`.
+/// Every mutation is a committed SQL statement, so a crash leaves the
+/// database at its last committed transaction.
 final class SqliteDurableStorage
     implements
         ZfaTaskStorage,
@@ -30,7 +34,13 @@ final class SqliteDurableStorage
 
   late final Database _db;
 
+  late final bool _ownsDatabase;
+
+  static const int _schemaVersion = 1;
+
   bool _closed = false;
+
+  static final Set<String> _lockedPaths = <String>{};
 
   final Map<String, ZfaTaskRecord> _tasks = <String, ZfaTaskRecord>{};
 
@@ -49,7 +59,7 @@ final class SqliteDurableStorage
   final Map<String, Map<String, String>> _entryIdByKey =
       <String, Map<String, String>>{};
 
-  String? _cursor = null;
+  String? _cursor;
 
   static const String _cursorRecordId = 'pull';
 
@@ -57,69 +67,163 @@ final class SqliteDurableStorage
 
   final List<String> _terminalOrder = <String>[];
 
-  static Future<SqliteDurableStorage> open(File file) async {
+  /// Opens the single-owner durable store on [file].
+  ///
+  /// [database] is the host's ONE SQLite connection when the host
+  /// also keeps rows in the same file: it must back [file] and be in
+  /// autocommit mode. A host transaction held across a storage call is
+  /// refused (`storage.host_transaction`): the in-memory model cannot
+  /// observe a host rollback, so the host commits or rolls back first.
+  static Future<SqliteDurableStorage> open(
+    File file, {
+    Database? database,
+  }) async {
     if (!await file.exists()) {
       await file.create(recursive: true);
     }
     final lockFile = File('${file.path}.lock');
-    if (await lockFile.exists()) {
-      final holder = (await lockFile.readAsString()).trim();
-      final alive = holder.isNotEmpty && _pidAlive(int.tryParse(holder) ?? -1);
-      if (alive) {
-        throw AppFailure.storage(
-          message:
-              'SqliteDurableStorage.open refused: the single-owner lock is already held for '
-              '$file --> fix: close the current handle before '
-              'opening another, or remove a stale <file>.lock left by a '
-              'crashed process.',
-          code: 'storage.lock_held',
-        );
-      }
-      await lockFile.delete();
+    // Key on the resolved path so two spellings of the same file share one entry,
+    // and reserve it BEFORE the first await: POSIX record locks do not exclude two
+    // handles within one process, so this guard is what makes "single owner" true
+    // inside the isolate.
+    final lockKey = lockFile.absolute.path;
+    if (!_lockedPaths.add(lockKey)) {
+      throw AppFailure.storage(
+        message:
+            'SqliteDurableStorage.open refused: the single-owner lock is already held for '
+            '$file --> fix: close the current handle before '
+            'opening another.',
+        code: 'storage.lock_held',
+      );
     }
-    final lockHandle = await lockFile.open(mode: FileMode.writeOnlyAppend);
-    await lockHandle.writeString('${pid}');
+    final RandomAccessFile lockHandle;
+    try {
+      lockHandle = await lockFile.open(mode: FileMode.writeOnly);
+    } on Object {
+      _lockedPaths.remove(lockKey);
+      rethrow;
+    }
+    try {
+      // The OS owns the lock while this handle is open: a crashed holder releases
+      // it with its process, so no pid probe (and no TOCTOU race) is needed.
+      await lockHandle.lock();
+    } on Object {
+      _lockedPaths.remove(lockKey);
+      await lockHandle.close();
+      throw AppFailure.storage(
+        message:
+            'SqliteDurableStorage.open refused: the single-owner lock is already held for '
+            '$file --> fix: close the current handle before '
+            'opening another.',
+        code: 'storage.lock_held',
+      );
+    }
+    await lockHandle.setPosition(0);
+    await lockHandle.truncate(0);
+    await lockHandle.writeString('$pid');
     await lockHandle.flush();
     Database? db;
+    final ownsDatabase = database == null;
     try {
-      db = sqlite3.open(file.path);
+      db = database ?? sqlite3.open(file.path);
       db.execute('PRAGMA journal_mode = WAL;');
       db.execute('PRAGMA synchronous = FULL;');
+      // A second connection waits for a busy database instead of failing a
+      // write at once, and foreign keys are enforced for every table. Set on
+      // the injected connection too: the wait policy belongs to the store.
+      db.execute('PRAGMA busy_timeout = 5000;');
+      db.execute('PRAGMA foreign_keys = ON;');
+      // The file is the identity of the store, and it is what the single-owner
+      // lock was taken on: a connection backing a DIFFERENT database would lock
+      // one file while writing another, so two processes injecting one host
+      // database under different paths could both believe they are the owner.
+      if (database != null) {
+        final main = db
+            .select('PRAGMA database_list;')
+            .firstWhere((row) => row['name'] == 'main');
+        final actual = main['file']! as String;
+        // The identity of the store is the file, not the spelling of its path:
+        // `PRAGMA database_list` answers the resolved path, and macOS reaches the
+        // temp directory through `/private`, so comparing the raw strings refused
+        // a connection that backed the file it was opened for.
+        final actualPath = File(actual).resolveSymbolicLinksSync();
+        final expectedPath = file.absolute.existsSync()
+            ? file.absolute.resolveSymbolicLinksSync()
+            : file.absolute.path;
+        if (actual.isNotEmpty && actualPath != expectedPath) {
+          throw AppFailure.storage(
+            message:
+                'SqliteDurableStorage.open refused: the injected connection backs '
+                '$actual, not ${file.path} --> fix: pass the matching path.',
+            code: 'storage.database_path_mismatch',
+          );
+        }
+      }
       final storage = SqliteDurableStorage._();
       storage._lockFile = lockFile;
       storage._lockHandle = lockHandle;
       storage._db = db;
-      storage._createTables();
+      storage._ownsDatabase = ownsDatabase;
+      storage._requireAutocommit();
+      storage._migrate();
       await storage._replay();
       return storage;
     } on Object {
-      // A refused open must not leak the lock or the database handle: both were
-      // acquired above, and the caller has no object to close.
-      db?.close();
-      await lockHandle.close();
-      if (await lockFile.exists()) {
-        await lockFile.delete();
+      // A refused open must not leak the lock or a database handle IT opened:
+      // the caller's injected connection stays the caller's, and it has no
+      // storage object to close it with.
+      _lockedPaths.remove(lockKey);
+      if (ownsDatabase) {
+        db?.close();
       }
+      await lockHandle.close();
       rethrow;
     }
+  }
+
+  /// The live connection backing this storage.
+  ///
+  /// A host that also keeps rows in the same file reads this instead of
+  /// opening a second handle: one connection means a write on either side
+  /// can never answer `SQLITE_BUSY` to the other. A connection the host
+  /// injected is still the host's to close.
+  ///
+  /// Keep it in autocommit mode between storage calls: a host
+  /// transaction held across one is refused (`storage.host_transaction`),
+  /// because this storage updates its in-memory model as it writes and
+  /// cannot observe a host rollback.
+  Database get database {
+    return _db;
   }
 
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
-    _db.close();
-    await _lockHandle.flush();
-    await _lockHandle.close();
-    if (await _lockFile.exists()) {
-      await _lockFile.delete();
+    try {
+      // A connection the host injected outlives this storage: the host
+      // opened it for its rows store too (zuraffa_codegen#782).
+      if (_ownsDatabase) {
+        _db.close();
+      }
+      await _lockHandle.flush();
+    } finally {
+      // The lock handle is released even when the flush throws, so a failed
+      // close can never orphan the single-owner lock.
+      try {
+        await _lockHandle.unlock();
+      } on FileSystemException {
+        // Closing the handle releases the lock even when unlock fails.
+      }
+      await _lockHandle.close();
+      _lockedPaths.remove(_lockFile.absolute.path);
     }
   }
 
   @override
   Future<void> upsertTask(ZfaTaskRecord record) async {
+    await _append('task', 'upsert', record.taskId, record.toWire());
     _tasks[record.taskId] = record;
     _noteTerminal(record);
-    await _append('task', 'upsert', record.taskId, record.toWire());
   }
 
   @override
@@ -136,9 +240,9 @@ final class SqliteDurableStorage
     final existing = _tasks[taskId];
     if (existing == null || existing.ownerId != ownerId) return false;
     final updated = existing.copyWith(status: status);
+    await _append('task', 'upsert', taskId, updated.toWire());
     _tasks[taskId] = updated;
     _noteTerminal(updated);
-    await _append('task', 'upsert', taskId, updated.toWire());
     return true;
   }
 
@@ -157,8 +261,8 @@ final class SqliteDurableStorage
     final renewed = existing.copyWith(
       leaseExpiresAtMillis: newLeaseExpiresAtMillis,
     );
-    _tasks[taskId] = renewed;
     await _append('task', 'upsert', taskId, renewed.toWire());
+    _tasks[taskId] = renewed;
     return true;
   }
 
@@ -212,8 +316,8 @@ final class SqliteDurableStorage
       status: parked ? ZfaTaskStatus.waiting : existing.status,
       leaseExpiresAtMillis: parked ? 0 : existing.leaseExpiresAtMillis,
     );
-    _tasks[taskId] = recorded;
     await _append('task', 'upsert', taskId, recorded.toWire());
+    _tasks[taskId] = recorded;
     return true;
   }
 
@@ -225,8 +329,8 @@ final class SqliteDurableStorage
     final task = _tasks[checkpoint.taskId];
     if (task == null || task.ownerId != ownerId) return false;
     final key = _checkpointKey(checkpoint.taskId, checkpoint.phaseIndex);
-    _checkpoints[key] = checkpoint;
     await _append('cp', 'upsert', key, checkpoint.toWire());
+    _checkpoints[key] = checkpoint;
     return true;
   }
 
@@ -237,9 +341,9 @@ final class SqliteDurableStorage
     final evictCount = _terminalOrder.length - keepCount;
     final toEvict = _terminalOrder.sublist(0, evictCount);
     for (final taskId in toEvict) {
+      await _append('task', 'evict', taskId, const <String, Object?>{});
       _tasks.remove(taskId);
       _checkpoints.removeWhere((key, _) => key.startsWith('$taskId|'));
-      await _append('task', 'evict', taskId, const <String, Object?>{});
     }
     _terminalOrder.removeRange(0, evictCount);
   }
@@ -249,9 +353,9 @@ final class SqliteDurableStorage
     if (record is ZfaTaskRecord) {
       final existing = _tasks[record.taskId];
       if (existing == null) {
+        await _append('task', 'upsert', record.taskId, record.toWire());
         _tasks[record.taskId] = record;
         _noteTerminal(record);
-        await _append('task', 'upsert', record.taskId, record.toWire());
         return true;
       }
       if (existing.status == ZfaTaskStatus.completed) return false;
@@ -260,17 +364,23 @@ final class SqliteDurableStorage
       final parkedForRecovery =
           existing.status == ZfaTaskStatus.compensationFailed;
       if (!sameOwner && !leaseExpired && !parkedForRecovery) return false;
+      // The wait is over the moment a runner owns the task again: keeping the
+      // instant would leave an acquired task looking parked to listDueTasks.
+      // `copyWith` sentinel-defaults this parameter, so omitting it KEEPS the
+      // parked instant and the clear is an explicit null. It travels through a
+      // local because `avoid_redundant_argument_values` reads a null argument as
+      // the default (it cannot see the sentinel), and the proof rules forbid a
+      // suppression comment.
+      int? clearedInstant;
       final acquired = existing.copyWith(
         ownerId: record.ownerId,
         leaseExpiresAtMillis: record.leaseExpiresAtMillis,
         status: record.status,
-        // The wait is over the moment a runner owns the task again: keeping the
-        // instant would leave an acquired task looking parked to listDueTasks.
-        nextAttemptAtMillis: null,
+        nextAttemptAtMillis: clearedInstant,
       );
+      await _append('task', 'upsert', record.taskId, acquired.toWire());
       _tasks[record.taskId] = acquired;
       _noteTerminal(acquired);
-      await _append('task', 'upsert', record.taskId, acquired.toWire());
       return true;
     }
     if (record is ZfaIdempotencyRecord) {
@@ -281,8 +391,8 @@ final class SqliteDurableStorage
               existing.leaseExpiresAtMillis > nowMillis)) {
         return false;
       }
-      _idempotency[record.requestId] = record;
       await _append('idem', 'upsert', record.requestId, record.toWire());
+      _idempotency[record.requestId] = record;
       return true;
     }
     return false;
@@ -308,15 +418,15 @@ final class SqliteDurableStorage
     final renewed = existing.copyWith(
       leaseExpiresAtMillis: newLeaseExpiresAtMillis,
     );
-    _idempotency[requestId] = renewed;
     await _append('idem', 'upsert', requestId, renewed.toWire());
+    _idempotency[requestId] = renewed;
     return true;
   }
 
   @override
   Future<void> commit(ZfaIdempotencyRecord record) async {
-    _idempotency[record.requestId] = record;
     await _append('idem', 'upsert', record.requestId, record.toWire());
+    _idempotency[record.requestId] = record;
   }
 
   @override
@@ -327,8 +437,8 @@ final class SqliteDurableStorage
         existing.ownerId != ownerId) {
       return;
     }
-    _idempotency.remove(requestId);
     await _append('idem', 'delete', requestId, const <String, Object?>{});
+    _idempotency.remove(requestId);
   }
 
   @override
@@ -343,19 +453,19 @@ final class SqliteDurableStorage
       }
     }
     for (final requestId in doomed) {
-      _idempotency.remove(requestId);
       await _append('idem', 'delete', requestId, const <String, Object?>{});
+      _idempotency.remove(requestId);
     }
     return doomed.length;
   }
 
   @override
   Future<void> append(ZfaWalRecord record) async {
+    await _append('wal', 'upsert', record.recordId, record.toWire());
     if (record.sequence > _walMaxSequence) {
       _walMaxSequence = record.sequence;
     }
     _journal[record.recordId] = record;
-    await _append('wal', 'upsert', record.recordId, record.toWire());
   }
 
   @override
@@ -366,8 +476,8 @@ final class SqliteDurableStorage
     final existing = _journal[recordId];
     if (existing == null) return;
     final committed = existing.copyWith(status: ZfaWalStatus.committed);
-    _journal[recordId] = committed;
     await _append('wal', 'upsert', recordId, committed.toWire());
+    _journal[recordId] = committed;
   }
 
   @override
@@ -388,10 +498,21 @@ final class SqliteDurableStorage
         .where((r) => r.sequence <= sequenceNumber)
         .map((r) => r.recordId)
         .toList();
+    final removed = <String, ZfaWalRecord>{};
     for (final recordId in doomed) {
-      _journal.remove(recordId);
+      final record = _journal.remove(recordId);
+      if (record != null) {
+        removed[recordId] = record;
+      }
     }
-    await _rewrite();
+    try {
+      await _rewrite();
+    } on Object {
+      // The rewrite is the durable half: a failure restores the in-memory entries
+      // so RAM never claims a compaction the file does not hold.
+      _journal.addAll(removed);
+      rethrow;
+    }
   }
 
   @override
@@ -406,6 +527,7 @@ final class SqliteDurableStorage
 
   @override
   Future<void> upsert(ZfaOutboxEntry entry) async {
+    await _append('out', 'upsert', entry.entryId, entry.toWire());
     final previous = _outbox[entry.entryId];
     if (previous != null) {
       _dropOutboxKey(previous);
@@ -413,7 +535,6 @@ final class SqliteDurableStorage
     _outbox[entry.entryId] = entry;
     _delivered.remove(entry.entryId);
     _indexOutboxEntry(entry);
-    await _append('out', 'upsert', entry.entryId, entry.toWire());
   }
 
   @override
@@ -456,9 +577,10 @@ final class SqliteDurableStorage
   @override
   Future<void> markDelivered(String entryId) async {
     final entry = _outbox[entryId];
-    if (entry == null || !_delivered.add(entryId)) return;
-    _dropOutboxKey(entry);
+    if (entry == null || _delivered.contains(entryId)) return;
     await _append('out', 'deliver', entryId, const <String, Object?>{});
+    _delivered.add(entryId);
+    _dropOutboxKey(entry);
   }
 
   @override
@@ -476,40 +598,54 @@ final class SqliteDurableStorage
         nextRetryAtMillis: nextRetryAtMillis,
         lastError: lastError,
       );
-      _outbox[entryId] = stamped;
       await _append('out', 'upsert', entryId, stamped.toWire());
+      _outbox[entryId] = stamped;
     }
   }
 
   @override
   Future<void> compactDelivered() async {
+    final removed = <String, ZfaOutboxEntry>{
+      for (final id in _delivered) id: ?_outbox[id],
+    };
     _outbox.removeWhere((id, _) => _delivered.contains(id));
     _delivered.clear();
-    await _rewrite();
+    try {
+      await _rewrite();
+    } on Object {
+      // The rewrite is the durable half: a failure restores the in-memory entries
+      // so RAM never claims a compaction the file does not hold.
+      _outbox.addAll(removed);
+      _delivered.addAll(removed.keys);
+      rethrow;
+    }
   }
 
   /// The base the last committed pull advanced to, or `null` when no pull has committed one.
+  @override
   Future<String?> loadCursor() async {
     return _cursor;
   }
 
   /// Commits [cursor] as the base the next pull advances from, ahead of the call returning.
+  @override
   Future<void> saveCursor(String cursor) async {
-    _cursor = cursor;
     await _append('cursor', 'save', _cursorRecordId, <String, Object?>{
       'cursor': cursor,
     });
+    _cursor = cursor;
   }
 
   /// Clears the stored cursor, so the next pull asks for the whole remote state.
+  @override
   Future<void> clearCursor() async {
-    _cursor = null;
     await _append(
       'cursor',
       'clear',
       _cursorRecordId,
       const <String, Object?>{},
     );
+    _cursor = null;
   }
 
   Future<void> _append(
@@ -518,53 +654,58 @@ final class SqliteDurableStorage
     String id,
     Map<String, Object?> wire,
   ) async {
+    _requireAutocommit();
     final encoded = jsonEncode(wire);
     switch (kind) {
       case 'task':
         if (op == 'evict') {
-          _db.execute('DELETE FROM tasks WHERE id = ?', <Object?>[id]);
+          _db.execute('DELETE FROM durable_tasks WHERE id = ?', <Object?>[id]);
           // The task's checkpoint rows are keyed `$id|<phaseIndex>` and `_apply`
           // drops them too: leaving them in the table would replay them back into
           // _checkpoints on the next open and grow the table without bound.
           // substr, not LIKE: task ids may contain `%` or `_`.
           _db.execute(
-            'DELETE FROM checkpoints WHERE substr(id, 1, ?) = ?',
+            'DELETE FROM durable_checkpoints WHERE substr(id, 1, ?) = ?',
             <Object?>[id.length + 1, '$id|'],
           );
           return;
         }
         _db.execute(
-          'INSERT OR REPLACE INTO tasks (id, wire) VALUES (?, ?)',
+          'INSERT OR REPLACE INTO durable_tasks (id, wire) VALUES (?, ?)',
           <Object?>[id, encoded],
         );
       case 'cp':
         _db.execute(
-          'INSERT OR REPLACE INTO checkpoints (id, wire) VALUES (?, ?)',
+          'INSERT OR REPLACE INTO durable_checkpoints (id, wire) VALUES (?, ?)',
           <Object?>[id, encoded],
         );
       case 'idem':
         if (op == 'delete') {
-          _db.execute('DELETE FROM idempotency WHERE id = ?', <Object?>[id]);
-          return;
-        }
-        _db.execute(
-          'INSERT OR REPLACE INTO idempotency (id, wire) VALUES (?, ?)',
-          <Object?>[id, encoded],
-        );
-      case 'wal':
-        _db.execute(
-          'INSERT OR REPLACE INTO journal (id, wire) VALUES (?, ?)',
-          <Object?>[id, encoded],
-        );
-      case 'out':
-        if (op == 'deliver') {
-          _db.execute('UPDATE outbox SET delivered = 1 WHERE id = ?', <Object?>[
+          _db.execute('DELETE FROM durable_idempotency WHERE id = ?', <Object?>[
             id,
           ]);
           return;
         }
         _db.execute(
-          'INSERT OR REPLACE INTO outbox (id, wire, delivered) VALUES (?, ?, 0)',
+          'INSERT OR REPLACE INTO durable_idempotency (id, wire) VALUES (?, ?)',
+          <Object?>[id, encoded],
+        );
+      case 'wal':
+        _db.execute(
+          'INSERT OR REPLACE INTO durable_journal (id, wire) VALUES (?, ?)',
+          <Object?>[id, encoded],
+        );
+      case 'out':
+        if (op == 'deliver') {
+          _db.execute(
+            'UPDATE durable_outbox SET delivered = 1 WHERE id = ?',
+            <Object?>[id],
+          );
+          return;
+        }
+        _db.execute(
+          'INSERT OR REPLACE INTO durable_outbox (id, wire, delivered) '
+          'VALUES (?, ?, 0)',
           <Object?>[id, encoded],
         );
       case 'cursor':
@@ -572,11 +713,11 @@ final class SqliteDurableStorage
         // open must replay "no committed base", and an empty wire map cannot spell
         // that without a second sentinel this engine would have to decode.
         if (op == 'clear') {
-          _db.execute('DELETE FROM cursor WHERE id = ?', <Object?>[id]);
+          _db.execute('DELETE FROM durable_cursor WHERE id = ?', <Object?>[id]);
           return;
         }
         _db.execute(
-          'INSERT OR REPLACE INTO cursor (id, wire) VALUES (?, ?)',
+          'INSERT OR REPLACE INTO durable_cursor (id, wire) VALUES (?, ?)',
           <Object?>[id, encoded],
         );
     }
@@ -584,7 +725,9 @@ final class SqliteDurableStorage
 
   Future<void> _replay() async {
     final skipped = <String>[];
-    for (final row in _db.select('SELECT id, wire FROM tasks ORDER BY rowid')) {
+    for (final row in _db.select(
+      'SELECT id, wire FROM durable_tasks ORDER BY rowid',
+    )) {
       try {
         _apply(
           'task',
@@ -593,11 +736,11 @@ final class SqliteDurableStorage
           _decodeWire(row['wire']! as String),
         );
       } on Object catch (error) {
-        skipped.add('tasks ${row['id']}: $error');
+        skipped.add('durable_tasks ${row['id']}: $error');
       }
     }
     for (final row in _db.select(
-      'SELECT id, wire FROM checkpoints ORDER BY rowid',
+      'SELECT id, wire FROM durable_checkpoints ORDER BY rowid',
     )) {
       try {
         _apply(
@@ -607,11 +750,11 @@ final class SqliteDurableStorage
           _decodeWire(row['wire']! as String),
         );
       } on Object catch (error) {
-        skipped.add('checkpoints ${row['id']}: $error');
+        skipped.add('durable_checkpoints ${row['id']}: $error');
       }
     }
     for (final row in _db.select(
-      'SELECT id, wire FROM idempotency ORDER BY rowid',
+      'SELECT id, wire FROM durable_idempotency ORDER BY rowid',
     )) {
       try {
         _apply(
@@ -621,11 +764,11 @@ final class SqliteDurableStorage
           _decodeWire(row['wire']! as String),
         );
       } on Object catch (error) {
-        skipped.add('idempotency ${row['id']}: $error');
+        skipped.add('durable_idempotency ${row['id']}: $error');
       }
     }
     for (final row in _db.select(
-      'SELECT id, wire FROM journal ORDER BY rowid',
+      'SELECT id, wire FROM durable_journal ORDER BY rowid',
     )) {
       try {
         _apply(
@@ -635,17 +778,17 @@ final class SqliteDurableStorage
           _decodeWire(row['wire']! as String),
         );
       } on Object catch (error) {
-        skipped.add('journal ${row['id']}: $error');
+        skipped.add('durable_journal ${row['id']}: $error');
       }
     }
     for (final row in _db.select(
-      'SELECT id, wire, delivered FROM outbox ORDER BY rowid',
+      'SELECT id, wire, delivered FROM durable_outbox ORDER BY rowid',
     )) {
       final id = row['id']! as String;
       try {
         _apply('out', 'upsert', id, _decodeWire(row['wire']! as String));
       } on Object catch (error) {
-        skipped.add('outbox $id: $error');
+        skipped.add('durable_outbox $id: $error');
         continue;
       }
       if ((row['delivered']! as int) != 0) {
@@ -653,7 +796,7 @@ final class SqliteDurableStorage
       }
     }
     for (final row in _db.select(
-      'SELECT id, wire FROM cursor ORDER BY rowid',
+      'SELECT id, wire FROM durable_cursor ORDER BY rowid',
     )) {
       try {
         _apply(
@@ -663,7 +806,7 @@ final class SqliteDurableStorage
           _decodeWire(row['wire']! as String),
         );
       } on Object catch (error) {
-        skipped.add('cursor ${row['id']}: $error');
+        skipped.add('durable_cursor ${row['id']}: $error');
       }
     }
     if (skipped.isNotEmpty) {
@@ -681,41 +824,43 @@ final class SqliteDurableStorage
   }
 
   Future<void> _rewrite() async {
-    _db.execute('BEGIN IMMEDIATE');
+    _requireAutocommit();
+    _db.execute('SAVEPOINT durable_rewrite');
     try {
-      _db.execute('DELETE FROM tasks');
-      _db.execute('DELETE FROM checkpoints');
-      _db.execute('DELETE FROM idempotency');
-      _db.execute('DELETE FROM journal');
-      _db.execute('DELETE FROM outbox');
-      _db.execute('DELETE FROM cursor');
+      _db.execute('DELETE FROM durable_tasks');
+      _db.execute('DELETE FROM durable_checkpoints');
+      _db.execute('DELETE FROM durable_idempotency');
+      _db.execute('DELETE FROM durable_journal');
+      _db.execute('DELETE FROM durable_outbox');
+      _db.execute('DELETE FROM durable_cursor');
       for (final e in _tasks.entries) {
         _db.execute(
-          'INSERT OR REPLACE INTO tasks (id, wire) VALUES (?, ?)',
+          'INSERT OR REPLACE INTO durable_tasks (id, wire) VALUES (?, ?)',
           <Object?>[e.key, jsonEncode(e.value.toWire())],
         );
       }
       for (final e in _checkpoints.entries) {
         _db.execute(
-          'INSERT OR REPLACE INTO checkpoints (id, wire) VALUES (?, ?)',
+          'INSERT OR REPLACE INTO durable_checkpoints (id, wire) VALUES (?, ?)',
           <Object?>[e.key, jsonEncode(e.value.toWire())],
         );
       }
       for (final e in _idempotency.entries) {
         _db.execute(
-          'INSERT OR REPLACE INTO idempotency (id, wire) VALUES (?, ?)',
+          'INSERT OR REPLACE INTO durable_idempotency (id, wire) VALUES (?, ?)',
           <Object?>[e.key, jsonEncode(e.value.toWire())],
         );
       }
       for (final e in _journal.entries) {
         _db.execute(
-          'INSERT OR REPLACE INTO journal (id, wire) VALUES (?, ?)',
+          'INSERT OR REPLACE INTO durable_journal (id, wire) VALUES (?, ?)',
           <Object?>[e.key, jsonEncode(e.value.toWire())],
         );
       }
       for (final e in _outbox.entries) {
         _db.execute(
-          'INSERT OR REPLACE INTO outbox (id, wire, delivered) VALUES (?, ?, ?)',
+          'INSERT OR REPLACE INTO durable_outbox (id, wire, delivered) '
+          'VALUES (?, ?, ?)',
           <Object?>[
             e.key,
             jsonEncode(e.value.toWire()),
@@ -726,46 +871,88 @@ final class SqliteDurableStorage
       final cursor = _cursor;
       if (cursor != null) {
         _db.execute(
-          'INSERT OR REPLACE INTO cursor (id, wire) VALUES (?, ?)',
+          'INSERT OR REPLACE INTO durable_cursor (id, wire) VALUES (?, ?)',
           <Object?>[
             _cursorRecordId,
             jsonEncode(<String, Object?>{'cursor': cursor}),
           ],
         );
       }
-      _db.execute('COMMIT');
+      _db.execute('RELEASE durable_rewrite');
     } on Object {
-      _db.execute('ROLLBACK');
+      _db.execute('ROLLBACK TO durable_rewrite');
+      _db.execute('RELEASE durable_rewrite');
       rethrow;
     }
   }
 
   void _createTables() {
     _db.execute(
-      'CREATE TABLE IF NOT EXISTS tasks ('
+      'CREATE TABLE IF NOT EXISTS durable_tasks ('
       'id TEXT PRIMARY KEY NOT NULL, wire TEXT NOT NULL)',
     );
     _db.execute(
-      'CREATE TABLE IF NOT EXISTS checkpoints ('
+      'CREATE TABLE IF NOT EXISTS durable_checkpoints ('
       'id TEXT PRIMARY KEY NOT NULL, wire TEXT NOT NULL)',
     );
     _db.execute(
-      'CREATE TABLE IF NOT EXISTS idempotency ('
+      'CREATE TABLE IF NOT EXISTS durable_idempotency ('
       'id TEXT PRIMARY KEY NOT NULL, wire TEXT NOT NULL)',
     );
     _db.execute(
-      'CREATE TABLE IF NOT EXISTS journal ('
+      'CREATE TABLE IF NOT EXISTS durable_journal ('
       'id TEXT PRIMARY KEY NOT NULL, wire TEXT NOT NULL)',
     );
     _db.execute(
-      'CREATE TABLE IF NOT EXISTS outbox ('
+      'CREATE TABLE IF NOT EXISTS durable_outbox ('
       'id TEXT PRIMARY KEY NOT NULL, wire TEXT NOT NULL, '
       'delivered INTEGER NOT NULL DEFAULT 0)',
     );
     _db.execute(
-      'CREATE TABLE IF NOT EXISTS cursor ('
+      'CREATE TABLE IF NOT EXISTS durable_cursor ('
       'id TEXT PRIMARY KEY NOT NULL, wire TEXT NOT NULL)',
     );
+  }
+
+  void _migrate() {
+    _db.execute(
+      'CREATE TABLE IF NOT EXISTS durable_meta ('
+      'key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)',
+    );
+    final stamp = _db.select(
+      "SELECT value FROM durable_meta WHERE key = 'schema_version'",
+    );
+    final current = stamp.isEmpty
+        ? 0
+        : int.parse(stamp.first.columnAt(0) as String);
+    if (current > _schemaVersion) {
+      throw AppFailure.storage(
+        message:
+            'SqliteDurableStorage.open refused: the durable schema is newer '
+            '(${current.toString()}) than this build (${_schemaVersion.toString()}) '
+            '--> fix: upgrade the application; never downgrade the durable tables.',
+        code: 'storage.schema_newer',
+      );
+    }
+    if (current < _schemaVersion) {
+      _createTables();
+      _db.execute(
+        "INSERT OR REPLACE INTO durable_meta (key, value) VALUES ('schema_version', ?)",
+        <Object?>[_schemaVersion.toString()],
+      );
+    }
+  }
+
+  void _requireAutocommit() {
+    if (!_db.autocommit) {
+      throw AppFailure.storage(
+        message:
+            'SqliteDurableStorage refused: the shared connection has an open '
+            'transaction --> fix: commit or roll back before using the durable '
+            'runtime.',
+        code: 'storage.host_transaction',
+      );
+    }
   }
 
   Map<String, Object?> _decodeWire(String encoded) {
@@ -868,14 +1055,5 @@ final class SqliteDurableStorage
 
   static String _checkpointKey(String taskId, int phaseIndex) {
     return '$taskId|$phaseIndex';
-  }
-
-  static bool _pidAlive(int pid) {
-    try {
-      final probe = Process.runSync('kill', <String>['-0', '$pid']);
-      return probe.exitCode == 0;
-    } on ProcessException {
-      return false;
-    }
   }
 }

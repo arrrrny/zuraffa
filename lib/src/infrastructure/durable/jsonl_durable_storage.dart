@@ -32,6 +32,8 @@ final class JsonlDurableStorage
 
   bool _closed = false;
 
+  static final Set<String> _lockedPaths = <String>{};
+
   final Map<String, ZfaTaskRecord> _tasks = <String, ZfaTaskRecord>{};
 
   final Map<String, ZfaTaskCheckpoint> _checkpoints =
@@ -49,7 +51,7 @@ final class JsonlDurableStorage
   final Map<String, Map<String, String>> _entryIdByKey =
       <String, Map<String, String>>{};
 
-  String? _cursor = null;
+  String? _cursor;
 
   static const String _cursorRecordId = 'pull';
 
@@ -57,28 +59,51 @@ final class JsonlDurableStorage
 
   final List<String> _terminalOrder = <String>[];
 
+  /// Opens the single-owner durable store on [file].
   static Future<JsonlDurableStorage> open(File file) async {
     if (!await file.exists()) {
       await file.create(recursive: true);
     }
     final lockFile = File('${file.path}.lock');
-    if (await lockFile.exists()) {
-      final holder = (await lockFile.readAsString()).trim();
-      final alive = holder.isNotEmpty && _pidAlive(int.tryParse(holder) ?? -1);
-      if (alive) {
-        throw AppFailure.storage(
-          message:
-              'JsonlDurableStorage.open refused: the single-owner lock is already held for '
-              '$file --> fix: close the current handle before '
-              'opening another, or remove a stale <file>.lock left by a '
-              'crashed process.',
-          code: 'storage.lock_held',
-        );
-      }
-      await lockFile.delete();
+    // Key on the resolved path so two spellings of the same file share one entry,
+    // and reserve it BEFORE the first await: POSIX record locks do not exclude two
+    // handles within one process, so this guard is what makes "single owner" true
+    // inside the isolate.
+    final lockKey = lockFile.absolute.path;
+    if (!_lockedPaths.add(lockKey)) {
+      throw AppFailure.storage(
+        message:
+            'JsonlDurableStorage.open refused: the single-owner lock is already held for '
+            '$file --> fix: close the current handle before '
+            'opening another.',
+        code: 'storage.lock_held',
+      );
     }
-    final lockHandle = await lockFile.open(mode: FileMode.writeOnlyAppend);
-    await lockHandle.writeString('${pid}');
+    final RandomAccessFile lockHandle;
+    try {
+      lockHandle = await lockFile.open(mode: FileMode.writeOnly);
+    } on Object {
+      _lockedPaths.remove(lockKey);
+      rethrow;
+    }
+    try {
+      // The OS owns the lock while this handle is open: a crashed holder releases
+      // it with its process, so no pid probe (and no TOCTOU race) is needed.
+      await lockHandle.lock();
+    } on Object {
+      _lockedPaths.remove(lockKey);
+      await lockHandle.close();
+      throw AppFailure.storage(
+        message:
+            'JsonlDurableStorage.open refused: the single-owner lock is already held for '
+            '$file --> fix: close the current handle before '
+            'opening another.',
+        code: 'storage.lock_held',
+      );
+    }
+    await lockHandle.setPosition(0);
+    await lockHandle.truncate(0);
+    await lockHandle.writeString('$pid');
     await lockHandle.flush();
     final storage = JsonlDurableStorage._();
     storage._file = file;
@@ -90,10 +115,8 @@ final class JsonlDurableStorage
       // A refused open must not leak the single-owner lock: replay is the only
       // step after acquisition that can fail, and a caller that receives the
       // failure has no handle to close.
+      _lockedPaths.remove(lockKey);
       await lockHandle.close();
-      if (await lockFile.exists()) {
-        await lockFile.delete();
-      }
       rethrow;
     }
     return storage;
@@ -102,18 +125,26 @@ final class JsonlDurableStorage
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
-    await _lockHandle.flush();
-    await _lockHandle.close();
-    if (await _lockFile.exists()) {
-      await _lockFile.delete();
+    try {
+      await _lockHandle.flush();
+    } finally {
+      // The lock handle is released even when the flush throws, so a failed
+      // close can never orphan the single-owner lock.
+      try {
+        await _lockHandle.unlock();
+      } on FileSystemException {
+        // Closing the handle releases the lock even when unlock fails.
+      }
+      await _lockHandle.close();
+      _lockedPaths.remove(_lockFile.absolute.path);
     }
   }
 
   @override
   Future<void> upsertTask(ZfaTaskRecord record) async {
+    await _append('task', 'upsert', record.taskId, record.toWire());
     _tasks[record.taskId] = record;
     _noteTerminal(record);
-    await _append('task', 'upsert', record.taskId, record.toWire());
   }
 
   @override
@@ -130,9 +161,9 @@ final class JsonlDurableStorage
     final existing = _tasks[taskId];
     if (existing == null || existing.ownerId != ownerId) return false;
     final updated = existing.copyWith(status: status);
+    await _append('task', 'upsert', taskId, updated.toWire());
     _tasks[taskId] = updated;
     _noteTerminal(updated);
-    await _append('task', 'upsert', taskId, updated.toWire());
     return true;
   }
 
@@ -151,8 +182,8 @@ final class JsonlDurableStorage
     final renewed = existing.copyWith(
       leaseExpiresAtMillis: newLeaseExpiresAtMillis,
     );
-    _tasks[taskId] = renewed;
     await _append('task', 'upsert', taskId, renewed.toWire());
+    _tasks[taskId] = renewed;
     return true;
   }
 
@@ -206,8 +237,8 @@ final class JsonlDurableStorage
       status: parked ? ZfaTaskStatus.waiting : existing.status,
       leaseExpiresAtMillis: parked ? 0 : existing.leaseExpiresAtMillis,
     );
-    _tasks[taskId] = recorded;
     await _append('task', 'upsert', taskId, recorded.toWire());
+    _tasks[taskId] = recorded;
     return true;
   }
 
@@ -219,8 +250,8 @@ final class JsonlDurableStorage
     final task = _tasks[checkpoint.taskId];
     if (task == null || task.ownerId != ownerId) return false;
     final key = _checkpointKey(checkpoint.taskId, checkpoint.phaseIndex);
-    _checkpoints[key] = checkpoint;
     await _append('cp', 'upsert', key, checkpoint.toWire());
+    _checkpoints[key] = checkpoint;
     return true;
   }
 
@@ -231,9 +262,9 @@ final class JsonlDurableStorage
     final evictCount = _terminalOrder.length - keepCount;
     final toEvict = _terminalOrder.sublist(0, evictCount);
     for (final taskId in toEvict) {
+      await _append('task', 'evict', taskId, const <String, Object?>{});
       _tasks.remove(taskId);
       _checkpoints.removeWhere((key, _) => key.startsWith('$taskId|'));
-      await _append('task', 'evict', taskId, const <String, Object?>{});
     }
     _terminalOrder.removeRange(0, evictCount);
   }
@@ -243,9 +274,9 @@ final class JsonlDurableStorage
     if (record is ZfaTaskRecord) {
       final existing = _tasks[record.taskId];
       if (existing == null) {
+        await _append('task', 'upsert', record.taskId, record.toWire());
         _tasks[record.taskId] = record;
         _noteTerminal(record);
-        await _append('task', 'upsert', record.taskId, record.toWire());
         return true;
       }
       if (existing.status == ZfaTaskStatus.completed) return false;
@@ -254,17 +285,23 @@ final class JsonlDurableStorage
       final parkedForRecovery =
           existing.status == ZfaTaskStatus.compensationFailed;
       if (!sameOwner && !leaseExpired && !parkedForRecovery) return false;
+      // The wait is over the moment a runner owns the task again: keeping the
+      // instant would leave an acquired task looking parked to listDueTasks.
+      // `copyWith` sentinel-defaults this parameter, so omitting it KEEPS the
+      // parked instant and the clear is an explicit null. It travels through a
+      // local because `avoid_redundant_argument_values` reads a null argument as
+      // the default (it cannot see the sentinel), and the proof rules forbid a
+      // suppression comment.
+      int? clearedInstant;
       final acquired = existing.copyWith(
         ownerId: record.ownerId,
         leaseExpiresAtMillis: record.leaseExpiresAtMillis,
         status: record.status,
-        // The wait is over the moment a runner owns the task again: keeping the
-        // instant would leave an acquired task looking parked to listDueTasks.
-        nextAttemptAtMillis: null,
+        nextAttemptAtMillis: clearedInstant,
       );
+      await _append('task', 'upsert', record.taskId, acquired.toWire());
       _tasks[record.taskId] = acquired;
       _noteTerminal(acquired);
-      await _append('task', 'upsert', record.taskId, acquired.toWire());
       return true;
     }
     if (record is ZfaIdempotencyRecord) {
@@ -275,8 +312,8 @@ final class JsonlDurableStorage
               existing.leaseExpiresAtMillis > nowMillis)) {
         return false;
       }
-      _idempotency[record.requestId] = record;
       await _append('idem', 'upsert', record.requestId, record.toWire());
+      _idempotency[record.requestId] = record;
       return true;
     }
     return false;
@@ -302,15 +339,15 @@ final class JsonlDurableStorage
     final renewed = existing.copyWith(
       leaseExpiresAtMillis: newLeaseExpiresAtMillis,
     );
-    _idempotency[requestId] = renewed;
     await _append('idem', 'upsert', requestId, renewed.toWire());
+    _idempotency[requestId] = renewed;
     return true;
   }
 
   @override
   Future<void> commit(ZfaIdempotencyRecord record) async {
-    _idempotency[record.requestId] = record;
     await _append('idem', 'upsert', record.requestId, record.toWire());
+    _idempotency[record.requestId] = record;
   }
 
   @override
@@ -321,8 +358,8 @@ final class JsonlDurableStorage
         existing.ownerId != ownerId) {
       return;
     }
-    _idempotency.remove(requestId);
     await _append('idem', 'delete', requestId, const <String, Object?>{});
+    _idempotency.remove(requestId);
   }
 
   @override
@@ -337,19 +374,19 @@ final class JsonlDurableStorage
       }
     }
     for (final requestId in doomed) {
-      _idempotency.remove(requestId);
       await _append('idem', 'delete', requestId, const <String, Object?>{});
+      _idempotency.remove(requestId);
     }
     return doomed.length;
   }
 
   @override
   Future<void> append(ZfaWalRecord record) async {
+    await _append('wal', 'upsert', record.recordId, record.toWire());
     if (record.sequence > _walMaxSequence) {
       _walMaxSequence = record.sequence;
     }
     _journal[record.recordId] = record;
-    await _append('wal', 'upsert', record.recordId, record.toWire());
   }
 
   @override
@@ -360,8 +397,8 @@ final class JsonlDurableStorage
     final existing = _journal[recordId];
     if (existing == null) return;
     final committed = existing.copyWith(status: ZfaWalStatus.committed);
-    _journal[recordId] = committed;
     await _append('wal', 'upsert', recordId, committed.toWire());
+    _journal[recordId] = committed;
   }
 
   @override
@@ -382,10 +419,21 @@ final class JsonlDurableStorage
         .where((r) => r.sequence <= sequenceNumber)
         .map((r) => r.recordId)
         .toList();
+    final removed = <String, ZfaWalRecord>{};
     for (final recordId in doomed) {
-      _journal.remove(recordId);
+      final record = _journal.remove(recordId);
+      if (record != null) {
+        removed[recordId] = record;
+      }
     }
-    await _rewrite();
+    try {
+      await _rewrite();
+    } on Object {
+      // The rewrite is the durable half: a failure restores the in-memory entries
+      // so RAM never claims a compaction the file does not hold.
+      _journal.addAll(removed);
+      rethrow;
+    }
   }
 
   @override
@@ -400,6 +448,7 @@ final class JsonlDurableStorage
 
   @override
   Future<void> upsert(ZfaOutboxEntry entry) async {
+    await _append('out', 'upsert', entry.entryId, entry.toWire());
     final previous = _outbox[entry.entryId];
     if (previous != null) {
       _dropOutboxKey(previous);
@@ -407,7 +456,6 @@ final class JsonlDurableStorage
     _outbox[entry.entryId] = entry;
     _delivered.remove(entry.entryId);
     _indexOutboxEntry(entry);
-    await _append('out', 'upsert', entry.entryId, entry.toWire());
   }
 
   @override
@@ -450,9 +498,10 @@ final class JsonlDurableStorage
   @override
   Future<void> markDelivered(String entryId) async {
     final entry = _outbox[entryId];
-    if (entry == null || !_delivered.add(entryId)) return;
-    _dropOutboxKey(entry);
+    if (entry == null || _delivered.contains(entryId)) return;
     await _append('out', 'deliver', entryId, const <String, Object?>{});
+    _delivered.add(entryId);
+    _dropOutboxKey(entry);
   }
 
   @override
@@ -470,40 +519,54 @@ final class JsonlDurableStorage
         nextRetryAtMillis: nextRetryAtMillis,
         lastError: lastError,
       );
-      _outbox[entryId] = stamped;
       await _append('out', 'upsert', entryId, stamped.toWire());
+      _outbox[entryId] = stamped;
     }
   }
 
   @override
   Future<void> compactDelivered() async {
+    final removed = <String, ZfaOutboxEntry>{
+      for (final id in _delivered) id: ?_outbox[id],
+    };
     _outbox.removeWhere((id, _) => _delivered.contains(id));
     _delivered.clear();
-    await _rewrite();
+    try {
+      await _rewrite();
+    } on Object {
+      // The rewrite is the durable half: a failure restores the in-memory entries
+      // so RAM never claims a compaction the file does not hold.
+      _outbox.addAll(removed);
+      _delivered.addAll(removed.keys);
+      rethrow;
+    }
   }
 
   /// The base the last committed pull advanced to, or `null` when no pull has committed one.
+  @override
   Future<String?> loadCursor() async {
     return _cursor;
   }
 
   /// Commits [cursor] as the base the next pull advances from, ahead of the call returning.
+  @override
   Future<void> saveCursor(String cursor) async {
-    _cursor = cursor;
     await _append('cursor', 'save', _cursorRecordId, <String, Object?>{
       'cursor': cursor,
     });
+    _cursor = cursor;
   }
 
   /// Clears the stored cursor, so the next pull asks for the whole remote state.
+  @override
   Future<void> clearCursor() async {
-    _cursor = null;
     await _append(
       'cursor',
       'clear',
       _cursorRecordId,
       const <String, Object?>{},
     );
+    _cursor = null;
   }
 
   Future<void> _append(
@@ -754,14 +817,5 @@ final class JsonlDurableStorage
 
   static String _checkpointKey(String taskId, int phaseIndex) {
     return '$taskId|$phaseIndex';
-  }
-
-  static bool _pidAlive(int pid) {
-    try {
-      final probe = Process.runSync('kill', <String>['-0', '$pid']);
-      return probe.exitCode == 0;
-    } on ProcessException {
-      return false;
-    }
   }
 }
