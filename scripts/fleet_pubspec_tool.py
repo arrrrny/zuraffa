@@ -9,8 +9,9 @@ Usage:
 
 Operations (all inside this one file, preserving comments and key order):
   1. `version:` -> --version
-  2. every single-line `<pkg>: ^x.y.z` constraint for the named fleet
-     packages -> `^--version` (path blocks `pkg:` + `path:` are untouched)
+  2. every single-line `<pkg>: ^<semver>` constraint for the named fleet
+     packages -> `^--version` (path blocks `pkg:` + `path:` are untouched;
+     semver includes the `8.0.0-dev.N` prerelease line, issue #2471)
   3. ensure `xml: <value>` inside dependency_overrides (creating the
      section at EOF when the pubspec has none)
   4. ensure `dep: path: relpath` for each --sibling, INSIDE the overrides
@@ -84,14 +85,19 @@ def main():
             lines[i] = f'version: {args.version}'
             break
 
-    # 2. fleet constraints (single-line forms only)
+    # 2. fleet constraints (single-line forms only). The version pattern is the
+    # same semver shape the shell tools accept: the v8 line is `8.0.0-dev.N`.
+    semver = (r'[0-9]+\.[0-9]+\.[0-9]+'
+              r'(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?'
+              r'(?:\+[0-9A-Za-z][0-9A-Za-z.-]*)?')
     for pkg in args.constraint:
         pat = re.compile(
-            r'^([ \t]*' + re.escape(pkg) + r':[ \t]*)\^?[0-9]+(\.[0-9]+)+[ \t]*(#.*)?$')
+            r'^([ \t]*' + re.escape(pkg) + r':[ \t]*)\^?' + semver
+            + r'[ \t]*(?P<comment>#.*)?$')
         for i, line in enumerate(lines):
             m = pat.match(line)
             if m:
-                comment = f'  {m.group(3)}' if m.group(3) else ''
+                comment = f'  {m.group("comment")}' if m.group('comment') else ''
                 lines[i] = f'{m.group(1)}^{args.version}{comment}'
 
     start, end = section_span(lines)

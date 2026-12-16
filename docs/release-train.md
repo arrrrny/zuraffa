@@ -75,9 +75,10 @@ The manifest is the unification seam, not the finished migration. Today:
 
 - `zuraffa_core`, `zuraffa_codegen`, `zuraffa` and `zuraffa_ui` are on different
   `8.0.0-dev.N` versions, so the train's lockstep check fails until the line is
-  aligned. `scripts/update_fleet.sh <version>` cannot do it: its guard accepts
-  only a stable `x.y.z` (`Version must be semver`) and its fleet list omits
-  `zuraffa_core` and `zuraffa_codegen`. Align the five checkouts at the train
+  aligned. `scripts/update_fleet.sh <version>` cannot do it alone: it aligns
+  the package fleet (it accepts the `8.0.0-dev.N` prerelease line since
+  #2471), and its fleet list omits `zuraffa_core` and `zuraffa_codegen`.
+  Align the five checkouts at the train
   version directly — set `version:` in each checkout's `pubspec.yaml` (and the
   matching version constant, if the package carries one) to `8.0.0-dev.N`, then
   read them back:

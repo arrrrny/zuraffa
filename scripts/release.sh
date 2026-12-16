@@ -15,9 +15,12 @@ if [ -z "$VERSION" ]; then
     exit 1
 fi
 
-# Validate version format (simple check for X.Y.Z pattern)
-if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "❌ Invalid version format. Expected format: X.Y.Z (e.g., 4.0.2)"
+# Validate version format: semver, prerelease and build metadata included.
+# The v8 line is 8.0.0-dev.N, so an X.Y.Z-only check rejects the fleet's own
+# version (issue #2471).
+SEMVER='[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?(\+[0-9A-Za-z][0-9A-Za-z.-]*)?'
+if [[ ! "$VERSION" =~ ^$SEMVER$ ]]; then
+    echo "❌ Invalid version format. Expected semver: X.Y.Z[-prerelease][+build] (e.g., 4.0.2 or 8.0.0-dev.44)"
     exit 1
 fi
 

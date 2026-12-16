@@ -43,6 +43,16 @@ DEV_ROOT="${ZURAFFA_DEV_ROOT:-$HOME/Developer}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 XML_OVERRIDE="${ZURAFFA_XML_OVERRIDE:-7.1.0}"
 
+# Semver as pub accepts it: MAJOR.MINOR.PATCH with optional prerelease and
+# build metadata. The v8 line is `8.0.0-dev.N`, so an X.Y.Z-only pattern both
+# rejects the fleet's own version and truncates `^8.0.0-dev.40` to `^8.0.0`
+# mid-rewrite (issue #2471).
+SEMVER='[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?(\+[0-9A-Za-z][0-9A-Za-z.-]*)?'
+
+# ere_escape VALUE — VALUE as a literal ERE (a version carries dots, and can
+# carry `+` for build metadata).
+ere_escape() { printf '%s' "$1" | sed 's/[].[\*^$()+?{|]/\\&/g'; }
+
 FLEET_REPOS=(
   zuraffa
   zuraffa_flutter
@@ -97,8 +107,8 @@ if [ -z "$VERSION" ]; then
   if [ -z "$VERSION" ]; then echo -e "${RED}Could not detect version${NC}"; exit 1; fi
 fi
 
-if ! [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo -e "${RED}Version must be semver (x.y.z), got: $VERSION${NC}"; exit 1
+if ! [[ $VERSION =~ ^$SEMVER$ ]]; then
+  echo -e "${RED}Version must be semver (x.y.z[-prerelease][+build]), got: $VERSION${NC}"; exit 1
 fi
 
 CURRENT_DATE=$(date +"%Y-%m-%d")
@@ -163,8 +173,8 @@ pkg_version() { grep '^version:' "$1" | sed 's/version: //' | tr -d '[:space:]';
 
 
 update_readme() {
-  # 1. Any `zuraffa: ^x.y.z` constraint (yaml or backticked prose) -> target.
-  sed -i '' -E "s/zuraffa:[[:space:]]*\^[0-9]+\.[0-9]+\.[0-9]+/zuraffa: ^$VERSION/g" "$1"
+  # 1. Any `zuraffa: ^x.y.z[-pre]` constraint (yaml or backticked prose) -> target.
+  sed -i '' -E "s/zuraffa:[[:space:]]*\^${SEMVER}/zuraffa: ^$VERSION/g" "$1"
   # 2. This package's own install line `<pkg>: ^x.y.z` -> target.
   local name
   name=$(grep '^name:' "$1" >/dev/null 2>&1 || true)
@@ -173,9 +183,9 @@ update_readme() {
 
 update_readme_pkg() {
   local readme="$1" pkg="$2"
-  sed -i '' -E "s/^\s*${pkg}:[[:space:]]*\^[0-9]+\.[0-9]+\.[0-9]+/${pkg}: ^$VERSION/" "$readme"
+  sed -i '' -E "s/^\s*${pkg}:[[:space:]]*\^${SEMVER}/${pkg}: ^$VERSION/" "$readme"
   # prose mentions like `resolving zuraffa_session 1.2.1` in install guides
-  sed -i '' -E "s/(${pkg})[[:space:]]+[0-9]+\.[0-9]+\.[0-9]+([[:space:]]*$|['\`])/\1 $VERSION\2/g" "$readme" 2>/dev/null || true
+  sed -i '' -E "s/(${pkg})[[:space:]]+${SEMVER}([[:space:]]*$|['\`])/\1 $VERSION\2/g" "$readme" 2>/dev/null || true
 }
 
 ensure_changelog() {
@@ -504,8 +514,8 @@ check_pubspec() {
   name=$(pkg_name "$file")
   ver=$(pkg_version "$file")
   [ "$ver" == "$VERSION" ] || { echo -e "  ${RED}version drift: $name $ver != $VERSION${NC}"; ok=1; }
-  if grep -qE "^[[:space:]]*zuraffa:[[:space:]]*\^?[0-9]+\.[0-9]+\.[0-9]+" "$file"; then
-    grep -qE "^[[:space:]]*zuraffa:[[:space:]]*\^$VERSION([[:space:]]|$)" "$file" || { echo -e "  ${RED}zuraffa constraint drift in $name${NC}"; ok=1; }
+  if grep -qE "^[[:space:]]*zuraffa:[[:space:]]*\^?${SEMVER}" "$file"; then
+    grep -qE "^[[:space:]]*zuraffa:[[:space:]]*\^$(ere_escape "$VERSION")([[:space:]]|$)" "$file" || { echo -e "  ${RED}zuraffa constraint drift in $name${NC}"; ok=1; }
   fi
   # An out-of-repo path override resolves only where the sibling checkout
   # exists — committed, the member's first `flutter pub get` reds (#2097).
@@ -541,15 +551,19 @@ PY
 }
 
 check_readme() {
-  local repo_root="$1" readme
+  local repo_root="$1" readme stale
   # Top-level + packages/*/README.md only — fixture/worktree copies are not
   # the install guide.
   for readme in "$repo_root"/README.md "$repo_root"/packages/*/README.md; do
     [ -f "$readme" ] || continue
-    if grep -nE 'zuraffa:[[:space:]]*\^[0-9]+\.[0-9]+\.[0-9]+' "$readme" 2>/dev/null \
-       | grep -v "\^$VERSION" | grep -q .; then
+    # Match the whole constraint (prerelease included) and keep only lines
+    # that are not exactly the target: a substring filter accepts
+    # `^8.0.0-dev.44-dev.40` because it CONTAINS the target.
+    stale="$(grep -nE "zuraffa:[[:space:]]*\^${SEMVER}" "$readme" 2>/dev/null \
+      | grep -vE "zuraffa:[[:space:]]*\^$(ere_escape "$VERSION")([[:space:]]|$)" || true)"
+    if [ -n "$stale" ]; then
       echo -e "  ${RED}stale zuraffa constraint in README: $readme${NC}"
-      grep -nE 'zuraffa:[[:space:]]*\^[0-9]+\.[0-9]+\.[0-9]+' "$readme" | grep -v "\^$VERSION" | sed 's/^/    /'
+      printf '%s\n' "$stale" | sed 's/^/    /'
       return 1
     fi
   done
@@ -622,7 +636,7 @@ can_hosted_resolve() {
 fleet_deps_of() { # pubspec -> print fleet names it constrains (single-line)
   local file="$1" pkg
   for pkg in "${FLEET_PKG_NAMES[@]}"; do
-    grep -qE "^[[:space:]]*${pkg}:[[:space:]]*\^?[0-9]+\.[0-9]+\.[0-9]+" "$file" && echo "$pkg" || true
+    grep -qE "^[[:space:]]*${pkg}:[[:space:]]*\^?${SEMVER}" "$file" && echo "$pkg" || true
   done
 }
 

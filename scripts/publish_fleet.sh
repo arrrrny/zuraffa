@@ -89,7 +89,7 @@ fi
 # examples excluded). Order is recomputed topologically below.
 INVENTORY=$(cat <<'EOF'
 zuraffa|zuraffa|pubspec.yaml
-zuraffa_core|zuraffa|zuraffa_core/pubspec.yaml
+zuraffa_core|zuraffa_core|pubspec.yaml
 zuraffa_agent|zuraffa_agent|pubspec.yaml
 zuraffa_agent_platform_interface|zuraffa_agent|packages/zuraffa_agent_platform_interface/pubspec.yaml
 zuraffa_agent_android|zuraffa_agent|packages/zuraffa_agent_android/pubspec.yaml
@@ -421,6 +421,13 @@ for pkg in $ORDER; do
   fi
   spec="${PUBSPEC_OF[$pkg]}"
   dir=$(dirname "$spec")
+  # The subshell below runs in a `||` list, where bash disables errexit: a
+  # failed `cd` would leave it running `dart pub publish` in the CALLER's
+  # directory and still report success. A stale INVENTORY row must fail loudly.
+  if [ ! -d "$dir" ]; then
+    echo -e "${RED}$pkg: $dir does not exist — the INVENTORY row is stale${NC}" >&2
+    FAILED=1; break
+  fi
   echo -e "${BLUE}--- $pkg ($dir)${NC}"
 
   # `dart pub publish` ships the package's own `version:`, so the whole gate
