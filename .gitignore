@@ -111,8 +111,16 @@ mutation-test-1693-report/
 
 # The zread skill writes a per-run snapshot under .zread/wiki/versions/<id>/;
 # that is scratch, not source, and an untracked one dirties the checkout (the
-# fleet publish preflight then refuses to publish - issue #2476). The wiki
-# source is drafts/ + current, which stay tracked.
+# fleet publish preflight then refuses to publish — issue #2476). The wiki
+# source is drafts/ + current, which stay tracked (an ignore rule never
+# untracks a committed file). current names the snapshot that
+# tools/sync-website-docs.sh publishes, so the two move together: whenever
+# current changes, force-add the version it names (git add -f
+# .zread/wiki/versions/<id>/) or a fresh checkout has a dangling pointer and
+# the sync exits "wiki version directory not found". A local generate you do
+# not mean to publish can hold current out of commits with git update-index
+# --skip-worktree .zread/wiki/current (--no-skip-worktree when it is
+# published), like the machine-local pubspec overrides above.
 .zread/wiki/versions/
 
 # The ROOT tdd/ directory is per-run scratch, not a source artifact. The TDD
