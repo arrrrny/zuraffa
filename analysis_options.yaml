@@ -1,6 +1,7 @@
-# The root `pubspec.yaml` is emitter output (`zfa self-host emit`), so this
-# file stays self-contained: it cannot `include: package:lints/recommended.yaml`
-# because `lints` would have to be declared in a pubspec the emitter owns.
+# The root `pubspec.yaml` is emitter output (`zfa self-host emit`), and the
+# emitter declares `lints` (zuraffa_codegen#770). The recommended set is still
+# not included: its rules fire in emitted code (prefer_initializing_formals,
+# annotate_overrides, await_only_futures, …), which cannot be fixed here.
 # Every rule is listed explicitly instead.
 #
 # The set is bounded by `lib/` being 100% generated: a rule that fires there
@@ -8,7 +9,8 @@
 # that reason (each fires in emitted code today and belongs to a
 # zuraffa_codegen change): always_declare_return_types, annotate_overrides,
 # await_only_futures, avoid_init_to_null, avoid_slow_async_io,
-# comment_references, prefer_final_fields, unnecessary_brace_in_string_interps.
+# comment_references, prefer_final_fields, unnecessary_brace_in_string_interps,
+# avoid_return_types_on_setters.
 # `close_sinks` is left off for the test suite it flags today, and
 # `strict-inference`/`strict-raw-types` for raw `ZorphyEntityBase` uses in
 # emitted signatures; `strict-casts` is on.
@@ -37,7 +39,7 @@ linter:
     avoid_null_checks_in_equality_operators: true
     avoid_relative_lib_imports: true
     avoid_renaming_method_parameters: true
-    avoid_return_types_on_setters: true
+    avoid_return_types_on_setters: false
     avoid_shadowing_type_parameters: true
     avoid_single_cascade_in_expression_statements: true
     avoid_types_as_parameter_names: true

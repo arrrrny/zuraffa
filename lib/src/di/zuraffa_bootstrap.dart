@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:sqlite3/sqlite3.dart';
 import 'package:zorphy_annotation/zorphy_annotation.dart';
 import 'package:zuraffa_core/durable.dart';
 import 'package:zuraffa_core/runtime.dart';
@@ -15,7 +16,11 @@ import 'zfa_container.dart' show ZfaContainer;
 final class ZuraffaBootstrap {
   ZuraffaBootstrap._(
     ZfaContainer container,
-    ZfaTypeRegistry registry, {
+    ZfaTypeRegistry registry,
+    this._closeStorage,
+    this._closeSyncTransport,
+    this._storeAdapters,
+    this._startedModules, {
     required this.taskStorage,
     required this.idempotencyStorage,
     required this.journalStorage,
@@ -26,17 +31,13 @@ final class ZuraffaBootstrap {
     required this.intentRegistry,
     required this.walJournal,
     required this.supervisor,
-    required Future<void> Function() closeStorage,
     required this.startupTaskRecoveryResults,
     required this.startupReport,
     required this.syncTransport,
     required this.cachePolicy,
     required this.failureClassifier,
-    required List<ZfaModule> startedModules,
   }) : _container = container,
-       _registry = registry,
-       _closeStorage = closeStorage,
-       _startedModules = startedModules;
+       _registry = registry;
 
   static const List<String> expectedDurableTaskNames = <String>[];
 
@@ -68,13 +69,17 @@ final class ZuraffaBootstrap {
 
   final Future<void> Function() _closeStorage;
 
+  final Future<void> Function()? _closeSyncTransport;
+
+  final List<ZfaStoreAdapter> _storeAdapters;
+
   bool _disposed = false;
 
   final List<ZfaTaskResumeOutcome> startupTaskRecoveryResults;
 
   final ZfaStartupReport startupReport;
 
-  final ZfaSyncTransport? syncTransport;
+  final ZfaSyncTransport<ZorphyEntityBase<dynamic>, dynamic>? syncTransport;
 
   final CachePolicy? cachePolicy;
 
@@ -96,12 +101,20 @@ final class ZuraffaBootstrap {
     int resumeConcurrency = 4,
     Duration perTaskDeadline = const Duration(minutes: 5),
     ZfaContext Function()? context,
-    ZfaSyncTransport? sync,
+    ZfaSyncTransport<ZorphyEntityBase<dynamic>, dynamic>? sync,
+    Future<void> Function()? closeSyncTransport,
     CachePolicy? cache,
     List<ZfaStoreAdapter> storeAdapters = const <ZfaStoreAdapter>[],
     ZfaStore? store,
     void Function(ZfaSupervisor supervisor)? registerUseCases,
+    void Function(
+      ZfaContainer container,
+      ZfaTaskRegistry registry,
+      ZfaTaskRunner runner,
+    )?
+    registerTasks,
     String sqliteDatabasePath = 'zuraffa_durable.db',
+    Database? sqliteDatabase,
     String? ownerId,
     Duration idempotencyTtl = const Duration(milliseconds: 86400000),
   }) async {
@@ -144,7 +157,7 @@ final class ZuraffaBootstrap {
     try {
       switch (persistence) {
         case FileWalPersistenceDescriptor(:final directoryPath):
-          final jsonlFile = File(directoryPath + '/zuraffa_durable.jsonl');
+          final jsonlFile = File('$directoryPath/zuraffa_durable.jsonl');
           final jsonlStorage = await JsonlDurableStorage.open(jsonlFile);
           taskStorage = jsonlStorage;
           idempotencyStorage = jsonlStorage;
@@ -153,7 +166,10 @@ final class ZuraffaBootstrap {
           closeStorage = jsonlStorage.close;
         case SqlitePersistenceDescriptor():
           final dbFile = File(sqliteDatabasePath);
-          final sqliteStorage = await SqliteDurableStorage.open(dbFile);
+          final sqliteStorage = await SqliteDurableStorage.open(
+            dbFile,
+            database: sqliteDatabase,
+          );
           taskStorage = sqliteStorage;
           idempotencyStorage = sqliteStorage;
           journalStorage = sqliteStorage;
@@ -167,11 +183,7 @@ final class ZuraffaBootstrap {
         case HiveCePersistenceDescriptor(:final boxName):
           throw AppFailure.storage(
             message:
-                'HiveCePersistenceDescriptor("' +
-                boxName +
-                '") does not support single-owner durable storage ' +
-                '--> fix: configure FileWalPersistenceDescriptor or ' +
-                'SqlitePersistenceDescriptor.',
+                'HiveCePersistenceDescriptor("$boxName") does not support single-owner durable storage --> fix: configure FileWalPersistenceDescriptor or SqlitePersistenceDescriptor.',
             code: 'storage.unsupported_backend',
           );
       }
@@ -247,6 +259,7 @@ final class ZuraffaBootstrap {
           return Err<ZuraffaBootstrap, AppFailure>(failure);
         }
       }
+      registerTasks?.call(container, taskRegistry, taskRunner);
       switch (recovery) {
         case RecoverOnStartupPolicy():
           final walRecovery = await supervisor.recover(effectiveContext);
@@ -373,6 +386,10 @@ final class ZuraffaBootstrap {
         ZuraffaBootstrap._(
           container,
           registry,
+          closeStorage,
+          closeSyncTransport,
+          hydratedAdapters,
+          startedModules,
           taskStorage: taskStorage,
           idempotencyStorage: idempotencyStorage,
           journalStorage: journalStorage,
@@ -383,13 +400,11 @@ final class ZuraffaBootstrap {
           intentRegistry: intentRegistry,
           walJournal: walJournal,
           supervisor: supervisor,
-          startedModules: startedModules,
           startupTaskRecoveryResults: resumeOutcomes,
           startupReport: startupReport,
           syncTransport: sync,
           cachePolicy: cache,
           failureClassifier: failureClassifier,
-          closeStorage: closeStorage,
         ),
       );
     } on Object catch (error, stackTrace) {
@@ -407,12 +422,7 @@ final class ZuraffaBootstrap {
     if (missing.isNotEmpty) {
       throw AppFailure.policyDenied(
         message:
-            'Incomplete ZfaTaskRegistry registration; missing durable ' +
-            'task hydrators: ' +
-            missing.join(', ') +
-            ' --> fix: invoke register<Name>DurableTask(taskRegistry, ' +
-            'useCase) for every declared durable use case (bootstrap: ' +
-            'ZuraffaBootstrap).',
+            'Incomplete ZfaTaskRegistry registration; missing durable task hydrators: ${missing.join(', ')} --> fix: invoke register<Name>DurableTask(taskRegistry, useCase) for every declared durable use case (bootstrap: ZuraffaBootstrap).',
         code: 'bootstrap.task_registry_incomplete',
       );
     }
@@ -432,7 +442,7 @@ final class ZuraffaBootstrap {
     _container.requireStore();
   }
 
-  registerUseCase<I extends ZorphyIntentBase, O>({
+  void registerUseCase<I extends ZorphyIntentBase, O>({
     required String intentName,
     required I Function(Map<String, Object?> wire) decodeIntent,
     required ZfaUseCase<I, O> useCase,
@@ -495,7 +505,7 @@ final class ZuraffaBootstrap {
       if (byId.containsKey(module.id)) {
         return Err<List<ZfaModule>, AppFailure>(
           _moduleFailure(
-            'Duplicate ZfaModule id "' + module.id + '"',
+            'Duplicate ZfaModule id "${module.id}"',
             'bootstrap.module_duplicate_id',
           ),
         );
@@ -507,11 +517,7 @@ final class ZuraffaBootstrap {
         if (!byId.containsKey(dependency)) {
           return Err<List<ZfaModule>, AppFailure>(
             _moduleFailure(
-              'ZfaModule "' +
-                  module.id +
-                  '" depends on missing module "' +
-                  dependency +
-                  '"',
+              'ZfaModule "${module.id}" depends on missing module "$dependency"',
               'bootstrap.module_missing_dependency',
             ),
           );
@@ -528,7 +534,7 @@ final class ZuraffaBootstrap {
       if (!visiting.add(module.id)) {
         return Err<void, AppFailure>(
           _moduleFailure(
-            'ZfaModule dependency cycle through "' + module.id + '"',
+            'ZfaModule dependency cycle through "${module.id}"',
             'bootstrap.module_cycle',
           ),
         );
@@ -559,9 +565,8 @@ final class ZuraffaBootstrap {
   static AppFailure _moduleFailure(String message, String code) {
     return AppFailure.policyDenied(
       message:
-          message +
-          ' --> fix: give every ZfaModule a unique id and declare '
-              'only existing ids in dependsOn.',
+          '$message --> fix: give every ZfaModule a unique id '
+          'and declare only existing ids in dependsOn.',
       code: code,
     );
   }
@@ -594,6 +599,22 @@ final class ZuraffaBootstrap {
         // Isolated: one failing stop must not skip the rest.
       }
     }
+    final closeSyncTransport = _closeSyncTransport;
+    if (closeSyncTransport != null) {
+      try {
+        await closeSyncTransport();
+      } on Object {
+        // Isolated: a transport that fails to close must not skip
+        // the container adapters or the storage lock.
+      }
+    }
+    for (final adapter in _storeAdapters) {
+      try {
+        await adapter.dispose();
+      } on Object {
+        // Isolated: one failing adapter must not skip the rest.
+      }
+    }
     await _closeStorage();
   }
 }
@@ -610,13 +631,43 @@ String _processOwnerId() {
   return '${Platform.localHostname}-$pid-${_bootId()}';
 }
 
+String? _cachedBootId;
 String _bootId() {
-  final boot = File('/proc/sys/kernel/random/boot_id');
-  if (boot.existsSync()) {
+  final cached = _cachedBootId;
+  if (cached != null) {
+    return cached;
+  }
+  return _cachedBootId = _readBootId();
+}
+
+String _readBootId() {
+  if (Platform.isLinux || Platform.isAndroid) {
+    final boot = File('/proc/sys/kernel/random/boot_id');
+    if (boot.existsSync()) {
+      try {
+        final id = boot.readAsStringSync().trim();
+        if (id.isNotEmpty) {
+          return id;
+        }
+      } on FileSystemException {
+        // procfs masked/unreadable: use the boot-unique fallback below.
+      }
+    }
+  }
+  if (Platform.isMacOS) {
     try {
-      return boot.readAsStringSync().trim();
-    } on FileSystemException {
-      // procfs masked/unreadable: use the boot-unique fallback below.
+      final result = Process.runSync('sysctl', <String>[
+        '-n',
+        'kern.bootsessionuuid',
+      ]);
+      if (result.exitCode == 0) {
+        final id = (result.stdout as String).trim();
+        if (id.isNotEmpty) {
+          return id;
+        }
+      }
+    } on ProcessException {
+      // sysctl unavailable/sandboxed: use the fallback below.
     }
   }
   return DateTime.now().microsecondsSinceEpoch.toRadixString(16);

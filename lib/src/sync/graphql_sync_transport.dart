@@ -34,11 +34,15 @@ class GraphQLSyncTransport<T extends ZorphyEntityBase<K>, K>
     String pushDocument = 'mutation SyncPush(\$batch: JSON, \$idempotencyKey: String!) { syncPush(batch: \$batch, idempotencyKey: \$idempotencyKey) }',
     required Object? Function(ZorphyPatch<T> patch) encodePatch,
     required ZorphyPatch<T> Function(Object? json) decodePatch,
+    Object? Function(K key)? encodeKey,
+    K? Function(Object? json)? decodeKey,
   }) : _execute = execute,
        _fetchDocument = fetchDocument,
        _pushDocument = pushDocument,
        _encodePatch = encodePatch,
-       _decodePatch = decodePatch;
+       _decodePatch = decodePatch,
+       _encodeKey = encodeKey,
+       _decodeKey = decodeKey;
 
   final Future<Map<String, Object?>> Function(
     String document,
@@ -49,6 +53,10 @@ class GraphQLSyncTransport<T extends ZorphyEntityBase<K>, K>
   final String _fetchDocument;
 
   final String _pushDocument;
+
+  final Object? Function(K key)? _encodeKey;
+
+  final K? Function(Object? json)? _decodeKey;
 
   final Object? Function(ZorphyPatch<T> patch) _encodePatch;
 
@@ -120,8 +128,23 @@ class GraphQLSyncTransport<T extends ZorphyEntityBase<K>, K>
         );
       }
       final entry = Map<String, Object?>.from(element);
-      final key = entry['key'];
-      if (key is! K) {
+      final decodedKey = entry['key'];
+      final decodeKey = _decodeKey;
+      final K? key;
+      try {
+        key = decodeKey == null
+            ? (decodedKey is K ? decodedKey : null)
+            : decodeKey(decodedKey);
+      } on Object catch (error) {
+        return Err<ZfaSyncPull<T, K>, AppFailure>(
+          AppFailure.boundaryViolation(
+            message: 'syncPull key did not decode: $error',
+            violations: const <FieldViolation>[],
+            code: 'sync.graphql.key',
+          ),
+        );
+      }
+      if (key == null) {
         return Err<ZfaSyncPull<T, K>, AppFailure>(
           AppFailure.boundaryViolation(
             message: 'syncPull key did not decode to $K',
@@ -154,10 +177,26 @@ class GraphQLSyncTransport<T extends ZorphyEntityBase<K>, K>
     Map<K, ZorphyPatch<T>> patches, {
     required String idempotencyKey,
   }) async {
-    final batch = <Map<String, Object?>>[
-      for (final entry in patches.entries)
-        <String, Object?>{'key': entry.key, 'patch': _encodePatch(entry.value)},
-    ];
+    final encodeKey = _encodeKey;
+    final batch = <Map<String, Object?>>[];
+    for (final entry in patches.entries) {
+      final Object? encodedKey;
+      try {
+        encodedKey = encodeKey == null ? entry.key : encodeKey(entry.key);
+      } on Object catch (error) {
+        return Err<void, AppFailure>(
+          AppFailure.boundaryViolation(
+            message: 'syncPush key could not be encoded: $error',
+            violations: const <FieldViolation>[],
+            code: 'sync.graphql.key',
+          ),
+        );
+      }
+      batch.add(<String, Object?>{
+        'key': encodedKey,
+        'patch': _encodePatch(entry.value),
+      });
+    }
     try {
       final data = await _execute(_pushDocument, <String, Object?>{
         'batch': batch,

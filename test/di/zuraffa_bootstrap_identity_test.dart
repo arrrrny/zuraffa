@@ -3,8 +3,6 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
 import 'package:zuraffa/zuraffa_testing.dart';
-import 'package:zorphy_annotation/zorphy_annotation.dart'
-    show ZorphyBoundedWireEncodable;
 
 /// Whether the kernel boot id is readable: without it the bootstrap's
 /// fallback owner suffix is recomputed per call while the owner provider

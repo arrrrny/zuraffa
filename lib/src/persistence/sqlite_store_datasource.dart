@@ -54,8 +54,8 @@ final class SqliteStoreDataSource<T extends ZorphyEntityBase>
   @override
   Future<Result<T, AppFailure>> upsert(T entity) async {
     try {
-      _store.upsert<T>(_descriptor, entity);
       await _persist(entity);
+      _store.upsert<T>(_descriptor, entity);
       _notify();
       return Result<T, AppFailure>.ok(entity);
     } on Object catch (error, stackTrace) {
@@ -71,6 +71,7 @@ final class SqliteStoreDataSource<T extends ZorphyEntityBase>
 
   @override
   Future<Result<T, AppFailure>> patch(Object key, ZorphyPatch<T> patch) async {
+    final previous = _store.read<T>(_descriptor, key);
     final T? next;
     try {
       next = _store.patch<T>(_descriptor, key, patch);
@@ -94,6 +95,13 @@ final class SqliteStoreDataSource<T extends ZorphyEntityBase>
     try {
       await _persist(next);
     } on Object catch (error, stackTrace) {
+      // Restore the pre-patch state: RAM must never hold a change the
+      // durable write refused.
+      if (previous == null) {
+        _store.delete<T>(_descriptor, key);
+      } else {
+        _store.upsert<T>(_descriptor, previous);
+      }
       return Result<T, AppFailure>.err(
         AppFailure.storage(
           message:
@@ -109,8 +117,8 @@ final class SqliteStoreDataSource<T extends ZorphyEntityBase>
   @override
   Future<Result<bool, AppFailure>> delete(Object key) async {
     try {
-      final removed = _store.delete<T>(_descriptor, key);
       await _rows.erase(_descriptor.typeName, key);
+      final removed = _store.delete<T>(_descriptor, key);
       _notify();
       return Result<bool, AppFailure>.ok(removed);
     } on Object catch (error, stackTrace) {

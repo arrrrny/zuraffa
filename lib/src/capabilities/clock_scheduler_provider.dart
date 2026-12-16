@@ -27,12 +27,27 @@ final class ClockSchedulerProvider implements SchedulerService {
     return cancellation;
   }
 
+  /// Fires [fire] after [delay], unless [cancellation] fires first.
+  ///
+  /// The pre-check short-circuits an already-cancelled token, but a
+  /// token that is NOT cancelled accumulates one `onCancel`
+  /// completer per call: the kernel offers no public way to
+  /// withdraw one (`addCancelListener` is `@internal`), and
+  /// `Future.any` leaves the losing `_clock.sleep` future pending
+  /// until the clock advances. Both are bounded by the number of
+  /// fires, never by the delay.
   Future<void> _fireAfter(
     Duration delay,
     CancellationToken cancellation,
     void Function() fire,
   ) async {
-    await _clock.sleep(delay);
+    if (cancellation.isCancelled) {
+      return;
+    }
+    await Future.any<void>(<Future<void>>[
+      _clock.sleep(delay),
+      cancellation.onCancel,
+    ]);
     if (cancellation.isCancelled) {
       return;
     }

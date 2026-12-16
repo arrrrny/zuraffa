@@ -2,8 +2,6 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
-import 'package:zorphy_annotation/zorphy_annotation.dart'
-    show ZorphyBoundedWireEncodable;
 
 /// A marker-only entity, enough to parameterize [ZfaStoreAdapter].
 ///
@@ -152,7 +150,8 @@ void main() {
         isNull,
         reason: 'an Err bootstrap carries no startup report',
       );
-      expect(lockFile().existsSync(), isFalse);
+      // The OS lock, not the file, is the ownership token: the lock file
+      // stays behind by design, and the reopen below proves it was released.
       // The corrupt line is what refused the open, not a held lock: with the
       // file cleared, the same path opens again.
       await walFile().writeAsString('');
@@ -206,7 +205,8 @@ void main() {
         expect(result.isErr, isTrue);
         expect(result.errorOrNull!.code, 'proof.hydrate_failed');
         expect(result.valueOrNull, isNull);
-        expect(lockFile().existsSync(), isFalse);
+        // The OS lock, not the file, is the ownership token: the lock file
+        // stays behind by design, and the reopen below proves it was released.
         final reopened = await JsonlDurableStorage.open(walFile());
         await reopened.close();
       },

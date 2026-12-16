@@ -23,15 +23,27 @@ void main() {
       expect(session.read('token'), isNull);
     });
 
-    test('PersistedSessionProvider writes through to the backing map', () {
-      final backing = <String, Object?>{'token': 'abc'};
-      final session = PersistedSessionProvider(backing);
+    test('PersistedSessionProvider copies its seed and persists through '
+        'its store', () async {
+      final seed = <String, Object?>{'token': 'abc'};
+      final store = InMemoryKeyValueStoreProvider();
+      final session = PersistedSessionProvider(seed, store: store);
 
       expect(session.read('token'), 'abc');
       session.write('other', 1);
-      expect(backing, <String, Object?>{'token': 'abc', 'other': 1});
+      await Future<void>.delayed(Duration.zero);
+      expect(session.read('other'), 1);
+      expect(((await store.read('other')) as Ok<Object?, AppFailure>).value, 1);
+      expect(seed, <String, Object?>{
+        'token': 'abc',
+      }, reason: 'the seed map is copied, never held by reference');
       session.clear();
-      expect(backing, isEmpty);
+      await Future<void>.delayed(Duration.zero);
+      expect(session.read('token'), isNull);
+      expect(
+        ((await store.read('token')) as Ok<Object?, AppFailure>).value,
+        isNull,
+      );
     });
 
     test('InMemoryKeyValueStoreProvider stores and publishes writes', () async {

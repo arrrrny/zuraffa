@@ -118,8 +118,14 @@ class ZfaSyncCoordinator {
     // return in its own Result, so returning a Result here would
     // double-wrap and fail to compile.
     final pooled = await _pool.withResource(() async {
+      // The outbox is read around the tick: a mixed drain retires
+      // the clean keys it pushed, and the kernel answers that case
+      // with the conflict Err alone, so the key delta is the only
+      // delivered count available.
+      final before = (await registration.outbox.pendingKeys).toSet();
       final result = await registration.worker.tick();
-      return _fold(name, result);
+      final after = (await registration.outbox.pendingKeys).toSet();
+      return _fold(name, result, before.difference(after).length);
     });
     final report = switch (pooled) {
       Ok<ZfaSyncEntityReport, AppFailure>(:final value) => value,
@@ -135,6 +141,7 @@ class ZfaSyncCoordinator {
   Future<ZfaSyncEntityReport> _fold(
     String name,
     Result<ZfaSyncTick<ZorphyEntityBase<Object?>, Object?>, AppFailure> result,
+    int retired,
   ) async {
     switch (result) {
       case Ok<ZfaSyncTick<ZorphyEntityBase<Object?>, Object?>, AppFailure>(
@@ -148,7 +155,7 @@ class ZfaSyncCoordinator {
           return ZfaSyncEntityReport(
             name,
             ZfaSyncOutcome.conflicted,
-            delivered: value.pushed.length,
+            delivered: retired,
           );
         }
         return ZfaSyncEntityReport(
@@ -162,6 +169,7 @@ class ZfaSyncCoordinator {
         return ZfaSyncEntityReport(
           name,
           ZfaSyncOutcome.deferred,
+          delivered: retired,
           failure: failure,
         );
     }
