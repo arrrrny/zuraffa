@@ -40,7 +40,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Pinned exactly: a caret lets the engine drift between CI runs, and a stale
 # global activation of any older version may predate `coverage --lcov`.
-CI_VERSION="${ZURAFFA_CI_VERSION:-0.5.0}"
+CI_VERSION="${ZURAFFA_CI_VERSION:-^1.0.0}"
 
 MIN=100
 LCOV="coverage/lcov.info"

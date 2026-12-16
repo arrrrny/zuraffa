@@ -47,7 +47,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CI_VERSION="${ZURAFFA_CI_VERSION:-^0.3.0}"
+CI_VERSION="${ZURAFFA_CI_VERSION:-^1.0.0}"
 
 # 1. explicit checkout, 2. the development sibling.
 PACKAGE_DIR=""
