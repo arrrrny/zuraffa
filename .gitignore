@@ -109,6 +109,12 @@ website/static/docs/*.md
 website/static/docs/wiki.json
 mutation-test-1693-report/
 
+# The zread skill writes a per-run snapshot under .zread/wiki/versions/<id>/;
+# that is scratch, not source, and an untracked one dirties the checkout (the
+# fleet publish preflight then refuses to publish - issue #2476). The wiki
+# source is drafts/ + current, which stay tracked.
+.zread/wiki/versions/
+
 # The ROOT tdd/ directory is per-run scratch, not a source artifact. The TDD
 # tooling OVERWRITES tdd/test-list.md and tdd/verification.md with the CURRENT
 # work item's single report (verify_command: "overwrites any stale copy"), so
