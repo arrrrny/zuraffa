@@ -411,6 +411,25 @@ final sample = await ProductMockJson.loadSampleProduct();
 
 ---
 
+## CI for Zuraffa apps
+
+`templates/ci-app/` publishes the standard CI for a Zuraffa app: the
+analyze / test workflow plus the sharded 100% mutation gate
+(`zuraffa_mutation_gate`), replayable locally through `zuraffa_ci`.
+
+```sh
+templates/ci-app/scaffold.sh <app-dir>
+```
+
+The copy step refuses to overwrite: it installs `.github/workflows/ci.yml`,
+`scripts/local_ci.sh`, `mutation-scope.xml` and `mutation-weights.txt` into an
+app that carries none of them. Then fill the mutation scope (a source not
+listed is never mutated), add the `zuraffa_mutation_gate` + `mutation_test`
+dev dependencies, and run `./scripts/local_ci.sh --plan`. The full contract
+is [`templates/ci-app/TEMPLATE.md`](templates/ci-app/TEMPLATE.md).
+
+---
+
 ## Learn more
 
 - `docs/CLI_GUIDE.md`
