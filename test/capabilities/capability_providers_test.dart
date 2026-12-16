@@ -4,7 +4,7 @@ import 'package:zuraffa/zuraffa.dart';
 void main() {
   group('the in-memory capability providers honour their contracts', () {
     test('MapI18nProvider reports its locale and falls back to the key', () {
-      const i18n = MapI18nProvider(<String, String>{'hello': 'Hi'});
+      final i18n = MapI18nProvider(<String, String>{'hello': 'Hi'});
 
       expect(i18n.activeLocale, 'en');
       expect(i18n.t('hello'), 'Hi');

@@ -195,7 +195,7 @@ echo "   zuraffa-zed pinned to: $ZED_NEW_SHA"
 # Regenerate tracked outputs and refuse to publish stale generated code.
 # ============================================================
 echo "🧪 Checking generated outputs are fresh..."
-scripts/zfa build --check
+scripts/zfa self-host verify --zuraffa . --zuraffa-flutter ../zuraffa_flutter
 echo "✅ Generated outputs are fresh"
 
 # ============================================================
