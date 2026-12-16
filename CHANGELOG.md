@@ -1,3 +1,8 @@
+## [8.0.0-dev.44] - 2026-12-16
+
+### Change
+- Sync release 8.0.0-dev.44: the Layer 3 facade on the zuraffa_core 8.0.0-dev.44 kernel line.
+
 ## [8.0.0-dev.40] - 2026-12-15
 
 ### Changed
