@@ -1,0 +1,173 @@
+# Standard CI for a Zuraffa app: analyze -> test -> the sharded 100% mutation
+# gate. Installed by templates/ci-app/scaffold.sh; the contract is
+# templates/ci-app/TEMPLATE.md.
+#
+# The same workflow replays locally through scripts/local_ci.sh (zuraffa_ci):
+#   ./scripts/local_ci.sh --plan    # what CI would run, step by step
+#   ./scripts/local_ci.sh          # run every pull_request job
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master] # change to your default branch
+  workflow_dispatch:
+
+# Least privilege: every job only reads the checkout.
+permissions:
+  contents: read
+
+# One run per ref: a PR push supersedes its predecessor, a push to the default
+# branch keeps running so a commit gets verified.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Pinned to commit SHAs: a mutable tag lets the action's owner swap the
+      # code CI runs without this repository changing a byte.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: stable
+      - run: dart pub get
+      - run: dart format --set-exit-if-changed .
+      - run: dart analyze --fatal-infos
+
+  test:
+    runs-on: ubuntu-latest
+    needs: analyze
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: stable
+      - run: dart pub get
+      # -j 2 is the host concurrency cap: an uncapped suite has starved the
+      # shared machine before (forklift#176). Never raise it.
+      - run: dart test -j 2
+
+  # Self-check: the analyze/test jobs replayed through the local adapter, so a
+  # change to `scripts/local_ci.sh` is proven in CI too. It names its jobs
+  # explicitly so the replay cannot recurse into itself.
+  dogfood:
+    runs-on: ubuntu-latest
+    needs: test
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: stable
+      - run: dart pub get
+      - run: bash scripts/local_ci.sh --job analyze --job test
+
+  # The mutation gate is 100%: every mutant of every source in
+  # mutation-scope.xml must be killed. A source the manifest does not list is
+  # never swept, so its mutants are neither killed nor reported.
+  #
+  # Until the scope lists at least one <file>, the two mutation jobs below are
+  # SKIPPED: a 100% gate over an empty scope is red for no reason. Fill the
+  # manifest (TEMPLATE.md) to arm the gate.
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      has_files: ${{ steps.check.outputs.has_files }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - id: check
+        run: |
+          # Parse the manifest and count its <file> elements: a grep on the
+          # line layout misses a valid entry written on one line
+          # (`<files><file>lib/src/example.dart</file></files>`), and a
+          # missing or malformed manifest must fail the job, never read as
+          # an intentionally empty scope. Count by LOCAL name: ElementTree
+          # expands a default namespace (`<files xmlns="urn:app">` turns
+          # `<file>` into `{urn:app}file`), while the gate's own reader
+          # (package:xml) matches the local name - a namespaced manifest
+          # must arm the gate, never read as empty.
+          if [ ! -f mutation-scope.xml ]; then
+            echo "::error::mutation-scope.xml is missing - restore it (templates/ci-app/TEMPLATE.md)."
+            exit 1
+          fi
+          if ! count="$(python3 -c 'import sys, xml.etree.ElementTree as ET; root = ET.parse(sys.argv[1]).getroot(); print(sum(1 for el in root.iter() if isinstance(el.tag, str) and el.tag.rsplit("}", 1)[-1] == "file"))' mutation-scope.xml)"; then
+            echo "::error::mutation-scope.xml is not well-formed XML."
+            exit 1
+          fi
+          if [ "$count" -gt 0 ]; then
+            echo "has_files=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_files=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::mutation-scope.xml lists no <file> sources - mutation gate skipped. Add your sources (templates/ci-app/TEMPLATE.md)."
+          fi
+
+  # Sharded sweep. The shard count appears in `matrix.shard`, the `/4`
+  # denominator of `--shard`, and the `--shards` value of the aggregate job:
+  # change all three together (TEMPLATE.md).
+  mutation:
+    runs-on: ubuntu-latest
+    needs: [test, scope]
+    if: needs.scope.outputs.has_files == 'true'
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: stable
+      - run: dart pub get
+      - run: >-
+          dart run zuraffa_mutation_gate:zmutation_gate
+          --run mutation-scope.xml
+          --shard ${{ matrix.shard }}/4
+          --weights mutation-weights.txt
+          --out mutation-out/shard-${{ matrix.shard }}
+      # The aggregate gate reads three files per shard artifact: the xunit
+      # report, `mutation-shard-files` (what the shard swept) and
+      # `mutation-run.head` (the commit). The sweep writes only the report, so
+      # record the other two here. `shard-scope.xml` is written before the
+      # sweep starts, so its absence means the shard owned no files and has
+      # no artifact to describe.
+      - name: Record shard evidence
+        if: always()
+        run: |
+          out="mutation-out/shard-${{ matrix.shard }}"
+          [ -f "$out/shard-scope.xml" ] || exit 0
+          git rev-parse HEAD > "$out/mutation-run.head"
+          dart run zuraffa_mutation_gate:zmutation_gate \
+            --config "$out/shard-scope.xml" --list-scope > "$out/mutation-shard-files"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: mutation-shard-${{ matrix.shard }}
+          path: mutation-out/shard-${{ matrix.shard }}
+          if-no-files-found: ignore
+
+  # Aggregate gate: grades the union of every shard's report against the whole
+  # scope, so a shard that silently swept nothing cannot pass.
+  mutation-gate:
+    runs-on: ubuntu-latest
+    needs: [mutation, scope]
+    if: needs.scope.outputs.has_files == 'true'
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: stable
+      - run: dart pub get
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: mutation-out
+      - run: >-
+          dart run zuraffa_mutation_gate:zmutation_gate
+          --aggregate-shards mutation-out
+          --shards 4
