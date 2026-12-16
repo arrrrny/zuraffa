@@ -1,0 +1,19 @@
+# Mutant-mass weights for the sharded mutation sweep.
+# <repo-relative path> <mutant count>
+#
+# ⚠️  A SOURCE NOT LISTED IN mutation-scope.xml IS NOT MUTATED. This file only
+# decides how the scoped files are spread across shards; it can never add a
+# file to the sweep.
+#
+# A file missing here gets weight 0, and when every weight is 0 the partition
+# falls back to a plain round-robin. Measure before you trust the balance: run
+# a census sweep (a scope whose <command> is `true` counts each file's mutants
+# without running a suite) and copy the per-file counts in.
+#
+# Re-measure whenever the scope changes (a census sweep: no test runs, no
+# source is written):
+#   dart run zuraffa_mutation_gate:zmutation_gate \
+#     --run mutation-scope.xml --measure-weights mutation-weights.txt
+#
+# Example:
+# lib/src/your_source.dart 12

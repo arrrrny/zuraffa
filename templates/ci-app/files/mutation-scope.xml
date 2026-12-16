@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  mutation-scope.xml: the 100% mutation gate sweep config for this app.
+
+  ⚠️  A SOURCE NOT LISTED HERE IS NOT MUTATED.
+  The sweep only mutates the files this manifest lists, so an unlisted source's
+  mutants are neither killed nor reported - the gate proves nothing about it.
+  Add every source you want the 100% gate to defend, and keep the list in step
+  with the code: a new lib source joins the manifest in the same change.
+
+  The gate is armed only once <files> lists at least one <file>; until then the
+  mutation jobs in .github/workflows/ci.yml are skipped. A 100% gate over an
+  empty scope would red every PR for no reason.
+
+  Layout: one <file> entry per line, repo-relative. The <command> is the suite
+  that covers the scope - keep it narrow enough to afford running once per
+  mutant, and keep the -j 2 concurrency cap (mandatory on a shared host).
+
+  The exact run, shard and grade commands are in TEMPLATE.md (an XML comment
+  cannot carry a double-dash flag). Run from the app root.
+-->
+<mutations version="1.2">
+  <files>
+    <!-- Add one entry per source, e.g. <file>lib/src/your_source.dart</file> -->
+  </files>
+  <commands>
+    <!-- Point this at the suite that covers the scoped sources. -->
+    <command group="test" expected-return="0" timeout="180">dart test -j 2</command>
+  </commands>
+  <!-- failure="100": the tool itself fails the run below a 100% kill rate. -->
+  <threshold failure="100">
+    <rating over="99" name="A"/>
+  </threshold>
+</mutations>
