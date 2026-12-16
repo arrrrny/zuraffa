@@ -423,7 +423,9 @@ for pkg in $ORDER; do
   dir=$(dirname "$spec")
   # The subshell below runs in a `||` list, where bash disables errexit: a
   # failed `cd` would leave it running `dart pub publish` in the CALLER's
-  # directory and still report success. A stale INVENTORY row must fail loudly.
+  # directory and still report success. A stale INVENTORY row must fail loudly,
+  # and so must a directory that exists but cannot be entered (permissions) —
+  # `-d` alone does not prove the `cd` will succeed, so the subshell checks it.
   if [ ! -d "$dir" ]; then
     echo -e "${RED}$pkg: $dir does not exist — the INVENTORY row is stale${NC}" >&2
     FAILED=1; break
@@ -518,7 +520,7 @@ PY
     fi
   fi
 
-  ( cd "$dir"
+  ( cd "$dir" || exit 1
     if [ "$DRY_ONLY" == "1" ]; then
       OUT=$(dart pub publish --dry-run 2>&1) || true
       echo "$OUT" | tail -3 | sed 's/^/    /'

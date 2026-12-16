@@ -101,6 +101,7 @@ void main() {
       '8.0.0-dev.44',
       '8.0.0-dev.44+20261216',
       '0.0.1-alpha.1',
+      '8.0.0--dev',
     ]) {
       test('accepts $version', () async {
         final result = await runCheck(version);
@@ -110,7 +111,15 @@ void main() {
       });
     }
 
-    for (final version in ['8.0.0.1', 'v8.0.0', '8.0', 'banana', '8.0.0-']) {
+    for (final version in [
+      '8.0.0.1',
+      'v8.0.0',
+      '8.0',
+      'banana',
+      '8.0.0-',
+      '8.0.0-dev..44',
+      '8.0.0-dev.',
+    ]) {
       test('rejects $version', () async {
         final result = await runCheck(version);
         final output = '${result.stdout}${result.stderr}';
@@ -125,9 +134,11 @@ void main() {
 
     setUp(() {
       checkout = Directory('${root.path}/release-checkout')..createSync();
-      Directory('${checkout.path}/scripts').createSync();
+      Directory('${checkout.path}/scripts/lib').createSync(recursive: true);
       File('scripts/release.sh')
           .copySync('${checkout.path}/scripts/release.sh');
+      File('scripts/lib/semver.sh')
+          .copySync('${checkout.path}/scripts/lib/semver.sh');
     });
 
     Future<ProcessResult> runRelease(String version) => Process.run(
@@ -137,7 +148,12 @@ void main() {
       environment: {'PATH': '${bin.path}:/usr/bin:/bin', 'HOME': root.path},
     );
 
-    for (final version in ['8.0.0', '8.0.0-dev.44']) {
+    for (final version in [
+      '8.0.0',
+      '8.0.0-dev.44',
+      '8.0.0-dev.44+20261216',
+      '8.0.0--dev',
+    ]) {
       test('accepts $version', () async {
         final result = await runRelease(version);
         final output = '${result.stdout}${result.stderr}';
@@ -151,7 +167,15 @@ void main() {
       });
     }
 
-    for (final version in ['8.0.0.1', 'v8.0.0', '8.0', 'banana']) {
+    for (final version in [
+      '8.0.0.1',
+      'v8.0.0',
+      '8.0',
+      'banana',
+      '8.0.0-',
+      '8.0.0-dev..44',
+      '8.0.0-dev.',
+    ]) {
       test('rejects $version', () async {
         final result = await runRelease(version);
         final output = '${result.stdout}${result.stderr}';
@@ -219,6 +243,59 @@ void main() {
       },
     );
 
+    test('fails when the inventory directory cannot be entered', () async {
+      final devRoot = emptyDevRoot();
+      final sync =
+          File(
+              '${devRoot.path}/zuraffa_codegen/scripts/'
+              'check_three_layer_version_sync.sh',
+            )
+            ..createSync(recursive: true)
+            ..writeAsStringSync('#!/bin/sh\nexit 0\n');
+      Process.runSync('chmod', ['+x', sync.path]);
+      File('${devRoot.path}/zuraffa/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('name: zuraffa\nversion: 8.0.0-dev.44\n');
+      // The directory EXISTS (so the `-d` diagnostic passes) but cannot be
+      // entered: a failed `cd` in the publish subshell must stop the run, not
+      // fall through to a dry-run in the caller's directory.
+      final core = Directory('${devRoot.path}/zuraffa_core')
+        ..createSync(recursive: true);
+      File('${core.path}/pubspec.yaml')
+          .writeAsStringSync('name: zuraffa_core\nversion: 8.0.0-dev.44\n');
+      Process.runSync('chmod', ['000', core.path]);
+      addTearDown(() => Process.runSync('chmod', ['755', core.path]));
+      if (Process.runSync('id', ['-u']).stdout.toString().trim() == '0') {
+        markTestSkipped('directory permissions do not bind root');
+        return;
+      }
+
+      final log = '${root.path}/dart.log';
+      final result = await Process.run(
+        'bash',
+        [
+          'scripts/publish_fleet.sh',
+          '8.0.0-dev.44',
+          '--only',
+          'zuraffa_core',
+          '--dry-run-only',
+        ],
+        workingDirectory: Directory.current.path,
+        environment: childEnv(devRoot: devRoot.path, extra: {'DART_LOG': log}),
+      );
+      final output = '${result.stdout}${result.stderr}';
+      expect(result.exitCode, isNot(0), reason: output);
+      expect(output, isNot(contains('fleet publish complete')), reason: output);
+      final dirs = File(log).existsSync()
+          ? File(log).readAsLinesSync()
+          : const <String>[];
+      expect(
+        dirs,
+        isNot(contains(Directory.current.path)),
+        reason: 'dry-run fell back to the caller directory: $output',
+      );
+    });
+
     test('fails loudly when the inventory checkout is missing', () async {
       final devRoot = emptyDevRoot();
       final sync =
@@ -262,6 +339,15 @@ void main() {
         File('${devRoot.path}/zuraffa/pubspec.yaml')
           ..createSync(recursive: true)
           ..writeAsStringSync('name: zuraffa\nversion: 8.0.0-dev.40\n');
+        // The README install guide exercises the shell-side rewrite too: with
+        // no README the old truncating sed never ran and the assertions below
+        // could not tell a truncation from a clean rewrite.
+        File('${devRoot.path}/zuraffa/README.md')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            '# zuraffa\n\n```yaml\ndependencies:\n'
+            '  zuraffa: ^8.0.0-dev.40\n```\n',
+          );
         File('${devRoot.path}/zuraffa_ui/pubspec.yaml')
           ..createSync(recursive: true)
           ..writeAsStringSync(
@@ -288,7 +374,92 @@ void main() {
           contains('zuraffa: ^8.0.0-dev.44'),
           reason: output,
         );
+        // Assert the WHOLE line: `contains('zuraffa: ^8.0.0-dev.44')` is also
+        // true for the truncated `zuraffa: ^8.0.0-dev.44-dev.40`.
+        final readme = File('${devRoot.path}/zuraffa/README.md')
+            .readAsStringSync();
+        expect(readme, contains('zuraffa: ^8.0.0-dev.44\n'), reason: output);
+        expect(readme, isNot(contains('-dev.40')), reason: output);
       },
     );
+  });
+
+  group('scripts/update_fleet.sh --check', () {
+    late Directory devRoot;
+
+    setUp(() => devRoot = emptyDevRoot());
+
+    Directory repo(String name) =>
+        Directory('${devRoot.path}/$name')..createSync(recursive: true);
+
+    File cleanPubspec(String path, {String? constraint}) =>
+        File('$path/pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            'name: zuraffa\nversion: 8.0.0-dev.44\n'
+            'dependencies:\n  zuraffa: ${constraint ?? '^8.0.0-dev.44'}\n'
+            'dependency_overrides:\n  xml: 7.1.0\n',
+          );
+
+    Future<ProcessResult> runCheck() => Process.run(
+      'bash',
+      ['scripts/update_fleet.sh', '8.0.0-dev.44', '--check'],
+      workingDirectory: Directory.current.path,
+      environment: childEnv(devRoot: devRoot.path),
+    );
+
+    test('accepts the target constraint behind Markdown delimiters', () async {
+      final root = repo('zuraffa');
+      cleanPubspec(root.path);
+      File('${root.path}/README.md')
+          .writeAsStringSync('Use `zuraffa: ^8.0.0-dev.44` here.\n');
+
+      final result = await runCheck();
+      final output = '${result.stdout}${result.stderr}';
+      expect(result.exitCode, 0, reason: output);
+      expect(output, contains('check clean'), reason: output);
+    });
+
+    test('reports a stale README constraint', () async {
+      final root = repo('zuraffa');
+      cleanPubspec(root.path);
+      File('${root.path}/README.md')
+          .writeAsStringSync('Use `zuraffa: ^8.0.0-dev.40` here.\n');
+
+      final result = await runCheck();
+      final output = '${result.stdout}${result.stderr}';
+      expect(result.exitCode, isNot(0), reason: output);
+      expect(
+        output,
+        contains('stale zuraffa constraint in README'),
+        reason: output,
+      );
+    });
+
+    test('rejects a longer version sharing the target prefix', () async {
+      final root = repo('zuraffa');
+      cleanPubspec(root.path);
+      File('${root.path}/README.md')
+          .writeAsStringSync('zuraffa: ^8.0.0-dev.44-dev.40\n');
+
+      final result = await runCheck();
+      final output = '${result.stdout}${result.stderr}';
+      expect(result.exitCode, isNot(0), reason: output);
+      expect(
+        output,
+        contains('stale zuraffa constraint in README'),
+        reason: output,
+      );
+    });
+
+    test('reports a zuraffa constraint drift in a pubspec', () async {
+      final root = repo('zuraffa');
+      cleanPubspec(root.path, constraint: '^8.0.0-dev.40');
+
+      final result = await runCheck();
+      final output = '${result.stdout}${result.stderr}';
+      expect(result.exitCode, isNot(0), reason: output);
+      expect(output, contains('zuraffa constraint drift'), reason: output);
+    });
   });
 }

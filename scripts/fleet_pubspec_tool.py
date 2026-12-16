@@ -85,11 +85,17 @@ def main():
             lines[i] = f'version: {args.version}'
             break
 
-    # 2. fleet constraints (single-line forms only). The version pattern is the
-    # same semver shape the shell tools accept: the v8 line is `8.0.0-dev.N`.
-    semver = (r'[0-9]+\.[0-9]+\.[0-9]+'
-              r'(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?'
-              r'(?:\+[0-9A-Za-z][0-9A-Za-z.-]*)?')
+    # 2. fleet constraints (single-line forms only). The version pattern is
+    # read from lib/semver.sh, the ONE grammar the shell tools also use, so
+    # the guards, rewrites and drift checks cannot disagree (review of #2472).
+    # The v8 line is `8.0.0-dev.N`.
+    semver_sh = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             'lib', 'semver.sh')
+    with open(semver_sh) as f:
+        m = re.search(r"^SEMVER='(.+)'$", f.read(), re.M)
+    if not m:
+        raise SystemExit(f'cannot read SEMVER from {semver_sh}')
+    semver = m.group(1)
     for pkg in args.constraint:
         pat = re.compile(
             r'^([ \t]*' + re.escape(pkg) + r':[ \t]*)\^?' + semver

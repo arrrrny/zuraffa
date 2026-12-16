@@ -43,15 +43,30 @@ DEV_ROOT="${ZURAFFA_DEV_ROOT:-$HOME/Developer}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 XML_OVERRIDE="${ZURAFFA_XML_OVERRIDE:-7.1.0}"
 
-# Semver as pub accepts it: MAJOR.MINOR.PATCH with optional prerelease and
-# build metadata. The v8 line is `8.0.0-dev.N`, so an X.Y.Z-only pattern both
-# rejects the fleet's own version and truncates `^8.0.0-dev.40` to `^8.0.0`
-# mid-rewrite (issue #2471).
-SEMVER='[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?(\+[0-9A-Za-z][0-9A-Za-z.-]*)?'
+# Semver as pub accepts it, defined once in lib/semver.sh and shared with
+# release.sh and fleet_pubspec_tool.py. The v8 line is `8.0.0-dev.N`, so an
+# X.Y.Z-only pattern both rejects the fleet's own version and truncates
+# `^8.0.0-dev.40` to `^8.0.0` mid-rewrite (issue #2471).
+# shellcheck source=lib/semver.sh
+. "$SCRIPT_DIR/lib/semver.sh"
 
 # ere_escape VALUE — VALUE as a literal ERE (a version carries dots, and can
 # carry `+` for build metadata).
 ere_escape() { printf '%s' "$1" | sed 's/[].[\*^$()+?{|]/\\&/g'; }
+
+# sed_inplace FILE EXPRESSION... — rewrite FILE in place, portably.
+# GNU and BSD `sed -i` disagree on the backup suffix (`sed -i '' -E` is
+# BSD-only: GNU sed reads the empty argument as the script), so the edit goes
+# through a temp file + mv, the same shape update_version_const already uses.
+sed_inplace() {
+  local file="$1" tmp; shift
+  tmp="$(mktemp "${file}.XXXXXX")" || return 1
+  if sed -E "$@" "$file" > "$tmp"; then
+    mv "$tmp" "$file" || { rm -f "$tmp"; return 1; }
+  else
+    rm -f "$tmp"; return 1
+  fi
+}
 
 FLEET_REPOS=(
   zuraffa
@@ -174,7 +189,7 @@ pkg_version() { grep '^version:' "$1" | sed 's/version: //' | tr -d '[:space:]';
 
 update_readme() {
   # 1. Any `zuraffa: ^x.y.z[-pre]` constraint (yaml or backticked prose) -> target.
-  sed -i '' -E "s/zuraffa:[[:space:]]*\^${SEMVER}/zuraffa: ^$VERSION/g" "$1"
+  sed_inplace "$1" "s/zuraffa:[[:space:]]*\^${SEMVER}/zuraffa: ^$VERSION/g"
   # 2. This package's own install line `<pkg>: ^x.y.z` -> target.
   local name
   name=$(grep '^name:' "$1" >/dev/null 2>&1 || true)
@@ -183,9 +198,9 @@ update_readme() {
 
 update_readme_pkg() {
   local readme="$1" pkg="$2"
-  sed -i '' -E "s/^\s*${pkg}:[[:space:]]*\^${SEMVER}/${pkg}: ^$VERSION/" "$readme"
+  sed_inplace "$readme" "s/^\s*${pkg}:[[:space:]]*\^${SEMVER}/${pkg}: ^$VERSION/"
   # prose mentions like `resolving zuraffa_session 1.2.1` in install guides
-  sed -i '' -E "s/(${pkg})[[:space:]]+${SEMVER}([[:space:]]*$|['\`])/\1 $VERSION\2/g" "$readme" 2>/dev/null || true
+  sed_inplace "$readme" "s/(${pkg})[[:space:]]+${SEMVER}([[:space:]]*$|['\`])/\1 $VERSION\2/g" 2>/dev/null || true
 }
 
 ensure_changelog() {
@@ -208,7 +223,7 @@ ensure_changelog() {
   fi
   # Pana penalizes insecure http:// links in CHANGELOG.md
   if grep -q 'http://' "$file"; then
-    sed -i '' 's|http://|https://|g' "$file"
+    sed_inplace "$file" 's|http://|https://|g'
   fi
 }
 
@@ -558,9 +573,12 @@ check_readme() {
     [ -f "$readme" ] || continue
     # Match the whole constraint (prerelease included) and keep only lines
     # that are not exactly the target: a substring filter accepts
-    # `^8.0.0-dev.44-dev.40` because it CONTAINS the target.
+    # `^8.0.0-dev.44-dev.40` because it CONTAINS the target. The boundary is
+    # "not a version-continuation character", so Markdown delimiters (a
+    # closing backtick, quotes) stay outside the token while a longer version
+    # still counts as stale.
     stale="$(grep -nE "zuraffa:[[:space:]]*\^${SEMVER}" "$readme" 2>/dev/null \
-      | grep -vE "zuraffa:[[:space:]]*\^$(ere_escape "$VERSION")([[:space:]]|$)" || true)"
+      | grep -vE "zuraffa:[[:space:]]*\^$(ere_escape "$VERSION")([^0-9A-Za-z.+-]|$)" || true)"
     if [ -n "$stale" ]; then
       echo -e "  ${RED}stale zuraffa constraint in README: $readme${NC}"
       printf '%s\n' "$stale" | sed 's/^/    /'
@@ -792,7 +810,7 @@ for repo in "${FLEET_REPOS[@]}"; do
       update_readme "$readme"
       update_readme_pkg "$readme" "$name"
       if grep -q 'http://' "$readme"; then
-        sed -i '' 's|http://|https://|g' "$readme"
+        sed_inplace "$readme" 's|http://|https://|g'
       fi
     done
     ensure_changelog "$pkg_dir/CHANGELOG.md" "$CHANGELOG_MSG"
