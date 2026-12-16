@@ -10,7 +10,9 @@ have=$(dart pub global list 2>/dev/null | awk '$1 == "zuraffa_ci" { print $2 }')
 # A prerelease sorts BELOW its stable version in Pub (1.0.0-dev.1 does not
 # satisfy ^1.0.0), so it never counts as an installed-enough engine.
 satisfied() {
-  case "$have" in '' | *-*) return 1 ;; esac
+  # Build metadata is not a prerelease: `1.0.0+build-1` is stable (and its
+  # identifiers may contain hyphens), so test the version core only.
+  case "${have%%+*}" in '' | *-*) return 1 ;; esac
   awk -v h="$have" -v m="$MIN" 'BEGIN { split(h, a, "."); split(m, b, ".")
     for (i = 1; i <= 3; i++) { if (a[i]+0 > b[i]+0) exit 0; if (a[i]+0 < b[i]+0) exit 1 }
     exit 0 }'

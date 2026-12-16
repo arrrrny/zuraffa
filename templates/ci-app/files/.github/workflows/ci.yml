@@ -86,12 +86,16 @@ jobs:
           # line layout misses a valid entry written on one line
           # (`<files><file>lib/src/example.dart</file></files>`), and a
           # missing or malformed manifest must fail the job, never read as
-          # an intentionally empty scope.
+          # an intentionally empty scope. Count by LOCAL name: ElementTree
+          # expands a default namespace (`<files xmlns="urn:app">` turns
+          # `<file>` into `{urn:app}file`), while the gate's own reader
+          # (package:xml) matches the local name - a namespaced manifest
+          # must arm the gate, never read as empty.
           if [ ! -f mutation-scope.xml ]; then
             echo "::error::mutation-scope.xml is missing - restore it (templates/ci-app/TEMPLATE.md)."
             exit 1
           fi
-          if ! count="$(python3 -c 'import sys, xml.etree.ElementTree as ET; print(sum(1 for _ in ET.parse(sys.argv[1]).getroot().iter("file")))' mutation-scope.xml)"; then
+          if ! count="$(python3 -c 'import sys, xml.etree.ElementTree as ET; root = ET.parse(sys.argv[1]).getroot(); print(sum(1 for el in root.iter() if isinstance(el.tag, str) and el.tag.rsplit("}", 1)[-1] == "file"))' mutation-scope.xml)"; then
             echo "::error::mutation-scope.xml is not well-formed XML."
             exit 1
           fi

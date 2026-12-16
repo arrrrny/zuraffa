@@ -55,16 +55,31 @@ for rel in "${TARGETS[@]}"; do
   cp "$HERE/files/$rel" "$stage/$rel"
 done
 
-# Then write into place. The app root is resolved once, so a symlinked
-# destination directory cannot carry a write outside the app the user named,
-# and each write is an exclusive create: a file that appeared after the
-# preflight is never replaced.
-root="$(cd "$DIR" && pwd -P)"
+# Then write into place. The app root is resolved once, option-safe (`-app`
+# must not read as cd options), and every later filesystem operation uses
+# the absolute path: a symlinked destination directory cannot carry a write
+# outside the app the user named, and each write is an exclusive create: a
+# file that appeared after the preflight is never replaced.
+root="$(cd -- "$DIR" && pwd -P)"
 for rel in "${TARGETS[@]}"; do
-  dest="$DIR/$rel"
+  dest="$root/$rel"
   dir="$(dirname "$dest")"
+  # Validate the nearest EXISTING ancestor before creating anything: mkdir -p
+  # through a symlink that points outside the app would leave directories
+  # there even though the final check would refuse the write.
+  probe="$dir"
+  while [ ! -e "$probe" ] && [ "$probe" != "$root" ]; do
+    probe="$(dirname "$probe")"
+  done
+  case "$(cd -- "$probe" && pwd -P)/" in
+    "$root"/*) ;;
+    *)
+      echo "refusing: $dir resolves outside $DIR" >&2
+      exit 1
+      ;;
+  esac
   mkdir -p "$dir"
-  case "$(cd "$dir" && pwd -P)/" in
+  case "$(cd -- "$dir" && pwd -P)/" in
     "$root"/*) ;;
     *)
       echo "refusing: $dir resolves outside $DIR" >&2
@@ -76,7 +91,7 @@ for rel in "${TARGETS[@]}"; do
     exit 1
   fi
 done
-chmod +x "$DIR/scripts/local_ci.sh"
+chmod +x "$root/scripts/local_ci.sh"
 
 echo "scaffolded CI into $DIR"
 echo "next:"
