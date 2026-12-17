@@ -471,7 +471,10 @@ check_outside_overrides() { # FILE REPO_ROOT — a member still carrying an
 }
 
 version_const_value() { # the declared value, either quote style
-  sed -n "s/^const version = [\"']\([^\"']*\)[\"'].*/\1/p" "$1" | head -1 || true
+  # The facade is generated, so the declaration's shape follows the emitter:
+  # both `const version =` and `const String version =` occur (zuraffa#2481).
+  sed -n -e "s/^const version = [\"']\([^\"']*\)[\"'].*/\1/p" \
+         -e "s/^const String version = [\"']\([^\"']*\)[\"'].*/\1/p" "$1" | head -1 || true
 }
 
 update_version_const() {
@@ -490,7 +493,10 @@ update_version_const() {
   # incompatible, and this is the same shape `ensure_changelog` above uses.
   # A failed write must not abort the whole fleet bump mid-run (earlier repos
   # are already committed by then) and must not leave the temp file behind.
-  if ! sed -E "s/^const version = ('[^']*'|\"[^\"]*\")/const version = '$VERSION'/" \
+  # Both emitted shapes are stamped in place (zuraffa#2481); the typed form
+  # keeps its `String` so the file stays the shape the emitter wrote.
+  if ! sed -E -e "s/^const version = ('[^']*'|\"[^\"]*\")/const version = '$VERSION'/" \
+              -e "s/^const String version = ('[^']*'|\"[^\"]*\")/const String version = '$VERSION'/" \
       "$file" > "$tmp"; then
     rm -f "$tmp"
     echo -e "  ${RED}could not write $tmp${NC}" >&2

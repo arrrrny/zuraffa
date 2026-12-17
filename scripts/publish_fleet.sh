@@ -457,7 +457,10 @@ if [ -z "$ONLY_PKGS" ]; then
   # release.
   core_const="$(dirname "${PUBSPEC_OF[zuraffa]}")/lib/src/version.dart"
   if [ -f "$core_const" ]; then
-    cv=$(sed -n "s/^const version = [\"']\([^\"']*\)[\"'].*/\1/p" "$core_const" | head -1 || true)
+    # Both emitted shapes are read (zuraffa#2481): the facade generator may
+    # declare `const version` or `const String version`.
+    cv=$(sed -n -e "s/^const version = [\"']\([^\"']*\)[\"'].*/\1/p" \
+                -e "s/^const String version = [\"']\([^\"']*\)[\"'].*/\1/p" "$core_const" | head -1 || true)
     if [ "$cv" != "$VERSION" ]; then
       echo -e "${RED}fleet-wide run: $core_const declares ${cv:-<no readable const version>}, requested $VERSION — run scripts/update_fleet.sh $VERSION first${NC}" >&2
       exit 1
