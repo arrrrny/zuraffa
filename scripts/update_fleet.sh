@@ -13,7 +13,9 @@
 #   1. sets `version:` to the target,
 #   2. rewrites any single-line `zuraffa: ^x.y.z` dependency to ^target
 #      (path blocks `zuraffa:\n    path:` are dev-mode and left alone),
-#   3. ensures `dependency_overrides: xml: 7.1.0` (fleet-wide xml policy),
+#   3. ensures `dependency_overrides: xml: 7.1.0` (fleet-wide xml policy) —
+#      except on zuraffa itself, whose pubspec.yaml is GENERATOR OUTPUT and
+#      whose xml override is drift `zfa self-host verify --strict` reports,
 #   4. rewrites stale version constraints in README.md install guides
 #      (`zuraffa: ^old` and `<package>: ^old` install lines),
 #   5. prepends a CHANGELOG.md entry for the target version,
@@ -547,8 +549,10 @@ check_pubspec() {
   check_outside_overrides "$file" "$repo_root" || ok=1
   # xml override presence — workspace MEMBERS are exempt: a pub workspace
   # shares one resolution governed by the root, and pub rejects a member
-  # that overrides the same package its root overrides.
-  if is_workspace_member "$file" "$repo_root"; then
+  # that overrides the same package its root overrides. zuraffa itself is
+  # exempt too: its pubspec.yaml is GENERATOR OUTPUT (AGENTS.md) and the
+  # dev-only xml override is drift `zfa self-host verify --strict` reports.
+  if [ "$name" == "zuraffa" ] || is_workspace_member "$file" "$repo_root"; then
     return $ok
   fi
   if grep -q '^dependency_overrides:' "$file"; then
@@ -800,6 +804,12 @@ for repo in "${FLEET_REPOS[@]}"; do
     if is_workspace_member "$file" "$repo_root"; then
       OVERRIDE_ARGS=()
     else
+      # zuraffa/pubspec.yaml is GENERATOR OUTPUT (AGENTS.md): the dev-only
+      # xml override is drift `zfa self-host verify --strict` reports, so the
+      # alignment must not re-add it (check mode skips it the same way).
+      if [ "$name" == "zuraffa" ]; then
+        OVERRIDE_ARGS=()
+      fi
       collect_siblings "$file" "$repo" || true
       OVERRIDE_ARGS+=( ${SIBLINGS[@]+"${SIBLINGS[@]}"} )
     fi

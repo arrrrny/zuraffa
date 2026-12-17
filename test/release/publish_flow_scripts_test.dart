@@ -374,6 +374,18 @@ void main() {
           contains('zuraffa: ^8.0.0-dev.44'),
           reason: output,
         );
+        expect(
+          File('${devRoot.path}/zuraffa/pubspec.yaml').readAsStringSync(),
+          isNot(contains('xml: 7.1.0')),
+          reason:
+              'zuraffa is exempt from the fleet xml override policy: '
+              'its pubspec.yaml is generator output',
+        );
+        expect(
+          File('${devRoot.path}/zuraffa_ui/pubspec.yaml').readAsStringSync(),
+          contains('xml: 7.1.0'),
+          reason: 'every other fleet package keeps the xml override',
+        );
         // Assert the WHOLE line: `contains('zuraffa: ^8.0.0-dev.44')` is also
         // true for the truncated `zuraffa: ^8.0.0-dev.44-dev.40`.
         final readme = File('${devRoot.path}/zuraffa/README.md')
@@ -460,6 +472,40 @@ void main() {
       final output = '${result.stdout}${result.stderr}';
       expect(result.exitCode, isNot(0), reason: output);
       expect(output, contains('zuraffa constraint drift'), reason: output);
+    });
+
+    test('exempts zuraffa itself from the xml override policy', () async {
+      final root = repo('zuraffa');
+      File('${root.path}/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          'name: zuraffa\nversion: 8.0.0-dev.44\n'
+          'dependencies:\n  zuraffa: ^8.0.0-dev.44\n',
+        );
+
+      final result = await runCheck();
+      final output = '${result.stdout}${result.stderr}';
+      expect(result.exitCode, 0, reason: output);
+      expect(output, contains('check clean'), reason: output);
+    });
+
+    test('still requires the xml override on other fleet packages', () async {
+      final root = repo('zuraffa_ui');
+      File('${root.path}/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          'name: zuraffa_ui\nversion: 8.0.0-dev.44\n'
+          'dependencies:\n  zuraffa: ^8.0.0-dev.44\n',
+        );
+
+      final result = await runCheck();
+      final output = '${result.stdout}${result.stderr}';
+      expect(result.exitCode, isNot(0), reason: output);
+      expect(
+        output,
+        contains('no dependency_overrides section (xml policy)'),
+        reason: output,
+      );
     });
   });
 }
