@@ -396,6 +396,57 @@ void main() {
     );
   });
 
+  group('scripts/update_fleet.sh xml policy exemptions', () {
+    test(
+      'alignment writes no xml override into zuraffa_flutter, others keep it',
+      () async {
+        // Issue #2490: a normal alignment run must not re-add the xml override
+        // to zuraffa_flutter (its zero-override smoke gate refuses it), while
+        // every other fleet package keeps the xml policy.
+        final devRoot = emptyDevRoot();
+        File('${devRoot.path}/zuraffa/pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('name: zuraffa\nversion: 8.0.0-dev.44\n');
+        File('${devRoot.path}/zuraffa_flutter/pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            'name: zuraffa_flutter\nversion: 8.0.0-dev.44\n'
+            'dependencies:\n  zuraffa: ^8.0.0-dev.44\n',
+          );
+        File('${devRoot.path}/zuraffa_ui/pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            'name: zuraffa_ui\nversion: 8.0.0-dev.44\n'
+            'dependencies:\n  zuraffa: ^8.0.0-dev.44\n',
+          );
+
+        final result = await Process.run(
+          'bash',
+          ['scripts/update_fleet.sh', '8.0.0-dev.44', '--no-commit'],
+          workingDirectory: Directory.current.path,
+          environment: childEnv(devRoot: devRoot.path),
+        );
+        final output = '${result.stdout}${result.stderr}';
+        expect(result.exitCode, 0, reason: output);
+
+        final flutter = File('${devRoot.path}/zuraffa_flutter/pubspec.yaml')
+            .readAsStringSync();
+        // The smoke gate matches the root `dependency_overrides:` KEY (a
+        // comment mentioning it is fine), so assert the same shape.
+        expect(
+          flutter,
+          isNot(matches(RegExp(r'^dependency_overrides:', multiLine: true))),
+          reason: 'zuraffa_flutter must stay override-free (#2490): $output',
+        );
+        expect(
+          File('${devRoot.path}/zuraffa_ui/pubspec.yaml').readAsStringSync(),
+          contains('xml: 7.1.0'),
+          reason: 'every other fleet package keeps the xml override: $output',
+        );
+      },
+    );
+  });
+
   group('scripts/update_fleet.sh --check', () {
     late Directory devRoot;
 
@@ -480,6 +531,25 @@ void main() {
         ..createSync(recursive: true)
         ..writeAsStringSync(
           'name: zuraffa\nversion: 8.0.0-dev.44\n'
+          'dependencies:\n  zuraffa: ^8.0.0-dev.44\n',
+        );
+
+      final result = await runCheck();
+      final output = '${result.stdout}${result.stderr}';
+      expect(result.exitCode, 0, reason: output);
+      expect(output, contains('check clean'), reason: output);
+    });
+
+    test('exempts zuraffa_flutter from the xml override policy', () async {
+      // Issue #2490: zuraffa_flutter's zero-override consumer smoke gate
+      // (tools/flutter_smoke_gate.sh) refuses ANY dependency_overrides in the
+      // repo pubspec, so the fleet alignment must not demand the xml policy
+      // override there.
+      final root = repo('zuraffa_flutter');
+      File('${root.path}/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          'name: zuraffa_flutter\nversion: 8.0.0-dev.44\n'
           'dependencies:\n  zuraffa: ^8.0.0-dev.44\n',
         );
 
