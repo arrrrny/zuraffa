@@ -312,7 +312,6 @@ zuraffa_tui|zuraffa_core
 zuraffa_ui|zuraffa_ast
 zuraffa_ui|zuraffa_core
 zuraffa_ui|zuraffa_flutter
-zuraffa_ui|zuraffa_ui_testing
 zuraffa_ui_testing|zuraffa_core
 zuraffa_ui_testing|zuraffa_flutter
 zuraffa_ui_testing|zuraffa_ui
