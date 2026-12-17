@@ -84,8 +84,11 @@ jobs:
         # `verify --strict` re-emits from the resolved `zuraffa_core` and diffs
         # against this checkout, failing on any differing file AND on any extra
         # file under lib/ the emitter never produced — a hand edit cannot land.
-        # The Flutter sibling is emitted to a scratch directory: this repository
-        # owns only the Dart facade, and `zuraffa_flutter` has its own checkout.
+        # The emit that primes it runs in a scratch copy of the committed tree,
+        # never over this checkout: emitting into `.` first overwrites exactly
+        # the drift verify exists to report. The Flutter sibling is emitted to
+        # the same scratch directory: this repository owns only the Dart
+        # facade, and `zuraffa_flutter` has its own checkout.
         run: |
           set -euo pipefail
           codegen_version=$(awk '/^  zuraffa_codegen:/{print $2}' tool/zfa_self_host_gate/pubspec.yaml)
@@ -93,8 +96,10 @@ jobs:
           core_version=$(awk '/^  zuraffa_core:/{found=1} found&&/version:/{gsub(/"/,"",$2); print $2; exit}' pubspec.lock)
           core_barrel="$HOME/.pub-cache/hosted/pub.dev/zuraffa_core-$core_version/lib/zuraffa_core.dart"
           scratch=$(mktemp -d)
+          mkdir -p "$scratch/zuraffa"
+          git archive HEAD | tar -x -C "$scratch/zuraffa"
           dart pub global run zuraffa_codegen:zfa self-host emit \
-            --zuraffa . --zuraffa-flutter "$scratch/zuraffa_flutter" \
+            --zuraffa "$scratch/zuraffa" --zuraffa-flutter "$scratch/zuraffa_flutter" \
             --core-barrel "$core_barrel"
           dart pub global run zuraffa_codegen:zfa self-host verify --strict \
             --zuraffa . --zuraffa-flutter "$scratch/zuraffa_flutter" \
