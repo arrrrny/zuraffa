@@ -1,3 +1,7 @@
+## 8.0.0-dev.46 - 2026-12-17
+
+8.0.0-dev.46: carry the closed-upstream fix #2156 so locked consumers can proceed
+
 ## 8.0.0-dev.45 - 2026-12-17
 
 Zuraffa 8.0.0-dev.45: zorphy ^3.9.5, zuraffa_core ^8.0.0-dev.45
