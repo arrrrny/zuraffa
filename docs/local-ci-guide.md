@@ -5,8 +5,8 @@ A Zuraffa app's CI is one pinned caller of a reusable workflow, and
 GitHub gate are the same file by construction: the adapter parses the
 repository's GitHub workflows at run time, expands the job graph, and runs the
 same commands in the same working directories - so a green local run means
-the commands CI will run on this OS already passed, with no GitHub Actions
-budget spent.
+the runnable commands CI will run on this OS already passed, with no GitHub
+Actions budget spent.
 
 `zuraffa_ci` installs two entrypoints that share one dispatcher:
 `local_ci` and `zci`.
@@ -95,6 +95,10 @@ step that needs the other OS's tooling fails honestly instead of being skipped.
 
 ## Mutation adoption
 
+Two prerequisites: `zuraffa_mutation_gate` in `dev_dependencies` (every
+command below runs through it), and a `mutation-scope.xml` -
+`zci init --mutation` seeds one with `zmutation_gate init`.
+
 A source not listed in `mutation-scope.xml` is not mutated - the sweep never
 sees it. Widen the scope one file at a time, only when its sweep is clean:
 
@@ -122,10 +126,14 @@ cannot pass.
 zci hooks install     # status / uninstall / run also exist; --force to replace
 ```
 
-The pre-commit hook runs the staged format/analyze plus the manifest
-contract; the pre-push hook runs the stacked-PR integrity guard, then the
-full local gate (`exec sh scripts/local_ci.sh`). The `zci hooks install`
-stub is the integrity-only path (`zci hooks run pre-push`).
+`zci hooks install` writes the integrity-only stubs: the pre-push stub runs
+the stacked-PR integrity guard (`zci hooks run pre-push`).
+
+The full gate lives in the `hooks/` sources `zci init` writes: the pre-commit
+hook runs the staged format/analyze plus the manifest contract, and the
+pre-push hook runs the stacked-PR integrity guard, then the full local gate
+(`exec sh scripts/local_ci.sh`). Register them with `scripts/install_hooks.sh`
+(hooksman when installed, `.git/hooks` otherwise).
 
 ## Beyond the gate
 
