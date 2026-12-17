@@ -33,6 +33,23 @@ ZfaFlightRecord _record(int sequence) {
   );
 }
 
+/// A clock pinned to one instant: two exports share a timestamp, so a
+/// differing path can only come from the collision suffix.
+final class _FixedClock implements ZfaClock {
+  const _FixedClock(this.instant);
+
+  final DateTime instant;
+
+  @override
+  DateTime get now => instant;
+
+  @override
+  int get nowMillis => instant.millisecondsSinceEpoch;
+
+  @override
+  Future<void> sleep(Duration by) async {}
+}
+
 void main() {
   group('AppVersionGateProvider', () {
     test('fetch delegates to the version-policy transport', () async {
@@ -280,7 +297,9 @@ void main() {
       final directory = Directory.systemTemp.createTempSync('zfa-recorder-');
       addTearDown(() => directory.deleteSync(recursive: true));
       final provider = ZfaFlightRecorderProvider(
-        clock: const ZfaSystemClock(),
+        // Fixed time: both exports share one instant, so the second path can
+        // only differ through the collision suffix, never through wall time.
+        clock: _FixedClock(DateTime.fromMillisecondsSinceEpoch(0)),
         directory: Directory('${directory.path}/nested'),
         maxEntries: 8,
         maxBytes: 4096,
@@ -300,12 +319,27 @@ void main() {
       expect(first.existsSync(), isTrue);
       expect(second.existsSync(), isTrue);
       expect(first.path, isNot(second.path));
-      expect(first.path, endsWith('.zfa.trace.json'));
-      expect(first.readAsStringSync(), contains('1.0.0'));
+
+      final bundle = zfaIncidentBundleFromTraceJson(first.readAsStringSync());
+      final stamp = bundle.createdAt.millisecondsSinceEpoch;
+      expect(first.path, endsWith('zfa-$stamp.zfa.trace.json'));
+      expect(second.path, endsWith('zfa-$stamp-1.zfa.trace.json'));
+      expect(bundle.appVersion, '1.0.0');
+      expect(bundle.bootId, 'boot-1');
+      expect(bundle.marketContext?.countryCode, 'TR');
+      expect(bundle.connectivity, ZfaConnectivityState.wifi.name);
+      expect(bundle.storeRevisions['tasks'], 'rev-1');
+
+      final archive = File('${directory.path}/nested/zfa_flight_records.jsonl');
       expect(
-        File('${directory.path}/nested/zfa_flight_records.jsonl').existsSync(),
+        archive.existsSync(),
         isTrue,
         reason: 'an export flushes the archive mirror',
+      );
+      expect(
+        archive.readAsLinesSync(),
+        hasLength(3),
+        reason: 'the archive mirror carries every recorded entry',
       );
     });
   });

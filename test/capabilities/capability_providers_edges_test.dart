@@ -11,6 +11,11 @@ final class _RecordingStore implements KeyValueStore {
   final Map<String, Object?> values = <String, Object?>{};
   int failures;
   final Future<void>? gate;
+  final Completer<void> _entered = Completer<void>();
+
+  /// Completes when the first [write] enters the store, before it waits on
+  /// [gate]: a caller can hold an outstanding write across another mutation.
+  Future<void> get entered => _entered.future;
 
   @override
   Future<Result<Object?, AppFailure>> read(String key) async {
@@ -19,6 +24,7 @@ final class _RecordingStore implements KeyValueStore {
 
   @override
   Future<Result<void, AppFailure>> write(String key, Object? value) async {
+    if (!_entered.isCompleted) _entered.complete();
     final gate = this.gate;
     if (gate != null) await gate;
     writes.add((key, value));
@@ -34,6 +40,22 @@ final class _RecordingStore implements KeyValueStore {
 
   @override
   ZfaSignal<Object?> watch(String key) => ZfaSignal<Object?>(this, values[key]);
+}
+
+/// A [ClockService] that records every requested sleep and never elapses.
+final class _RecordingClock implements ClockService {
+  _RecordingClock(this.nowMs);
+
+  final int nowMs;
+  final List<Duration> sleeps = <Duration>[];
+
+  @override
+  DateTime now() => DateTime.fromMillisecondsSinceEpoch(nowMs);
+
+  @override
+  Future<void> sleep(Duration duration) async {
+    sleeps.add(duration);
+  }
 }
 
 void main() {
@@ -114,11 +136,15 @@ void main() {
       );
 
       final first = store.watch('k0');
-      for (var i = 1; i < 65; i++) {
+      final second = store.watch('k1');
+      for (var i = 2; i < 64; i++) {
         store.watch('k$i');
       }
+      store.watch('k0'); // refresh: k0 is now the most recent
+      store.watch('k64'); // over the bound: evicts k1, not k0
 
-      expect(identical(store.watch('k0'), first), isFalse);
+      expect(identical(store.watch('k0'), first), isTrue);
+      expect(identical(store.watch('k1'), second), isFalse);
     });
 
     test('store failures surface as typed Err', () async {
@@ -138,9 +164,8 @@ void main() {
 
   group('ClockSchedulerProvider', () {
     test('fires on the clock and honours a cancelled token', () async {
-      final scheduler = ClockSchedulerProvider(
-        const VirtualClockProvider(1000),
-      );
+      final clock = _RecordingClock(1000);
+      final scheduler = ClockSchedulerProvider(clock);
       var fired = 0;
 
       scheduler.schedule(Duration.zero, () => fired++);
@@ -154,6 +179,7 @@ void main() {
 
       final tick = await scheduler.tick(const Duration(seconds: 1)).first;
       expect(tick, DateTime.fromMillisecondsSinceEpoch(1000));
+      expect(clock.sleeps.last, const Duration(seconds: 1));
     });
   });
 
@@ -196,7 +222,8 @@ void main() {
     test(
       'clear tombstones the snapshot and retries a failed tombstone',
       () async {
-        final store = _RecordingStore(failures: 1);
+        final store = _RecordingStore(failures: 1)
+          ..values['token'] = '[REDACTED]';
         final session = PersistedSessionProvider(<String, Object?>{
           'token': 'abc',
         }, store: store);
@@ -204,6 +231,12 @@ void main() {
         session.clear();
         await session.settled;
         expect(session.takeFailure(), isNotNull);
+        expect(session.read('token'), isNull);
+        expect(
+          store.values['token'],
+          '[REDACTED]',
+          reason: 'the rejected tombstone never reached the store',
+        );
 
         session.clear();
         await session.settled;
@@ -211,8 +244,9 @@ void main() {
         expect(session.takeFailure(), isNull);
         expect(
           store.writes.where((write) => write.$1 == 'token'),
-          hasLength(2),
+          <(String, Object?)>[('token', null), ('token', null)],
         );
+        expect(store.values['token'], isNull);
       },
     );
 
@@ -225,6 +259,7 @@ void main() {
       );
 
       session.write('token', 'abc');
+      await store.entered; // the write is inside the store, held by the gate
       session.clear();
       gate.complete();
       await session.settled;
