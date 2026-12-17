@@ -22,9 +22,15 @@
 #   6. strips `dependency_overrides:` path entries that resolve OUTSIDE the
 #      member repo (sibling checkouts are a dev-only surface — #2097).
 #
-# Per repo it also ensures PUBLISH.md documents the mono-version + README
-# install-guide policy, and (unless --no-commit) commits the result on the
-# current branch. No PRs are opened — the fleet pushes straight to master.
+# Per repo it also:
+#   - regenerates every committed api.txt golden (zci api-golden write) after
+#     the version/constraint rewrite and before the commit, so the bump commit
+#     carries the goldens the new version implies; a golden that cannot be
+#     regenerated fails the repo and nothing is committed for it,
+#   - ensures PUBLISH.md documents the mono-version + README install-guide
+#     policy,
+#   - and (unless --no-commit) commits the result on the current branch.
+# No PRs are opened — the fleet pushes straight to master.
 #
 # Excluded from the fleet (review clones / sandboxes / demos / standalone
 # products):
@@ -479,8 +485,8 @@ version_const_value() { # the declared value, either quote style
          -e "s/^const String version = [\"']\([^\"']*\)[\"'].*/\1/p" "$1" | head -1 || true
 }
 
-update_version_const() {
-  local repo_root="$1"
+update_version_const() { # REPO_ROOT [VALUE] — VALUE defaults to $VERSION
+  local repo_root="$1" value="${2:-$VERSION}"
   local file="$repo_root/lib/src/version.dart"
   local tmp="$file.tmp"
   [ -f "$file" ] || return 0
@@ -497,8 +503,8 @@ update_version_const() {
   # are already committed by then) and must not leave the temp file behind.
   # Both emitted shapes are stamped in place (zuraffa#2481); the typed form
   # keeps its `String` so the file stays the shape the emitter wrote.
-  if ! sed -E -e "s/^const version = ('[^']*'|\"[^\"]*\")/const version = '$VERSION'/" \
-              -e "s/^const String version = ('[^']*'|\"[^\"]*\")/const String version = '$VERSION'/" \
+  if ! sed -E -e "s/^const version = ('[^']*'|\"[^\"]*\")/const version = '$value'/" \
+              -e "s/^const String version = ('[^']*'|\"[^\"]*\")/const String version = '$value'/" \
       "$file" > "$tmp"; then
     rm -f "$tmp"
     echo -e "  ${RED}could not write $tmp${NC}" >&2
@@ -762,6 +768,98 @@ collect_siblings() {
   done
 }
 
+# --- api.txt goldens ---------------------------------------------------------
+# A family bump rewrites exactly the lines an api golden records as resolution
+# data: the `environment:`/`dependencies:` blocks api_summary opens it with and
+# every ` (^x.y.z)` annotation on a cross-package type. Left stale, every
+# consumer's `api` job reds on the next run. `zci api-golden` is the supported
+# writer (zuraffa_ci#70): it regenerates through api_summary and grades the API
+# contract after normalizing those lines away, so a bump-only golden is
+# distinguishable from a real API change.
+
+declares_dep() { # DIR DEP
+  grep -qE "^[[:space:]]*$2:" "$1/pubspec.yaml" 2>/dev/null \
+    || grep -qE "^[[:space:]]*$2:" "$1/pubspec.lock" 2>/dev/null
+}
+
+zci_bin() { # the globally activated zci: on PATH, or in the pub cache bin
+  if command -v zci >/dev/null 2>&1; then command -v zci; return 0; fi
+  local bin="${PUB_CACHE:-$HOME/.pub-cache}/bin/zci"
+  [ -x "$bin" ] && { printf '%s\n' "$bin"; return 0; }
+  return 1
+}
+
+api_golden_packages() { # REPO_ROOT -> package dirs carrying a TRACKED api.txt
+  # Existence on disk is not enough: an untracked local golden has no bump
+  # commit to ride in (`git add -u` never staged it), so failing the repo
+  # over one would block a release for a file the commit would not contain.
+  local repo_root="$1" rel dir
+  git -C "$repo_root" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
+  while IFS= read -r rel; do
+    dir="$(dirname "$rel")"
+    [ -f "$repo_root/$dir/api.txt" ] || continue
+    git -C "$repo_root" ls-files --error-unmatch -- "$dir/api.txt" >/dev/null 2>&1 \
+      && printf '%s\n' "$repo_root/$dir"
+  done < <(find_pkg_pubspecs "$repo_root" | sort -u)
+}
+
+# api_golden_run_dir PKG_DIR REPO_ROOT -> the directory `zci api-golden` runs
+# from. api_summary resolves from the invocation directory (zci's `root`), and
+# a repo may keep it in the package itself, at the root, or in a harness
+# (`tool/api_summary_gate`, `verification/`); `--package-path` then points back
+# at the golden's package. When zci is not globally activated, the same dir must
+# also declare zuraffa_ci for `dart run zuraffa_ci:zci`.
+api_golden_run_dir() {
+  local pkg_dir="$1" repo_root="$2" d p
+  local -a candidates=("$pkg_dir" "$repo_root")
+  local -A seen=()
+  # Sorted, and with the VCS/build trees pruned: unsorted `find` made the
+  # chosen resolver depend on traversal order when several directories declare
+  # api_summary, and `.git/objects` was walked to depth 4 once per golden.
+  while IFS= read -r p; do
+    candidates+=("$(dirname "$p")")
+  done < <(find "$repo_root" -maxdepth 4 \
+             \( -name .git -o -name .dart_tool -o -name build \) -prune -o \
+             -name pubspec.yaml -print 2>/dev/null | sort -u)
+  for d in "${candidates[@]}"; do
+    [ -n "${seen[$d]:-}" ] && continue
+    seen[$d]=1
+    declares_dep "$d" api_summary || continue
+    if zci_bin >/dev/null || declares_dep "$d" zuraffa_ci; then
+      printf '%s\n' "$d"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# update_api_goldens REPO_ROOT -> 1 when any committed golden could not be
+# regenerated. A failed golden fails its repo (repo_failed): a stale golden
+# must never ride into the bump commit.
+update_api_goldens() {
+  local repo_root="$1" pkg_dir run_dir rel_pkg zci_path failed=0
+  local -a zci_cmd
+  while IFS= read -r pkg_dir; do
+    if ! run_dir=$(api_golden_run_dir "$pkg_dir" "$repo_root"); then
+      echo -e "${RED}  no api_summary/zci resolver for $pkg_dir/api.txt${NC}" >&2
+      failed=1
+      continue
+    fi
+    if zci_path=$(zci_bin); then
+      zci_cmd=("$zci_path")
+    else
+      zci_cmd=(dart run zuraffa_ci:zci)
+    fi
+    rel_pkg=$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$pkg_dir" "$run_dir")
+    echo -e "  ${BLUE}api golden: ${pkg_dir#"$repo_root"/} (zci from $run_dir)${NC}"
+    if ! ( cd "$run_dir" && "${zci_cmd[@]}" api-golden write --package-path "$rel_pkg" ); then
+      echo -e "${RED}  api golden regeneration failed for $rel_pkg${NC}" >&2
+      failed=1
+    fi
+  done < <(api_golden_packages "$repo_root")
+  return "$failed"
+}
+
 for repo in "${FLEET_REPOS[@]}"; do
   repo_root="$DEV_ROOT/$repo"
   if [ ! -d "$repo_root/.git" ] && [ ! -f "$repo_root/pubspec.yaml" ]; then
@@ -844,6 +942,41 @@ for repo in "${FLEET_REPOS[@]}"; do
     done
   done < <(find_pkg_pubspecs "$repo_root")
 
+  # `lib/src/version.dart` is the running version every consumer's
+  # compatibility check reads (issue #2095) — stamp it with the pubspec so a
+  # fleet bump cannot ship the previous release's constant. Stamped BEFORE the
+  # api goldens: api.txt pins the constant as a declaration line, so a golden
+  # written first carries the OLD value while the commit ships the NEW one and
+  # scripts/check_api.sh reds on the next run (review of #2489).
+  version_before=""
+  if [ "$repo_failed" == "0" ]; then
+    version_before=$(version_const_value "$repo_root/lib/src/version.dart" 2>/dev/null || true)
+    update_version_const "$repo_root" || { FAILURES=$((FAILURES+1)); repo_failed=1; }
+  fi
+
+  # api.txt goldens ride in the SAME bump commit: the version/constraint
+  # rewrite above is exactly what makes them stale, and the commit block's
+  # `git add -u` stages them once they are written. A golden that cannot be
+  # regenerated fails the repo like a manifest failure (zuraffa_ci#70).
+  # Regenerated BEFORE the override strip: a member whose fleet constraint now
+  # points at an unpublished $VERSION resolves only through the sibling
+  # `path:` overrides the rewrite pass added (the same dev-mode mechanism that
+  # lets its pub get work), and the strip below removes them before the commit.
+  if [ "$repo_failed" == "0" ]; then
+    if ! update_api_goldens "$repo_root"; then
+      echo -e "${RED}  api golden update failed for $repo${NC}" >&2
+      FAILURES=$((FAILURES+1))
+      repo_failed=1
+      # Keep the documented failure state: a failed repo is left unstamped.
+      # The manifest rewrite stays for the operator to see; the constant goes
+      # back to its pre-bump value.
+      if [ -n "$version_before" ]; then
+        update_version_const "$repo_root" "$version_before" \
+          || echo -e "${YELLOW}  could not restore the version constant${NC}" >&2
+      fi
+    fi
+  fi
+
   # Sibling `path:` overrides resolve only where the sibling checkout exists
   # — strip them from every manifest this pass wrote (fleet packages AND
   # their example/examples apps) before anything is committed, or the
@@ -862,13 +995,14 @@ for repo in "${FLEET_REPOS[@]}"; do
   done < <(find_fleet_pubspecs "$repo_root")
 
   if [ "$repo_failed" == "1" ]; then
-    # Leave this repo exactly as the failure left it: no version stamp, no
-    # changelog, no commit. The alternative is a release whose core constant
-    # says the new version while the manifest still declares the old one —
-    # the drift #2095 was about, pointed the other way. An override that
-    # survived the strip is the same class of failure: the manifest would
-    # carry the sibling path into the commit (issue #2097).
-    echo -e "${RED}  manifest update failed — skipping version stamp and commit for $repo${NC}"
+    # Leave this repo exactly as the failure left it: no changelog, no
+    # commit. The alternative is a release whose core constant says the new
+    # version while the manifest still declares the old one — the drift #2095
+    # was about, pointed the other way. An override that survived the strip
+    # is the same class of failure: the manifest would carry the sibling path
+    # into the commit (issue #2097), and a stale api golden would red every
+    # consumer's api job.
+    echo -e "${RED}  update failed (manifest or api golden) — skipping commit for $repo${NC}"
     continue
   fi
 
@@ -880,12 +1014,6 @@ for repo in "${FLEET_REPOS[@]}"; do
 
   ensure_changelog "$repo_root/CHANGELOG.md" "$CHANGELOG_MSG"
   ensure_publish_policy "$repo_root/PUBLISH.md"
-  # `lib/src/version.dart` is the running version every consumer's
-  # compatibility check reads (issue #2095) — stamp it with the pubspec so a
-  # fleet bump cannot ship the previous release's constant. A failed write
-  # counts as a failure and does not abort the run (the repo stays stamped-
-  # less and the operator sees it in the tally).
-  update_version_const "$repo_root" || FAILURES=$((FAILURES+1))
 
   if [ "$DO_COMMIT" == "1" ] && [ -d "$repo_root/.git" ]; then
     ( cd "$repo_root"
