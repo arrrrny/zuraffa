@@ -417,6 +417,10 @@ final sample = await ProductMockJson.loadSampleProduct();
 analyze / test workflow plus the sharded 100% mutation gate
 (`zuraffa_mutation_gate`), replayable locally through `zuraffa_ci`.
 
+For the one-command path (`zci init`) and the whole local-CI story - exit
+codes, off-platform jobs, mutation adoption, hooks - read
+[`docs/local-ci-guide.md`](docs/local-ci-guide.md).
+
 ```sh
 templates/ci-app/scaffold.sh <app-dir>
 ```
