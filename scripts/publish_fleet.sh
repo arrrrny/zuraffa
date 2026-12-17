@@ -300,10 +300,15 @@ pub_has_version() {
 
 # The REAL gate: a throwaway consumer resolves pkg ^ver from pub.dev.
 pub_resolvable() {
-  local pkg="$1" ver="${2:-$VERSION}" tmp
+  local pkg="$1" ver="${2:-$VERSION}" tmp probe_name
+  # A Dart package name admits only [a-z0-9_]: a prerelease version keeps its
+  # hyphen otherwise (`8.0.0-dev.45`), and `dart pub get` then refuses the
+  # probe pubspec on every attempt (a v8-line publish waited out the whole
+  # 300-attempt loop before this was named).
+  probe_name="probe_${pkg}_$(printf '%s' "$ver" | tr '.-' '__')"
   tmp=$(mktemp -d)
   cat > "$tmp/pubspec.yaml" <<EOF2
-name: probe_${pkg}_${ver//./_}
+name: $probe_name
 environment:
   sdk: ^3.11.0
 dependencies:
