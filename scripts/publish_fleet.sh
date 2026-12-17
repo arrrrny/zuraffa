@@ -152,6 +152,8 @@ zuraffa_storage|zuraffa_storage|pubspec.yaml
 zuraffa_subscriptions|zuraffa_subscriptions|packages/zuraffa_subscriptions/pubspec.yaml
 zuraffa_tui|zuraffa_tui|pubspec.yaml
 zuraffa_ui|zuraffa_ui|pubspec.yaml
+zuraffa_ast|zuraffa_ui|packages/zuraffa_ast/pubspec.yaml
+zuraffa_ui_testing|zuraffa_ui|packages/zuraffa_ui_testing/pubspec.yaml
 vendure|zuraffa_vendure|pubspec.yaml
 EOF
 )
@@ -169,6 +171,8 @@ zuraffa_agent_ios|zuraffa_agent_platform_interface
 zuraffa_agent_macos|zuraffa_agent
 zuraffa_agent_macos|zuraffa_agent_platform_interface
 zuraffa_agent_platform_interface|zuraffa_agent
+zuraffa_ast|zuraffa_core
+zuraffa_ast|zuraffa_flutter
 zuraffa_auth|zuraffa_core
 zuraffa_auth|zuraffa_session
 zuraffa_auth_android|zuraffa_auth
@@ -305,8 +309,13 @@ zuraffa_storage|zuraffa_core
 zuraffa_storage|zuraffa_minio
 zuraffa_subscriptions|zuraffa_core
 zuraffa_tui|zuraffa_core
+zuraffa_ui|zuraffa_ast
 zuraffa_ui|zuraffa_core
 zuraffa_ui|zuraffa_flutter
+zuraffa_ui|zuraffa_ui_testing
+zuraffa_ui_testing|zuraffa_core
+zuraffa_ui_testing|zuraffa_flutter
+zuraffa_ui_testing|zuraffa_ui
 EOF
 )
 
