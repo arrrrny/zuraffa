@@ -42,12 +42,25 @@ if [ -f "$pkg/api_broken" ]; then
 fi
 name=$(sed -n 's/^name: *//p' "$pkg/pubspec.yaml" | head -1)
 ver=$(sed -n 's/^version: *//p' "$pkg/pubspec.yaml" | head -1)
-golden=$(printf 'environment:\n  sdk: ^3.13.0\n\ndependencies:\n  zuraffa: ^%s\n\nclass %sAdapter extends Base (^%s) {\n}\n' "$ver" "$name" "$ver")
+# api.txt pins lib/src/version.dart as a declaration line, like the real
+# golden: one regenerated before the bump stamps it carries the OLD constant
+# and reds the api gate on the next run.
+vconst=""
+if [ -f "$pkg/lib/src/version.dart" ]; then
+  vconst=$(sed -n -E "s/^const (String )?version = ['\"]([^'\"]*)['\"].*/\2/p" "$pkg/lib/src/version.dart" | head -1)
+fi
+golden() {
+  printf 'environment:\n  sdk: ^3.13.0\n\ndependencies:\n  zuraffa: ^%s\n\n' "$ver"
+  if [ -n "$vconst" ]; then
+    printf "  packageVersion (static const getter: String = '%s')\n" "$vconst"
+  fi
+  printf 'class %sAdapter extends Base (^%s) {\n}\n' "$name" "$ver"
+}
 if [ "$write" = 1 ]; then
-  printf '%s\n' "$golden" > "$pkg/api.txt"
+  golden > "$pkg/api.txt"
 else
   [ -n "$out" ] || { echo "stub dart: --output required" >&2; exit 2; }
-  printf '%s\n' "$golden" > "$out"
+  golden > "$out"
 fi
 ''';
 
@@ -152,13 +165,14 @@ void main() {
   };
 
   // The api_summary golden shape, shared with the dart stub.
-  String goldenFor(String name, String version) =>
+  String goldenFor(String name, String version, {String? versionConst}) =>
       'environment:\n'
       '  sdk: ^3.13.0\n'
       '\n'
       'dependencies:\n'
       '  zuraffa: ^$version\n'
       '\n'
+      '${versionConst == null ? '' : "  packageVersion (static const getter: String = '$versionConst')\n"}'
       'class ${name}Adapter extends Base (^$version) {\n'
       '}\n';
 
@@ -167,73 +181,144 @@ void main() {
     String name, {
     String version = '8.0.0-dev.40',
     bool broken = false,
+    bool apiSummary = true,
+    bool versionFile = false,
   }) {
     dir.createSync(recursive: true);
     File('${dir.path}/pubspec.yaml').writeAsStringSync(
       'name: $name\n'
       'version: $version\n'
-      'dev_dependencies:\n'
-      '  api_summary: 1.3.1\n',
+      '${apiSummary ? 'dev_dependencies:\n  api_summary: 1.3.1\n' : ''}',
     );
+    if (versionFile) {
+      Directory('${dir.path}/lib/src').createSync(recursive: true);
+      File('${dir.path}/lib/src/version.dart')
+          .writeAsStringSync("const version = '$version';\n");
+    }
     final golden = File('${dir.path}/api.txt')
-      ..writeAsStringSync(goldenFor(name, version));
+      ..writeAsStringSync(
+        goldenFor(name, version, versionConst: versionFile ? version : null),
+      );
     if (broken) File('${dir.path}/api_broken').writeAsStringSync('');
     return golden;
   }
 
+  Future<void> gitInit(Directory repo) async {
+    for (final args in [
+      ['init', '-q'],
+      ['config', 'user.email', 'test@example.com'],
+      ['config', 'user.name', 'Test'],
+      ['add', '-A'],
+      ['commit', '-q', '-m', 'fixture'],
+    ]) {
+      final run = await Process.run('git', args, workingDirectory: repo.path);
+      expect(run.exitCode, 0, reason: '${run.stdout}${run.stderr}');
+    }
+  }
+
   test(
-    'regenerates every committed api.txt in the bump and leaves zero drift',
+    'regenerates every tracked api.txt in the bump and commits zero drift',
     () async {
       final dev = devRoot();
       final repo = Directory('${dev.path}/zuraffa')
         ..createSync(recursive: true);
-      packageFixture(repo, 'zuraffa');
+      // The root golden resolves through a harness, like the real repo's
+      // tool/api_summary_gate: neither package declares api_summary itself.
+      packageFixture(repo, 'zuraffa', apiSummary: false, versionFile: true);
       packageFixture(
         Directory('${repo.path}/packages/adapter'),
         'zuraffa_adapter',
+        apiSummary: false,
       );
+      final gate = Directory('${repo.path}/tool/api_summary_gate')
+        ..createSync(recursive: true);
+      File('${gate.path}/pubspec.yaml').writeAsStringSync(
+        'name: api_summary_gate\n'
+        'dependencies:\n'
+        '  api_summary: 1.3.1\n',
+      );
+      await gitInit(repo);
 
-      final log = '${root.path}/zci.log';
-      final result = await Process.run(
-        'bash',
-        ['scripts/update_fleet.sh', '8.0.0-dev.44', '--no-commit'],
-        workingDirectory: Directory.current.path,
-        environment: childEnv(devRootPath: dev.path, extra: {'ZCI_LOG': log}),
+      // A local untracked golden has no bump commit to ride in: it must be
+      // ignored even when its resolver would fail the whole repo.
+      final untracked = packageFixture(
+        Directory('${repo.path}/packages/local_only'),
+        'zuraffa_local_only',
+        apiSummary: false,
+        broken: true,
       );
-      final output = '${result.stdout}${result.stderr}';
-      expect(result.exitCode, 0, reason: output);
-
-      // Both packages were regenerated by ONE bump, through zci.
-      final invocations = File(log).readAsStringSync();
-      expect(
-        'api-golden write --package-path .'.allMatches(invocations).length,
-        2,
-        reason: invocations,
-      );
+      final untrackedBefore = untracked.readAsStringSync();
 
       final packages = {
         repo: 'zuraffa',
         Directory('${repo.path}/packages/adapter'): 'zuraffa_adapter',
       };
-      for (final entry in packages.entries) {
-        final pkg = entry.key;
+      final before = {
+        for (final pkg in packages.keys)
+          pkg: File('${pkg.path}/api.txt').readAsStringSync(),
+      };
+
+      final log = '${root.path}/zci.log';
+      final result = await Process.run(
+        'bash',
+        ['scripts/update_fleet.sh', '8.0.0-dev.44'],
+        workingDirectory: Directory.current.path,
+        environment: childEnv(devRootPath: dev.path, extra: {'ZCI_LOG': log}),
+      );
+      final output = '${result.stdout}${result.stderr}';
+      expect(result.exitCode, 0, reason: output);
+      expect(
+        output,
+        isNot(contains('api golden regeneration failed')),
+        reason: output,
+      );
+
+      // Both tracked goldens were regenerated by ONE bump through the
+      // harness resolver: --package-path is relative to tool/api_summary_gate,
+      // never `.` (which would mean the resolver was mislocated).
+      final invocations = File(log)
+          .readAsStringSync()
+          .trim()
+          .split('\n')
+          .where((line) => line.isNotEmpty)
+          .toList();
+      expect(
+        invocations.where(
+          (line) => line == 'api-golden write --package-path ../..',
+        ),
+        hasLength(1),
+        reason: invocations.join('\n'),
+      );
+      expect(
+        invocations.where(
+          (line) =>
+              line == 'api-golden write --package-path ../../packages/adapter',
+        ),
+        hasLength(1),
+        reason: invocations.join('\n'),
+      );
+
+      // The untracked golden was neither regenerated nor touched.
+      expect(untracked.readAsStringSync(), untrackedBefore);
+
+      for (final pkg in packages.keys) {
         final golden = File('${pkg.path}/api.txt').readAsStringSync();
         expect(golden, contains('8.0.0-dev.44'), reason: golden);
         expect(golden, isNot(contains('8.0.0-dev.40')), reason: golden);
 
         // The golden changed ONLY by the version-only lines the bump
         // rewrote: no declaration drift was smuggled in.
-        final before = goldenFor(entry.value, '8.0.0-dev.40').split('\n');
+        final beforeLines = before[pkg]!.split('\n');
         final after = golden.split('\n');
-        expect(after.length, before.length, reason: golden);
-        for (var i = 0; i < before.length; i++) {
-          if (before[i] == after[i]) continue;
+        expect(after.length, beforeLines.length, reason: golden);
+        for (var i = 0; i < beforeLines.length; i++) {
+          if (beforeLines[i] == after[i]) continue;
           expect(
             after[i],
-            before[i].replaceAll('8.0.0-dev.40', '8.0.0-dev.44'),
+            beforeLines[i].replaceAll('8.0.0-dev.40', '8.0.0-dev.44'),
             reason:
                 'line $i drifted beyond the version: '
-                '${before[i]} -> ${after[i]}',
+                '${beforeLines[i]} -> ${after[i]}',
           );
         }
 
@@ -246,6 +331,29 @@ void main() {
         );
         expect(check.exitCode, 0, reason: '${check.stdout}${check.stderr}');
       }
+
+      // The goldens rode the bump commit: one commit on top of the fixture,
+      // and every regenerated golden plus the stamped constant is committed.
+      final gitLog = await Process.run('git', [
+        'log',
+        '--format=%s',
+      ], workingDirectory: repo.path);
+      final subjects = '${gitLog.stdout}'.trim().split('\n');
+      expect(subjects, hasLength(2), reason: subjects.join('\n'));
+      expect(subjects.first, contains('mono-version'), reason: subjects.first);
+      final status = await Process.run('git', [
+        'status',
+        '--porcelain',
+        '--',
+        'api.txt',
+        'packages/adapter/api.txt',
+        'lib/src/version.dart',
+      ], workingDirectory: repo.path);
+      expect('${status.stdout}'.trim(), isEmpty, reason: '${status.stdout}');
+      expect(
+        File('${repo.path}/lib/src/version.dart').readAsStringSync(),
+        contains('8.0.0-dev.44'),
+      );
     },
   );
 
@@ -255,7 +363,7 @@ void main() {
       final dev = devRoot();
       final repo = Directory('${dev.path}/zuraffa')
         ..createSync(recursive: true);
-      packageFixture(repo, 'zuraffa');
+      packageFixture(repo, 'zuraffa', versionFile: true);
       final brokenGolden = packageFixture(
         Directory('${repo.path}/packages/broken'),
         'zuraffa_broken',
@@ -266,18 +374,7 @@ void main() {
       // A commit-able fixture: the bump's commit block only runs in a git
       // repo with an initial commit, so the assertion below can tell
       // "nothing committed" from "nothing tracked".
-      for (final args in [
-        ['init', '-q'],
-        ['config', 'user.email', 'test@example.com'],
-        ['config', 'user.name', 'Test'],
-        ['add', '-A'],
-        ['commit', '-q', '-m', 'fixture'],
-      ]) {
-        final run = await Process.run('git', [
-          ...args,
-        ], workingDirectory: repo.path);
-        expect(run.exitCode, 0, reason: '${run.stdout}${run.stderr}');
-      }
+      await gitInit(repo);
 
       final result = await Process.run(
         'bash',
@@ -299,17 +396,30 @@ void main() {
 
       final log = await Process.run('git', [
         'log',
-        '--oneline',
+        '--format=%s',
       ], workingDirectory: repo.path);
+      final subjects = '${log.stdout}'
+          .trim()
+          .split('\n')
+          .where((line) => line.isNotEmpty)
+          .toList();
       expect(
-        '${log.stdout}'.trim().split('\n').length,
-        1,
+        subjects,
+        hasLength(1),
         reason:
             'a bump commit was created despite the failed golden: '
             '${log.stdout}',
       );
+      expect(subjects.single, contains('fixture'));
+      expect(subjects.single, isNot(contains('mono-version')));
       // The failed golden was never rewritten and never committed.
       expect(brokenGolden.readAsStringSync(), brokenBefore);
+      // The failed repo is left unstamped: the constant went back to its
+      // pre-bump value after the golden failure.
+      expect(
+        File('${repo.path}/lib/src/version.dart').readAsStringSync(),
+        contains('8.0.0-dev.40'),
+      );
     },
   );
 }
