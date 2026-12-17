@@ -5,7 +5,8 @@ A Zuraffa app's CI is one pinned caller of a reusable workflow, and
 GitHub gate are the same file by construction: the adapter parses the
 repository's GitHub workflows at run time, expands the job graph, and runs the
 same commands in the same working directories - so a green local run means
-the commands CI will run already passed, with no GitHub Actions budget spent.
+the commands CI will run on this OS already passed, with no GitHub Actions
+budget spent.
 
 `zuraffa_ci` installs two entrypoints that share one dispatcher:
 `local_ci` and `zci`.
@@ -65,7 +66,7 @@ The reusable workflows live in `arrrrny/zuraffa_ci/.github/workflows/`.
 ./scripts/local_ci.sh --json   # the machine-readable report
 ```
 
-Useful flags (all on `zci`/`local_ci`/`zci app-gate`):
+Useful flags (on `zci`/`local_ci`):
 
 - `--diff-only [--before <commit>]` - grade only the files the diff touches.
 - `--merge-with origin/master` - run against the merged result in a throwaway worktree.
@@ -122,7 +123,9 @@ zci hooks install     # status / uninstall / run also exist; --force to replace
 ```
 
 The pre-commit hook runs the staged format/analyze plus the manifest
-contract; the pre-push hook runs the stacked-PR integrity guard.
+contract; the pre-push hook runs the stacked-PR integrity guard, then the
+full local gate (`exec sh scripts/local_ci.sh`). The `zci hooks install`
+stub is the integrity-only path (`zci hooks run pre-push`).
 
 ## Beyond the gate
 

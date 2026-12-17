@@ -27,4 +27,4 @@
 ---
 
 _Documentation auto-generated and maintained by the `/docs` skill_
-_Last updated: 2026-11-11_
+_Last updated: 2026-12-17_
