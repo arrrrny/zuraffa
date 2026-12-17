@@ -20,9 +20,15 @@
 #   6. strips `dependency_overrides:` path entries that resolve OUTSIDE the
 #      member repo (sibling checkouts are a dev-only surface — #2097).
 #
-# Per repo it also ensures PUBLISH.md documents the mono-version + README
-# install-guide policy, and (unless --no-commit) commits the result on the
-# current branch. No PRs are opened — the fleet pushes straight to master.
+# Per repo it also:
+#   - regenerates every committed api.txt golden (zci api-golden write) after
+#     the version/constraint rewrite and before the commit, so the bump commit
+#     carries the goldens the new version implies; a golden that cannot be
+#     regenerated fails the repo and nothing is committed for it,
+#   - ensures PUBLISH.md documents the mono-version + README install-guide
+#     policy,
+#   - and (unless --no-commit) commits the result on the current branch.
+# No PRs are opened — the fleet pushes straight to master.
 #
 # Excluded from the fleet (review clones / sandboxes / demos / standalone
 # products):
@@ -758,6 +764,88 @@ collect_siblings() {
   done
 }
 
+# --- api.txt goldens ---------------------------------------------------------
+# A family bump rewrites exactly the lines an api golden records as resolution
+# data: the `environment:`/`dependencies:` blocks api_summary opens it with and
+# every ` (^x.y.z)` annotation on a cross-package type. Left stale, every
+# consumer's `api` job reds on the next run. `zci api-golden` is the supported
+# writer (zuraffa_ci#70): it regenerates through api_summary and grades the API
+# contract after normalizing those lines away, so a bump-only golden is
+# distinguishable from a real API change.
+
+declares_dep() { # DIR DEP
+  grep -qE "^[[:space:]]*$2:" "$1/pubspec.yaml" 2>/dev/null \
+    || grep -qE "^[[:space:]]*$2:" "$1/pubspec.lock" 2>/dev/null
+}
+
+zci_bin() { # the globally activated zci: on PATH, or in the pub cache bin
+  if command -v zci >/dev/null 2>&1; then command -v zci; return 0; fi
+  local bin="${PUB_CACHE:-$HOME/.pub-cache}/bin/zci"
+  [ -x "$bin" ] && { printf '%s\n' "$bin"; return 0; }
+  return 1
+}
+
+api_golden_packages() { # REPO_ROOT -> package dirs carrying a committed api.txt
+  local repo_root="$1" rel
+  while IFS= read -r rel; do
+    [ -f "$repo_root/$(dirname "$rel")/api.txt" ] \
+      && printf '%s\n' "$(dirname "$repo_root/$rel")"
+  done < <(find_pkg_pubspecs "$repo_root")
+}
+
+# api_golden_run_dir PKG_DIR REPO_ROOT -> the directory `zci api-golden` runs
+# from. api_summary resolves from the invocation directory (zci's `root`), and
+# a repo may keep it in the package itself, at the root, or in a harness
+# (`tool/api_summary_gate`, `verification/`); `--package-path` then points back
+# at the golden's package. When zci is not globally activated, the same dir must
+# also declare zuraffa_ci for `dart run zuraffa_ci:zci`.
+api_golden_run_dir() {
+  local pkg_dir="$1" repo_root="$2" d p
+  local -a candidates=("$pkg_dir" "$repo_root")
+  local -A seen=()
+  while IFS= read -r p; do
+    candidates+=("$(dirname "$p")")
+  done < <(find "$repo_root" -maxdepth 4 -name pubspec.yaml \
+             -not -path '*/.dart_tool/*' -not -path '*/build/*' 2>/dev/null)
+  for d in "${candidates[@]}"; do
+    [ -n "${seen[$d]:-}" ] && continue
+    seen[$d]=1
+    declares_dep "$d" api_summary || continue
+    if zci_bin >/dev/null || declares_dep "$d" zuraffa_ci; then
+      printf '%s\n' "$d"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# update_api_goldens REPO_ROOT -> 1 when any committed golden could not be
+# regenerated. A failed golden fails its repo (repo_failed): a stale golden
+# must never ride into the bump commit.
+update_api_goldens() {
+  local repo_root="$1" pkg_dir run_dir rel_pkg zci_path failed=0
+  local -a zci_cmd
+  while IFS= read -r pkg_dir; do
+    if ! run_dir=$(api_golden_run_dir "$pkg_dir" "$repo_root"); then
+      echo -e "${RED}  no api_summary/zci resolver for $pkg_dir/api.txt${NC}" >&2
+      failed=1
+      continue
+    fi
+    if zci_path=$(zci_bin); then
+      zci_cmd=("$zci_path")
+    else
+      zci_cmd=(dart run zuraffa_ci:zci)
+    fi
+    rel_pkg=$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$pkg_dir" "$run_dir")
+    echo -e "  ${BLUE}api golden: ${pkg_dir#"$repo_root"/} (zci from $run_dir)${NC}"
+    if ! ( cd "$run_dir" && "${zci_cmd[@]}" api-golden write --package-path "$rel_pkg" ); then
+      echo -e "${RED}  api golden regeneration failed for $rel_pkg${NC}" >&2
+      failed=1
+    fi
+  done < <(api_golden_packages "$repo_root")
+  return "$failed"
+}
+
 for repo in "${FLEET_REPOS[@]}"; do
   repo_root="$DEV_ROOT/$repo"
   if [ ! -d "$repo_root/.git" ] && [ ! -f "$repo_root/pubspec.yaml" ]; then
@@ -851,14 +939,27 @@ for repo in "${FLEET_REPOS[@]}"; do
     check_outside_overrides "$repo_root/$rel" "$repo_root" || repo_failed=1
   done < <(find_fleet_pubspecs "$repo_root")
 
+  # api.txt goldens ride in the SAME bump commit: the version/constraint
+  # rewrite above is exactly what makes them stale, and the commit block's
+  # `git add -u` stages them once they are written. A golden that cannot be
+  # regenerated fails the repo like a manifest failure (zuraffa_ci#70).
+  if [ "$repo_failed" == "0" ]; then
+    update_api_goldens "$repo_root" || {
+      echo -e "${RED}  api golden update failed for $repo${NC}" >&2
+      FAILURES=$((FAILURES+1))
+      repo_failed=1
+    }
+  fi
+
   if [ "$repo_failed" == "1" ]; then
     # Leave this repo exactly as the failure left it: no version stamp, no
     # changelog, no commit. The alternative is a release whose core constant
     # says the new version while the manifest still declares the old one —
     # the drift #2095 was about, pointed the other way. An override that
     # survived the strip is the same class of failure: the manifest would
-    # carry the sibling path into the commit (issue #2097).
-    echo -e "${RED}  manifest update failed — skipping version stamp and commit for $repo${NC}"
+    # carry the sibling path into the commit (issue #2097), and a stale api
+    # golden would red every consumer's api job.
+    echo -e "${RED}  update failed (manifest or api golden) — skipping version stamp and commit for $repo${NC}"
     continue
   fi
 
