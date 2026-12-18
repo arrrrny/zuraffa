@@ -500,56 +500,40 @@ extension TestBuilderEntity on TestBuilder {
     _ => true,
   };
 
-  /// Builds the `Throwing{Entity}DataSource` method overrides. Every datasource
-  /// method throws, giving the failure-path test a repository that always fails.
-  /// All eight canonical signatures are overridden so the class satisfies
-  /// `implements {Entity}DataSource` for any entity regardless of which subset
-  /// of methods its use case actually exercises.
+  /// Builds the `Throwing{Entity}DataSource` members.
   ///
-  /// No `@override`: the set is a superset of what any given generated
-  /// interface declares, and `@override` on a member the interface does not
-  /// carry is `override_on_non_overriding_member`. An implementing member
-  /// needs no annotation; a non-overriding one must not have one.
+  /// The fake mirrors the datasource interface exactly: the members come from
+  /// [DataSourceInterfaceBuilder.plannedMembers], the same derivation the
+  /// interface file itself is written from. A method the interface does not
+  /// declare can therefore never appear here, and no signature can drift (the
+  /// old fixed eight-method superset declared `toggle`/`watch`/`watchList` on
+  /// an interface that had dropped them, and its `delete` returned
+  /// `Future<Map<String, dynamic>>` against the interface's `Future<void>`).
+  /// Every member throws, giving the failure-path test a datasource that
+  /// always fails.
   List<Method> _throwingDataSourceMethods(GeneratorConfig config) {
-    final e = config.name;
-    final id = config.idFieldType;
-    final patch = '${e}Patch';
-    final self = 'Throwing${e}DataSource';
-
-    Method make(String name, String ret, List<(String, String)> params) =>
-        Method(
-          (b) => b
-            ..name = name
-            ..returns = refer(ret)
-            ..requiredParameters.addAll(
-              params.map(
-                (p) => Parameter(
-                  (pm) => pm
-                    ..name = p.$1
-                    ..type = refer(p.$2),
-                ),
-              ),
-            )
-            ..body = refer('throw').call([
-              refer('Exception').call([literalString('$self.$name')]),
-            ]).statement,
-        );
-
+    final self = 'Throwing${config.name}DataSource';
     return [
-      make('get', 'Future<$e>', [('params', 'QueryParams<$e>')]),
-      make('getList', 'Future<List<$e>>', [('params', 'ListQueryParams<$e>')]),
-      make('create', 'Future<$e>', [('entity', e)]),
-      make('update', 'Future<$e>', [('params', 'UpdateParams<$id, $patch>')]),
-      make('toggle', 'Future<$e>', [('params', toggleParamsType(e, id))]),
-      make('delete', 'Future<Map<String, dynamic>>', [
-        ('params', 'DeleteParams<$id>'),
-      ]),
-      make('watch', 'Stream<$e>', [('params', 'QueryParams<$e>')]),
-      make('watchList', 'Stream<List<$e>>', [
-        ('params', 'ListQueryParams<$e>'),
-      ]),
+      for (final member in DataSourceInterfaceBuilder.plannedMembers(config))
+        _throwingMember(member, self),
     ];
   }
+
+  /// [member] carrying its exact signature and a throwing body.
+  Method _throwingMember(Method member, String self) => Method((b) {
+    b
+      ..name = member.name
+      ..type = member.type
+      ..modifier = member.modifier
+      ..returns = member.returns
+      ..lambda = false
+      ..body = refer('throw').call([
+        refer('Exception').call([literalString('$self.${member.name}')]),
+      ]).statement;
+    b.requiredParameters.addAll(member.requiredParameters);
+    b.optionalParameters.addAll(member.optionalParameters);
+    b.types.addAll(member.types);
+  });
 
   /// Builds the two test cases (success + failure) for a single use case method
   /// using only native mocks — no `when`/`verify`/`registerFallbackValue`.

@@ -292,5 +292,102 @@ abstract class SampleRepository {
         }
       },
     );
+
+    // #2498: the Throwing fake must mirror the datasource interface the same
+    // config generates. It used to declare a fixed eight-method superset:
+    // toggle/watch/watchList were emitted on an interface that had dropped
+    // them, and delete returned Future<Map<String, dynamic>> against the
+    // interface's Future<void> (an invalid_override, not just noise).
+    test(
+      '#2498 throwing fake mirrors exactly the declared interface',
+      () async {
+        await writeEntityFixture('get');
+        await writeSource(
+          'data/datasources/product/product_datasource.dart',
+          '''
+abstract class ProductDataSource {
+  Future<Product> get(QueryParams<Product> params);
+  Future<List<Product>> getList(ListQueryParams<Product> params);
+  Future<Product> create(Product product);
+  Future<Product> update(UpdateParams<String, ProductPatch> params);
+  Future<void> delete(DeleteParams<String> params);
+}
+''',
+        );
+
+        final generated = await builder.generateForMethod(
+          GeneratorConfig(
+            name: 'Product',
+            repo: 'Product',
+            idField: 'uuid',
+            idFieldType: 'String',
+            queryField: 'active',
+            queryFieldType: 'bool',
+            methods: const ['get', 'getList', 'create', 'update', 'delete'],
+            outputDir: outputDir,
+          ),
+          'get',
+        );
+        final content = generated.content!;
+        final fake = content.substring(
+          content.indexOf('class ThrowingProductDataSource'),
+          content.indexOf('void main()'),
+        );
+
+        for (final method in ['get', 'getList', 'create', 'update', 'delete']) {
+          expect(fake, contains('$method('), reason: '$method is declared');
+        }
+        for (final method in ['toggle', 'watch', 'watchList', 'list']) {
+          expect(
+            fake,
+            isNot(contains('$method(')),
+            reason: '$method is not on the interface',
+          );
+        }
+        // Signature parity, not only name parity: the interface's delete is
+        // Future<void>, so the fake's must be too.
+        expect(fake, contains('Future<void> delete('));
+        expect(fake, isNot(contains('Future<Map<String, dynamic>> delete(')));
+      },
+    );
+
+    test(
+      '#2498 an interface method absent from the old superset is emitted',
+      () async {
+        await writeEntityFixture('get');
+        await writeSource(
+          'data/datasources/product/product_datasource.dart',
+          '''
+abstract class ProductDataSource {
+  Future<Product> get(QueryParams<Product> params);
+  Future<List<Product>> list(NoParams params);
+}
+''',
+        );
+
+        final generated = await builder.generateForMethod(
+          GeneratorConfig(
+            name: 'Product',
+            repo: 'Product',
+            idField: 'uuid',
+            idFieldType: 'String',
+            queryField: 'active',
+            queryFieldType: 'bool',
+            methods: const ['get', 'list'],
+            outputDir: outputDir,
+          ),
+          'get',
+        );
+        final content = generated.content!;
+        final fake = content.substring(
+          content.indexOf('class ThrowingProductDataSource'),
+          content.indexOf('void main()'),
+        );
+
+        expect(fake, contains('Future<List<Product>> list(NoParams params)'));
+        expect(fake, isNot(contains('toggle(')));
+        expect(fake, isNot(contains('watchList(')));
+      },
+    );
   });
 }
