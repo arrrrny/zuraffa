@@ -28,7 +28,8 @@ zci version --satisfies '^1.1.0'   # exit 0 satisfied, 1 not, 2 usage
 
 ```sh
 cd my_app
-zci init --profile app --ref <sha-or-tag>
+zci init --profile app --ref <sha-or-tag>              # the smallest gated set
+zci init --profile app --ref <sha-or-tag> --mutation   # plus a seeded mutation-scope.xml
 ```
 
 `init` never guesses the workflow ref: pass `--ref`, or export
@@ -97,7 +98,8 @@ step that needs the other OS's tooling fails honestly instead of being skipped.
 
 Two prerequisites: `zuraffa_mutation_gate` in `dev_dependencies` (every
 command below runs through it), and a `mutation-scope.xml` -
-`zci init --mutation` seeds one with `zmutation_gate init`.
+`zci init --ref <sha-or-tag> --mutation` seeds one with `zmutation_gate init`
+(the ref is required here too unless `ZCI_WORKFLOW_REF` is set).
 
 A source not listed in `mutation-scope.xml` is not mutated - the sweep never
 sees it. Widen the scope one file at a time, only when its sweep is clean:
