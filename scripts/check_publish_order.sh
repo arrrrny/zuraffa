@@ -81,8 +81,12 @@ fi
 # temp dir is removed either way.
 resolvable() {
   local pkg="$1" ver="$2" tmp code
-  tmp="$(mktemp -d)"
-  cat > "$tmp/pubspec.yaml" <<EOF
+  # This runs as an `if` condition, where `set -e` is suspended: a failed
+  # setup must return failure HERE, or an empty $tmp turns `cd ""` into a
+  # no-op and a successful `dart pub get` in the caller's checkout would
+  # report the package resolvable without probing it.
+  tmp="$(mktemp -d)" || return 1
+  if ! cat > "$tmp/pubspec.yaml" <<EOF
 name: zuraffa_publish_order_probe
 publish_to: none
 environment:
@@ -90,6 +94,10 @@ environment:
 dependencies:
   $pkg: $ver
 EOF
+  then
+    rm -rf "$tmp"
+    return 1
+  fi
   ( cd "$tmp" && PUB_HOSTED_URL="$REGISTRY" dart pub get --no-precompile >/dev/null 2>&1 )
   code=$?
   rm -rf "$tmp"

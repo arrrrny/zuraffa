@@ -67,12 +67,15 @@ void main() {
     String resolvable = '',
     String? probeLog,
     String? liveRegistry,
+    String? tmpdir,
+    String? cwd,
   }) => Process.run(
     'bash',
     [script, ...args],
+    workingDirectory: cwd,
     environment: {
       'PATH': '${bin.path}:/usr/bin:/bin',
-      'TMPDIR': root.path,
+      'TMPDIR': tmpdir ?? root.path,
       'STUB_RESOLVABLE': resolvable,
       if (probeLog != null) 'PROBE_LOG': probeLog,
       if (liveRegistry != null) 'STUB_LIVE_REGISTRY': liveRegistry,
@@ -151,6 +154,26 @@ void main() {
       liveRegistry: 'http://localhost:8080',
     );
     expect(result.exitCode, 1);
+    expect(result.stderr, contains('not resolvable'));
+  });
+
+  // `resolvable` runs as an `if` condition, where `set -e` is suspended: a
+  // failed probe setup must fail CLOSED. An empty $tmp used to leave `cd ""`
+  // a no-op, so `dart pub get` ran in the caller's checkout and could report
+  // both stops resolvable without probing either. The cwd here is such a
+  // checkout: its pubspec resolves under the stub, so the old code passed.
+  test('fails closed when the probe temp dir cannot be created', () async {
+    final decoy = Directory('${root.path}/decoy')..createSync();
+    File('${decoy.path}/pubspec.yaml')
+        .writeAsStringSync('dependencies:\n  zuraffa_core: 8.0.0-dev.49\n');
+    final result = await run(
+      ['8.0.0-dev.49'],
+      resolvable: 'zuraffa_core@8.0.0-dev.49 zuraffa_codegen@8.0.0-dev.49',
+      tmpdir: '${root.path}/missing',
+      cwd: decoy.path,
+    );
+    expect(result.exitCode, 1);
+    expect(result.stderr, contains('zuraffa_core 8.0.0-dev.49'));
     expect(result.stderr, contains('not resolvable'));
   });
 
