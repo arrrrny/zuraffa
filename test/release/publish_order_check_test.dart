@@ -7,24 +7,38 @@
 //
 // Graded black-box: the script runs against a stub `dart` on PATH, so no
 // test touches pub.dev, the network or a real checkout.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
 
 // Answers `dart pub get` from STUB_RESOLVABLE (space-separated
 // `<pkg>@<version>` entries), and records the probe in PROBE_LOG so a test
-// can assert the chain is walked in train order.
+// can assert the chain is walked in train order. An exact constraint resolves
+// only the same version; a caret resolves any version of the same major (pub's
+// ^ semantics), so a missing release masked by its successor is reproducible.
+// STUB_LIVE_REGISTRY, when set, is the only registry the stub can reach.
 const _fakeDart = r'''#!/usr/bin/env bash
 if [ "$1 $2" != "pub get" ]; then
   echo "stub dart: unsupported: $*" >&2
   exit 2
 fi
+if [ -n "${STUB_LIVE_REGISTRY:-}" ] && [ "${PUB_HOSTED_URL:-}" != "$STUB_LIVE_REGISTRY" ]; then
+  echo "stub dart: registry ${PUB_HOSTED_URL:-<unset>} is unreachable" >&2
+  exit 1
+fi
 dep="$(sed -n '/^dependencies:/,$ p' pubspec.yaml \
-  | sed -n 's/^  \([a-z_][a-z_0-9]*\): \^\?\([^ ]*\)$/\1@\2/p' | head -1)"
+  | sed -n 's/^  \([a-z_][a-z_0-9]*\): \([^ ]*\)$/\1@\2/p' | head -1)"
 if [ -n "${PROBE_LOG:-}" ]; then printf '%s\n' "$dep" >> "$PROBE_LOG"; fi
-case " ${STUB_RESOLVABLE:-} " in
-  *" $dep "*) exit 0 ;;
-esac
+pkg="${dep%@*}"; want="${dep#*@}"
+for entry in ${STUB_RESOLVABLE:-}; do
+  [ "${entry%@*}" = "$pkg" ] || continue
+  got="${entry#*@}"
+  [ "$got" = "$want" ] && exit 0
+  case "$want" in
+    ^*) base="${want#^}"; [ "${got%%.*}" = "${base%%.*}" ] && exit 0 ;;
+  esac
+done
 echo "Because $dep doesn't exist, version solving failed." >&2
 exit 1
 ''';
@@ -52,6 +66,7 @@ void main() {
     List<String> args, {
     String resolvable = '',
     String? probeLog,
+    String? liveRegistry,
   }) => Process.run(
     'bash',
     [script, ...args],
@@ -60,6 +75,7 @@ void main() {
       'TMPDIR': root.path,
       'STUB_RESOLVABLE': resolvable,
       if (probeLog != null) 'PROBE_LOG': probeLog,
+      if (liveRegistry != null) 'STUB_LIVE_REGISTRY': liveRegistry,
     },
   );
 
@@ -88,6 +104,14 @@ void main() {
     expect(result.stderr, contains('zuraffa_codegen 8.0.0-dev.49'));
   });
 
+  test('refuses when only a NEWER version of a stop is live', () async {
+    final result = await run([
+      '8.0.0-dev.49',
+    ], resolvable: 'zuraffa_core@8.0.0-dev.50 zuraffa_codegen@8.0.0-dev.50');
+    expect(result.exitCode, 1);
+    expect(result.stderr, contains('zuraffa_core 8.0.0-dev.49'));
+  });
+
   test('probes the chain in train order, core before codegen', () async {
     final log = '${root.path}/probe.log';
     final result = await run(
@@ -109,6 +133,54 @@ void main() {
       'zuraffa_core',
     ], resolvable: 'zuraffa_core@8.0.0-dev.49');
     expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+  });
+
+  test('--registry is the registry the probe resolves against', () async {
+    final result = await run(
+      ['8.0.0-dev.49', '--registry', 'http://localhost:8080'],
+      resolvable: 'zuraffa_core@8.0.0-dev.49 zuraffa_codegen@8.0.0-dev.49',
+      liveRegistry: 'http://localhost:8080',
+    );
+    expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+  });
+
+  test('a --registry that is not live fails the probe', () async {
+    final result = await run(
+      ['8.0.0-dev.49', '--registry', 'http://dead.invalid'],
+      resolvable: 'zuraffa_core@8.0.0-dev.49 zuraffa_codegen@8.0.0-dev.49',
+      liveRegistry: 'http://localhost:8080',
+    );
+    expect(result.exitCode, 1);
+    expect(result.stderr, contains('not resolvable'));
+  });
+
+  // The header calls release-train.json the authority for the order; the
+  // default chain must be its pre-zuraffa prefix, or a stop inserted upstream
+  // is silently skipped by the guard.
+  test('the default chain is the train stops before zuraffa', () {
+    final manifest = jsonDecode(
+      File('release-train.json').readAsStringSync(),
+    ) as Map<String, Object?>;
+    final stops = [
+      for (final stop in manifest['stops'] as List)
+        (stop as Map<String, Object?>)['repo'] as String,
+    ];
+    final prefix = stops.takeWhile((repo) => repo != 'zuraffa').join(',');
+    final script = File('scripts/check_publish_order.sh').readAsStringSync();
+    final match = RegExp(
+      r'^DEFAULT_CHAIN="([^"]+)"',
+      multiLine: true,
+    ).firstMatch(script);
+    expect(
+      match,
+      isNotNull,
+      reason: 'no DEFAULT_CHAIN in scripts/check_publish_order.sh',
+    );
+    expect(
+      match!.group(1),
+      prefix,
+      reason: 'DEFAULT_CHAIN drifted from release-train.json',
+    );
   });
 
   test('a missing version is a usage error', () async {

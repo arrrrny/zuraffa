@@ -74,9 +74,11 @@ if ! [[ "$VERSION" =~ ^$SEMVER$ ]]; then
   exit 2
 fi
 
-# resolvable PKG VERSION -- a throwaway probe resolves `^VERSION` from the
-# registry. The probe is private: no archive is downloaded into the caller's
-# tree, and the temp dir is removed either way.
+# resolvable PKG VERSION -- a throwaway probe resolves exactly VERSION from
+# the registry. A caret would accept any LATER version, so a missing release
+# could pass on its successor; the handoff this guards is same-version. The
+# probe is private: no archive is downloaded into the caller's tree, and the
+# temp dir is removed either way.
 resolvable() {
   local pkg="$1" ver="$2" tmp code
   tmp="$(mktemp -d)"
@@ -86,9 +88,9 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  $pkg: ^$ver
+  $pkg: $ver
 EOF
-  ( cd "$tmp" && dart pub get --no-precompile >/dev/null 2>&1 )
+  ( cd "$tmp" && PUB_HOSTED_URL="$REGISTRY" dart pub get --no-precompile >/dev/null 2>&1 )
   code=$?
   rm -rf "$tmp"
   return $code
