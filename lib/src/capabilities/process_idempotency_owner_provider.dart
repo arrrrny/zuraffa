@@ -12,6 +12,13 @@ import 'package:zuraffa_core/zuraffa_core.dart';
 /// so it must be stable for the process's whole life and distinct
 /// across processes; pass [ownerId] to override it in tests.
 ///
+/// The boot id is resolved by ONE ladder (procfs, the macOS boot
+/// session UUID, then a single per-isolate fallback) shared with
+/// every other consumer of this capability in the same isolate,
+/// so two derivations cannot disagree on a host without procfs.
+/// [resolveBootId] is that ladder with its platform inputs
+/// injectable, so a test exercises every branch on any host.
+///
 /// VM-only: reads `dart:io` ([Platform], [pid], [File]), so a web
 /// build cannot compile this provider; keep it out of a web
 /// manifest's capability list.
@@ -22,14 +29,83 @@ final class ProcessIdempotencyOwnerProvider implements IdempotencyOwnerService {
   @override
   final String ownerId;
 
+  /// The ONE per-isolate identity for a host whose kernel boot
+  /// id is unreadable.
+  ///
+  /// Wall-clock derived, so it is a single static final: static
+  /// state is per-isolate, so two resolutions in one isolate
+  /// must agree, or a lease taken under the first is never
+  /// recognized under the second. Two isolates of one process
+  /// may derive different fallbacks; a durable lease is scoped
+  /// to the isolate that takes it.
   static final String _fallbackBootId = DateTime.now().microsecondsSinceEpoch
       .toRadixString(16);
 
   static String _bootId() {
-    final procBootId = File('/proc/sys/kernel/random/boot_id');
-    if (procBootId.existsSync()) {
-      return procBootId.readAsStringSync().trim();
+    final isLinux = Platform.isLinux || Platform.isAndroid;
+    final isMacOS = Platform.isMacOS;
+    return resolveBootId(
+      isLinux: isLinux,
+      isMacOS: isMacOS,
+      procBootId: isLinux ? _readProcBootId() : null,
+    );
+  }
+
+  /// The boot identity ladder: procfs, the macOS boot session UUID,
+  /// then the one per-isolate [_fallbackBootId].
+  ///
+  /// [isLinux], [isMacOS], [procBootId] and [sysctl] are the
+  /// testable seam: production passes the real platform and kernel
+  /// reads, and a test drives every branch (including the macOS
+  /// `sysctl` probe) on any host.
+  static String resolveBootId({
+    required bool isLinux,
+    required bool isMacOS,
+    String? procBootId,
+    String? Function(String executable, List<String> arguments)? sysctl,
+  }) {
+    if (isLinux && procBootId != null && procBootId.isNotEmpty) {
+      return procBootId;
+    }
+    if (isMacOS) {
+      final macOSBootId = _macOsBootId(sysctl);
+      if (macOSBootId != null) {
+        return macOSBootId;
+      }
     }
     return _fallbackBootId;
+  }
+
+  static String? _readProcBootId() {
+    final procBootId = File('/proc/sys/kernel/random/boot_id');
+    if (!procBootId.existsSync()) {
+      return null;
+    }
+    try {
+      final id = procBootId.readAsStringSync().trim();
+      return id.isEmpty ? null : id;
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  static String? _macOsBootId(
+    String? Function(String executable, List<String> arguments)? sysctl,
+  ) {
+    try {
+      final raw = (sysctl ?? _runSysctl)('sysctl', <String>[
+        '-n',
+        'kern.bootsessionuuid',
+      ]);
+      final id = raw?.trim() ?? '';
+      return id.isEmpty ? null : id;
+    } on ProcessException {
+      return null;
+    }
+  }
+
+  static String? _runSysctl(String executable, List<String> arguments) {
+    final result = Process.runSync(executable, arguments);
+    return result.exitCode == 0 ? result.stdout as String : null;
   }
 }

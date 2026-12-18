@@ -1510,6 +1510,7 @@ package:zuraffa/zuraffa.dart:
     decide (getter: AppFailure? Function(I, ZfaContext))
     intercept (method: Future<Result<O, AppFailure>> Function(I, ZfaContext, Future<Result<O, AppFailure>> Function(I, ZfaContext)))
   ProcessIdempotencyOwnerProvider (class extends Object implements IdempotencyOwnerService, final):
+    resolveBootId (static method: String Function({required bool isLinux, required bool isMacOS, String? procBootId, String? Function(String, List<String>)? sysctl}))
     new (constructor: ProcessIdempotencyOwnerProvider Function({String? ownerId}))
     ownerId (getter: String)
   RandomIdService (class extends Object, abstract):
@@ -5107,7 +5108,7 @@ package:http/src/client.dart (^1.2.0):
   Client (referenced)
 package:sqlite3/src/ffi/api.dart (^3.0.0):
   Database (referenced)
-package:zorphy_annotation/src/archetype_bases.dart (^3.9.5):
+package:zorphy_annotation/src/archetype_bases.dart (^3.9.6):
   ZorphyBoundedWireEncodable (see above)
   ZorphyEntityBase (see above)
   ZorphyIntentBase (see above)
@@ -5116,36 +5117,36 @@ package:zorphy_annotation/src/archetype_bases.dart (^3.9.5):
   ZorphyUnionBase (referenced)
   ZorphyValueBase (referenced)
   ZorphyWireEncodable (referenced)
-package:zorphy_annotation/src/archetypes.dart (^3.9.5):
+package:zorphy_annotation/src/archetypes.dart (^3.9.6):
   ZorphyEntity (see above)
   ZorphyIntent (see above)
   ZorphyState (see above)
-package:zorphy_annotation/src/boundary.dart (^3.9.5):
+package:zorphy_annotation/src/boundary.dart (^3.9.6):
   BoundaryErr (see above)
   BoundaryOk (see above)
   FieldViolation (see above)
   ZorphyBoundaryResult (see above)
-package:zorphy_annotation/src/lens.dart (^3.9.5):
+package:zorphy_annotation/src/lens.dart (^3.9.6):
   ZorphyLens (see above)
-package:zorphy_annotation/src/patch.dart (^3.9.5):
+package:zorphy_annotation/src/patch.dart (^3.9.6):
   ListPatchDelta (referenced)
   MapPatchDelta (referenced)
   PatchValue (see above)
   ZorphyPatch (see above)
-package:zorphy_annotation/src/patch_wire.dart (^3.9.5):
+package:zorphy_annotation/src/patch_wire.dart (^3.9.6):
   ZorphyPatchWire (see above)
-package:zorphy_annotation/src/query/field.dart (^3.9.5):
+package:zorphy_annotation/src/query/field.dart (^3.9.6):
   Field (referenced)
-package:zorphy_annotation/src/zorphy_entity_descriptor.dart (^3.9.5):
+package:zorphy_annotation/src/zorphy_entity_descriptor.dart (^3.9.6):
   ZorphyEntityDescriptor (see above)
   ZorphyTypeDescriptor (referenced)
-package:zorphy_annotation/src/zorphy_field.dart (^3.9.5):
+package:zorphy_annotation/src/zorphy_field.dart (^3.9.6):
   ZorphyField (referenced)
   ZorphyIndex (referenced)
-package:zorphy_annotation/src/zorphy_query_predicates.dart (^3.9.5):
+package:zorphy_annotation/src/zorphy_query_predicates.dart (^3.9.6):
   ZorphyFilter (see above)
   ZorphySort (referenced)
-package:zorphy_annotation/src/zorphy_wire_mode.dart (^3.9.5):
+package:zorphy_annotation/src/zorphy_wire_mode.dart (^3.9.6):
   ZorphyWireMode (see above)
 package:zuraffa_core/src/durable/cache/cache_policy.dart (^8.0.0-dev.45):
   $CacheFirstPolicy (see above)
