@@ -21,6 +21,18 @@ void main() {
     expect(InMemorySessionProvider().read('k'), isNull);
     expect(ProcessIdempotencyOwnerProvider().ownerId, isNotEmpty);
     expect(
+      ProcessIdempotencyOwnerProvider.resolveBootId(
+        isLinux: false,
+        isMacOS: true,
+        sysctl: (executable, arguments) {
+          expect(executable, 'sysctl');
+          expect(arguments, <String>['-n', 'kern.bootsessionuuid']);
+          return 'mac-boot';
+        },
+      ),
+      'mac-boot',
+    );
+    expect(
       InMemoryKeyValueStoreProvider().watch('k'),
       isA<ZfaSignal<Object?>>(),
     );

@@ -30,6 +30,16 @@
 # publishes against. `self-host verify --strict` is byte-identical against the
 # committed facade with it.
 #
+# Raised dev.45 -> dev.49 for arrrrny/zuraffa#2479: dev.49 is the release that
+# carries the single process-identity source (arrrrny/zuraffa_codegen#877,
+# merged as #886): the bootstrap consumes
+# `ProcessIdempotencyOwnerProvider().ownerId` instead of re-deriving a boot id,
+# so the owner equality holds on every host (the provider is the only
+# `/proc/sys/kernel/random/boot_id` reader left) and the macOS `sysctl` path is
+# a testable seam (`resolveBootId`, exercised by the emitted smoke test)
+# instead of a skip. `self-host verify --strict` is byte-identical against the
+# committed facade with it.
+#
 # Hosted on purpose — never a path override (CI has no sibling checkouts).
 # Never a runtime dependency of anything: it exists so the release gate in
 # `test/release/self_host_byte_determinism_test.dart` has a resolver.
@@ -38,4 +48,4 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen: 8.0.0-dev.45
+  zuraffa_codegen: 8.0.0-dev.49

@@ -9,6 +9,8 @@ import 'package:zorphy_annotation/zorphy_annotation.dart';
 import 'package:zuraffa_core/durable.dart';
 import 'package:zuraffa_core/runtime.dart';
 
+import '../capabilities/process_idempotency_owner_provider.dart'
+    show ProcessIdempotencyOwnerProvider;
 import '../infrastructure/durable/jsonl_durable_storage.dart';
 import '../infrastructure/durable/sqlite_durable_storage.dart';
 import 'zfa_container.dart' show ZfaContainer;
@@ -195,7 +197,9 @@ final class ZuraffaBootstrap {
     }
     final startedModules = <ZfaModule>[];
     try {
-      final owner = _ProcessOwner(ownerId ?? _processOwnerId());
+      final owner = _ProcessOwner(
+        ownerId ?? ProcessIdempotencyOwnerProvider().ownerId,
+      );
       final taskRegistry = ZfaTaskRegistry();
       final taskRunner = ZfaTaskRunner(
         storage: taskStorage,
@@ -625,52 +629,6 @@ final class _ProcessOwner implements IdempotencyOwnerService {
 
   @override
   final String ownerId;
-}
-
-String _processOwnerId() {
-  return '${Platform.localHostname}-$pid-${_bootId()}';
-}
-
-String? _cachedBootId;
-String _bootId() {
-  final cached = _cachedBootId;
-  if (cached != null) {
-    return cached;
-  }
-  return _cachedBootId = _readBootId();
-}
-
-String _readBootId() {
-  if (Platform.isLinux || Platform.isAndroid) {
-    final boot = File('/proc/sys/kernel/random/boot_id');
-    if (boot.existsSync()) {
-      try {
-        final id = boot.readAsStringSync().trim();
-        if (id.isNotEmpty) {
-          return id;
-        }
-      } on FileSystemException {
-        // procfs masked/unreadable: use the boot-unique fallback below.
-      }
-    }
-  }
-  if (Platform.isMacOS) {
-    try {
-      final result = Process.runSync('sysctl', <String>[
-        '-n',
-        'kern.bootsessionuuid',
-      ]);
-      if (result.exitCode == 0) {
-        final id = (result.stdout as String).trim();
-        if (id.isNotEmpty) {
-          return id;
-        }
-      }
-    } on ProcessException {
-      // sysctl unavailable/sandboxed: use the fallback below.
-    }
-  }
-  return DateTime.now().microsecondsSinceEpoch.toRadixString(16);
 }
 
 /// What one [ZuraffaBootstrap.run] recovered, in typed rows.
