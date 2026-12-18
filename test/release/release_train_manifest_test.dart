@@ -70,4 +70,36 @@ void main() {
           'EDGES',
     );
   });
+
+  // Issue #2500: the 8.0.0-dev.49 line published zuraffa_core LAST, so the
+  // three Layer packages have their own order pin: the kernel, then the
+  // emitter, then the facade. A manifest reorder that breaks it is exactly
+  // the .49 incident, and it must fail here, not in a live publish.
+  test('the three Layer stops publish in order: core, codegen, zuraffa', () {
+    int at(String repo) => stops.indexOf(repo);
+    expect(at('zuraffa_core'), lessThan(at('zuraffa_codegen')));
+    expect(at('zuraffa_codegen'), lessThan(at('zuraffa')));
+  });
+
+  // The doc's order line is what an operator copies into a manual publish
+  // (the .49 order came from one). It must be the manifest order, or the
+  // manifest's authority is split in two.
+  test(
+    'the order documented in docs/release-train.md is the manifest order',
+    () {
+      final lines = const LineSplitter().convert(
+        File('docs/release-train.md').readAsStringSync(),
+      );
+      final documented = lines
+          .where((line) => line.startsWith('zuraffa_core -> '))
+          .map((line) => line.split('->').map((s) => s.trim()).toList())
+          .toList();
+      expect(
+        documented,
+        isNotEmpty,
+        reason: 'docs/release-train.md has no `zuraffa_core -> ...` order line',
+      );
+      expect(documented.first, stops);
+    },
+  );
 }

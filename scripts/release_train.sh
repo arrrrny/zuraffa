@@ -66,6 +66,12 @@ ENVIRONMENT="${ENVIRONMENT:-staging}"
 FROM=""
 STOP_AFTER=""
 ONLY=()
+# A scalar, not `${ONLY[@]+set}`: an empty array expands to ZERO words, so
+# `[ "${ONLY[@]+set}" = set ]` became `[ = set ]` and bash printed
+# `[: =: unary operator expected` once per stop on every run without
+# `--only`. The flag is also bash-3.2-safe, where ONLY=() stays unset
+# (issue #2500).
+ONLY_SEEN=0
 DRY_RUN=0
 SKIP_MANUAL=0
 NO_WAIT=0
@@ -99,6 +105,7 @@ while [ $# -gt 0 ]; do
       for part in "${only_parts[@]}"; do
         [ -n "$part" ] && ONLY+=("$part")
       done
+      ONLY_SEEN=1
       shift 2 ;;
     --dry-run)         DRY_RUN=1; shift ;;
     --skip-manual)     SKIP_MANUAL=1; shift ;;
@@ -224,7 +231,7 @@ END=$((${#REPOS[@]} - 1))
 
 SELECTED=()
 for ((i = START; i <= END; i++)); do
-  if [ "${ONLY[@]+set}" = set ]; then
+  if [ "$ONLY_SEEN" = 1 ]; then
     match=0
     for name in ${ONLY[@]+"${ONLY[@]}"}; do [ "${REPOS[$i]}" = "$name" ] && match=1; done
     [ "$match" -eq 1 ] || continue

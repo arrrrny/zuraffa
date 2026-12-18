@@ -78,7 +78,10 @@ every repo, which is exactly what a single-package fix must not do.
 - **Post-publish (dev mode)**: `./scripts/restore_dev.sh` — rewrites core
   repo `dependency_overrides` back to local path deps (zorphy etc.).
 - **Legacy core-only**: `./scripts/publish.sh <version>` — publishes only the
-  core `zuraffa` package; aborts if dev-mode path deps are present.
+  core `zuraffa` package; aborts if dev-mode path deps are present, and
+  refuses to publish before `zuraffa_core` and `zuraffa_codegen` are
+  resolvable at `<version>` on the registry (`scripts/check_publish_order.sh`
+  — the train order, issue #2500).
 - **Tag cleanup**: `./scripts/delete_tag.sh` if a tag was cut wrongly.
 
 ## Workflow

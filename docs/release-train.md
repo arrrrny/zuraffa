@@ -8,19 +8,19 @@ unification; builds on arrrrny/zorphy#1120's `sip_cli` + `hooksman` convention)
 The five framework repositories release as ONE line:
 
 ```
-zuraffa_core -> zuraffa_codegen -> zuraffa -> zuraffa_ui -> zuraffa_flutter
+zuraffa_core -> zuraffa_codegen -> zuraffa -> zuraffa_flutter -> zuraffa_ui
 ```
 
 The order is a topological claim, not a preference: a stop releases only
-after every stop it depends on. `scripts/publish_fleet.sh`'s EDGES (the
-legacy v7 cascade) declares `zuraffa_flutter|zuraffa_ui`, and the published
-7.x line carries the same edge (`zuraffa_flutter 7.6.1` depends on
-`zuraffa_ui ^7.6.1`), so `zuraffa_ui` precedes `zuraffa_flutter`. The current
-v8 checkouts declare no edge in either direction (`zuraffa_flutter` depends
-on `zuraffa`, `zuraffa_ui` on `zuraffa_core`), so the conservative order is
-valid for both graphs. `test/release/release_train_manifest_test.dart` grades
-the manifest against the fleet EDGES, so the two cannot silently diverge
-again.
+after every stop it depends on. `scripts/publish_fleet.sh`'s EDGES derives
+`zuraffa_ui|zuraffa_flutter` from the inventory pubspecs (`zuraffa_ui` composes
+`ZfaScope` and `ZuraffaAppRunner` from the facade, so it depends on
+`zuraffa_flutter`), so `zuraffa_flutter` precedes `zuraffa_ui`. The published
+7.x line carries the opposite edge (`zuraffa_flutter 7.6.1` depends on
+`zuraffa_ui ^7.6.1`) — the two lines genuinely differ, and the manifest is the
+v8 authority. `test/release/release_train_manifest_test.dart` grades the
+manifest against the fleet EDGES, and against this documented order, so the
+two cannot silently diverge again.
 
 Each repository used to own a different mechanism for that (a manual publish,
 `release.sh`, the legacy `publish_fleet.sh`, a self-host gate, a tag-triggered
@@ -44,8 +44,13 @@ invocation. `release-train.json` now declares the line in one place and
   selection, version parity, manual stops and stop-on-failure are graded
   without a publish, a sibling checkout or network access.
 - `test/release/release_train_manifest_test.dart` — the order guard: grades
-  `release-train.json` against `scripts/publish_fleet.sh`'s EDGES graph, so a
-  reorder that violates a declared dependency cannot land silently.
+  `release-train.json` against `scripts/publish_fleet.sh`'s EDGES graph and
+  against the order documented above, so a reorder that violates a declared
+  dependency cannot land silently.
+- `scripts/check_publish_order.sh` — the per-stop precondition (issue #2500):
+  every upstream stop must be resolvable on the registry at the same version
+  before `zuraffa` publishes. `scripts/publish.sh` runs it before it mutates
+  anything; `--skip` does not bypass it.
 
 ## Running it
 
@@ -69,28 +74,25 @@ Sibling checkouts are read from `--dev-root`, `$DEV_ROOT` or
 `$ZURAFFA_DEV_ROOT`, then `~/Developer`. The manifest's `${VERSION}`,
 `${ENVIRONMENT}` and `${DEV_ROOT}` are expanded by the train.
 
-## The current state (2026-12-15)
+## The current state (2026-12-18)
 
-The manifest is the unification seam, not the finished migration. Today:
-
-- `zuraffa_core`, `zuraffa_codegen`, `zuraffa` and `zuraffa_ui` are on different
-  `8.0.0-dev.N` versions, so the train's lockstep check fails until the line is
-  aligned. `scripts/update_fleet.sh <version>` cannot do it alone: it aligns
-  the package fleet (it accepts the `8.0.0-dev.N` prerelease line since
-  #2471), and its fleet list omits `zuraffa_core` and `zuraffa_codegen`.
-  Align the five checkouts at the train
-  version directly — set `version:` in each checkout's `pubspec.yaml` (and the
-  matching version constant, if the package carries one) to `8.0.0-dev.N`, then
-  read them back:
-
-  ```bash
-  for repo in zuraffa_core zuraffa_codegen zuraffa zuraffa_flutter zuraffa_ui; do
-    grep -H '^version:' "$DEV_ROOT/$repo/pubspec.yaml"
-  done
-  ```
-
-  In `zuraffa` itself `pubspec.yaml` and `lib/src/version.dart` are generator
-  output (AGENTS.md): align them through the codegen release, never by hand;
+- **Parity holds at `8.0.0-dev.49`**: `zuraffa_core`, `zuraffa_codegen`,
+  `zuraffa`, `zuraffa_flutter` and `zuraffa_ui` are all published at it
+  (pub.dev API; `zuraffa_codegen`'s `check_three_layer_version_sync.sh` is the
+  three-Layer cross-check).
+- **The .49 publishes were NOT in train order** (pub.dev `published`
+  timestamps): codegen 05:43Z -> ui 06:13Z -> zuraffa 06:26Z -> flutter
+  06:26Z -> **core 06:36Z (last)**. The order cannot be changed
+  retroactively, so the next train publish must run through
+  `scripts/release_train.sh`; `scripts/publish.sh` now refuses the zuraffa
+  stop until core and codegen are live at the same version
+  (`scripts/check_publish_order.sh`, issue #2500).
+- `scripts/update_fleet.sh 8.0.0-dev.49 --check` still reports drift in
+  sibling fleet repos (16 findings across six repos on 2026-12-18). Clearing
+  them is the fleet-wide release workflow in `PUBLISH.md`, not a change this
+  repository can carry; `update_fleet.sh`'s fleet list also omits
+  `zuraffa_core` and `zuraffa_codegen`, so their alignment is each
+  repository's task.
 - `zuraffa_flutter` and `zuraffa_ui` have no release script to call, so they are
   `manual` stops;
 - the v8 companion plugins (`zuraffa_observability`, `zuraffa_auth`, …) still

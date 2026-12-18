@@ -116,6 +116,10 @@ void main() {
     expect(ran(), isEmpty);
     expect(result.stdout, contains('would run'));
     expect(result.stdout, contains('zuraffa_core'));
+    // An empty ONLY=() must not leak a shell diagnostic into the dry run:
+    // `[ "${ONLY[@]+set}" = set ]` expands to `[ = set ]` and bash prints
+    // `[: =: unary operator expected` once per stop (issue #2500).
+    expect(result.stderr, isEmpty);
   });
 
   test('--dry-run needs neither checkouts nor an aligned version', () async {
