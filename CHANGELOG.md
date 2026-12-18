@@ -1,3 +1,8 @@
+## [8.0.0-dev.49] - 2026-12-18
+
+### Change
+- dev.49 fleet release
+
 ## [8.0.0-dev.48] - 2026-12-18
 
 ### Change
