@@ -2,8 +2,38 @@
 # Publish script for zuraffa — clones zuraffa-zed repo to update WASM extension
 set -e
 
-VERSION="$1"
-DESCRIPTION="${2:-Release $VERSION}"
+# `--skip` (or SKIP_LOCAL_CHECKS=1) bypasses the CHECK steps of this release —
+# the self-host regeneration gate and the zuraffa_flutter analyze — while every
+# precondition (clean tree, dev overrides reverted, resolvable upstream) still
+# holds. It exists for the development line, where a version has to ship to
+# unblock the next repo in the fleet train before its checks can even run; CI
+# still grades every commit. It is always printed as skipped, never implied.
+SKIP=false
+[ "${SKIP_LOCAL_CHECKS:-0}" = "1" ] && SKIP=true
+
+VERSION=""
+DESCRIPTION=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --skip) SKIP=true; shift ;;
+        --*)
+            echo "❌ Unknown option: $1" >&2
+            exit 2
+            ;;
+        *)
+            if [ -z "$VERSION" ]; then
+                VERSION="$1"
+            elif [ -z "$DESCRIPTION" ]; then
+                DESCRIPTION="$1"
+            else
+                echo "❌ Unexpected argument: $1" >&2
+                exit 2
+            fi
+            shift
+            ;;
+    esac
+done
+DESCRIPTION="${DESCRIPTION:-Release $VERSION}"
 
 if [ -z "$VERSION" ]; then echo "❌ Version required"; exit 1; fi
 
@@ -195,8 +225,13 @@ echo "   zuraffa-zed pinned to: $ZED_NEW_SHA"
 # Regenerate tracked outputs and refuse to publish stale generated code.
 # ============================================================
 echo "🧪 Checking generated outputs are fresh..."
-scripts/zfa self-host verify --zuraffa . --zuraffa-flutter ../zuraffa_flutter
-echo "✅ Generated outputs are fresh"
+if $SKIP; then
+    echo "  SKIPPED (--skip): scripts/zfa self-host verify --zuraffa . --zuraffa-flutter ../zuraffa_flutter"
+    echo "  WARNING (--skip): the generated outputs were not proven fresh; CI still grades every commit"
+else
+    scripts/zfa self-host verify --zuraffa . --zuraffa-flutter ../zuraffa_flutter
+    echo "✅ Generated outputs are fresh"
+fi
 
 # ============================================================
 # Step 4: Commit and push main repo (now includes correct submodule pointer)
@@ -308,8 +343,13 @@ PY
         exit 1
     }
 
-    echo "📦 Verifying zuraffa_flutter locally (pub get + analyze)..."
-    flutter pub get && flutter analyze --no-fatal-infos --no-fatal-warnings
+    if $SKIP; then
+        echo "  SKIPPED (--skip): flutter pub get && flutter analyze (zuraffa_flutter)"
+        flutter pub get >/dev/null 2>&1 || true
+    else
+        echo "📦 Verifying zuraffa_flutter locally (pub get + analyze)..."
+        flutter pub get && flutter analyze --no-fatal-infos --no-fatal-warnings
+    fi
 
     # Commit + tag + push the flutter package at the new version.
     git add pubspec.yaml CHANGELOG.md
