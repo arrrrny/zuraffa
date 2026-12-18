@@ -3,6 +3,7 @@
 ## Guides
 
 - [CLI Guide](CLI_GUIDE.md) - Every `zfa` command, flag, and workflow
+- [Local CI with zuraffa_ci](local-ci-guide.md) - Replay an app's GitHub CI on your machine: `zci init`, the adapter, exit codes, mutation and hooks
 - [Caching](CACHING.md) - Cache tiers, invalidation, and offline behavior
 - [Tunnel](tunnel.md) - `zfa tunnel`: wrap a local app port with a Cloudflare tunnel (quick/named/token modes, Access recipe, kill/restart semantics)
 - [Skill](SKILL.md) - Agent-facing skill definition for driving `zfa`
@@ -26,4 +27,4 @@
 ---
 
 _Documentation auto-generated and maintained by the `/docs` skill_
-_Last updated: 2026-11-11_
+_Last updated: 2026-12-17_
