@@ -8,7 +8,7 @@
 library;
 
 /// The package version of `zuraffa` (prerelease line `8.0.0-dev.N`).
-const String version = '8.0.0-dev.45';
+const String version = '8.0.0-dev.48';
 
 /// The same value under the name the rest of the fleet uses.
 const String packageVersion = version;
