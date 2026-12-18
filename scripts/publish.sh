@@ -63,6 +63,15 @@ if grep -qE '^[[:space:]]+path:[[:space:]]+\.\./zorphy' pubspec.yaml; then
     exit 1
 fi
 
+# ============================================================
+# Step 0b: Guard — train order. Every upstream stop must be live
+# on the registry at this version BEFORE the facade publishes.
+# 8.0.0-dev.49 went out with zuraffa_core LAST (issue #2500); that
+# order cannot be changed retroactively, so refuse the repeat.
+# `--skip` does NOT bypass this: it is a precondition, like Step 0.
+# ============================================================
+"$SCRIPT_DIR/check_publish_order.sh" "$VERSION"
+
 # ---- registry helpers (mirror the zikzak_inappwebview ordered-publish flow) ----
 # All checks resolve against $PUB_HOSTED_URL (pub.zuzu.dev), which is where the
 # packages are published and where the only configured pub token lives.
