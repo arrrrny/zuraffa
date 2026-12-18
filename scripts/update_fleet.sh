@@ -16,6 +16,8 @@
 #   3. ensures `dependency_overrides: xml: 7.1.0` (fleet-wide xml policy) —
 #      except on zuraffa itself, whose pubspec.yaml is GENERATOR OUTPUT and
 #      whose xml override is drift `zfa self-host verify --strict` reports,
+#      and on zuraffa_flutter, whose zero-override consumer smoke gate
+#      (tools/flutter_smoke_gate.sh) refuses any dependency_overrides,
 #   4. rewrites stale version constraints in README.md install guides
 #      (`zuraffa: ^old` and `<package>: ^old` install lines),
 #   5. prepends a CHANGELOG.md entry for the target version,
@@ -555,10 +557,9 @@ check_pubspec() {
   check_outside_overrides "$file" "$repo_root" || ok=1
   # xml override presence — workspace MEMBERS are exempt: a pub workspace
   # shares one resolution governed by the root, and pub rejects a member
-  # that overrides the same package its root overrides. zuraffa itself is
-  # exempt too: its pubspec.yaml is GENERATOR OUTPUT (AGENTS.md) and the
-  # dev-only xml override is drift `zfa self-host verify --strict` reports.
-  if [ "$name" == "zuraffa" ] || is_workspace_member "$file" "$repo_root"; then
+  # that overrides the same package its root overrides. zuraffa itself and
+  # zuraffa_flutter are exempt too (see xml_policy_exempt).
+  if xml_policy_exempt "$name" || is_workspace_member "$file" "$repo_root"; then
     return $ok
   fi
   if grep -q '^dependency_overrides:' "$file"; then
@@ -720,6 +721,23 @@ raise SystemExit(0 if member in entries else 1)
       return 0
     fi
   done < <(find "$repo_root" -maxdepth 2 -name pubspec.yaml -not -path '*/.dart_tool/*')
+  return 1
+}
+
+# xml_policy_exempt NAME — the packages the fleet xml override policy does
+# not apply to. Two deliberate exemptions:
+#   zuraffa         — its pubspec.yaml is GENERATOR OUTPUT (AGENTS.md) and the
+#                     dev-only xml override is drift `zfa self-host verify
+#                     --strict` reports.
+#   zuraffa_flutter — its zero-override consumer smoke gate
+#                     (tools/flutter_smoke_gate.sh, issue #30) refuses ANY
+#                     `dependency_overrides` in the repo pubspec, so an
+#                     alignment that writes one reds the gate on master
+#                     (issue #2490).
+xml_policy_exempt() {
+  case "$1" in
+    zuraffa|zuraffa_flutter) return 0 ;;
+  esac
   return 1
 }
 
@@ -902,10 +920,10 @@ for repo in "${FLEET_REPOS[@]}"; do
     if is_workspace_member "$file" "$repo_root"; then
       OVERRIDE_ARGS=()
     else
-      # zuraffa/pubspec.yaml is GENERATOR OUTPUT (AGENTS.md): the dev-only
-      # xml override is drift `zfa self-host verify --strict` reports, so the
-      # alignment must not re-add it (check mode skips it the same way).
-      if [ "$name" == "zuraffa" ]; then
+      # zuraffa/pubspec.yaml is GENERATOR OUTPUT (AGENTS.md) and
+      # zuraffa_flutter's smoke gate refuses overrides: neither gets the xml
+      # policy (check mode skips them the same way via xml_policy_exempt).
+      if xml_policy_exempt "$name"; then
         OVERRIDE_ARGS=()
       fi
       collect_siblings "$file" "$repo" || true
