@@ -83,22 +83,17 @@ class DataSourceInterfaceBuilder {
   static (String, String?, String?) _parseMethodShape(String token) =>
       MethodShapeParser.parseMethodShape(token);
 
-  Future<GeneratedFile> generate(GeneratorConfig config) async {
+  /// The interface members [config] declares.
+  ///
+  /// This is the single source of truth for the datasource surface: the
+  /// interface writes these members abstractly, and every consumer that must
+  /// mirror the interface (the generated test fakes) reads the same list
+  /// instead of keeping its own copy that can drift.
+  static List<Method> plannedMembers(GeneratorConfig config) {
     final entityName = config.repo != null
         ? config.repo!.replaceAll('Repository', '')
         : config.name;
-    final entitySnake = StringUtils.camelToSnake(entityName);
     final entityCamel = StringUtils.pascalToCamel(entityName);
-    final dataSourceName = '${entityName}DataSource';
-    final fileName = '${entitySnake}_datasource.dart';
-
-    final dataSourceDirPath = path.join(
-      outputDir,
-      'data',
-      'datasources',
-      entitySnake,
-    );
-    final filePath = path.join(dataSourceDirPath, fileName);
 
     final methods = <Method>[];
 
@@ -368,6 +363,27 @@ class DataSourceInterfaceBuilder {
           break;
       }
     }
+
+    return methods;
+  }
+
+  Future<GeneratedFile> generate(GeneratorConfig config) async {
+    final entityName = config.repo != null
+        ? config.repo!.replaceAll('Repository', '')
+        : config.name;
+    final entitySnake = StringUtils.camelToSnake(entityName);
+    final dataSourceName = '${entityName}DataSource';
+    final fileName = '${entitySnake}_datasource.dart';
+
+    final dataSourceDirPath = path.join(
+      outputDir,
+      'data',
+      'datasources',
+      entitySnake,
+    );
+    final filePath = path.join(dataSourceDirPath, fileName);
+
+    final methods = plannedMembers(config);
 
     // Issue #942: the datasource imports the entity file AND the
     // framework barrel unprefixed. When the entity's name matches a
