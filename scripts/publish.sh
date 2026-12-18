@@ -201,10 +201,21 @@ if [ -f CHANGELOG.md ]; then
     fi
 fi
 
-# Rebuild WASM binary
-echo "🔨 Rebuilding Zed extension WASM binary..."
-cargo build --target wasm32-wasip1 --release
-cp target/wasm32-wasip1/release/mcp_server_zuraffa.wasm extension.wasm
+# Rebuild WASM binary.
+#
+# This is the Zed extension's artifact, not a Dart package: it needs a rustc
+# that carries the wasm32-wasip1 target. A host without it (a Homebrew rustc,
+# say) used to fail the whole publish here, which blocked the Dart release for
+# an artifact that ships through the Zed extensions repository. Probe the
+# target and skip the rebuild with the reason instead.
+WASM_TARGET_DIR="$(rustc --print sysroot 2>/dev/null)/lib/rustlib/wasm32-wasip1"
+if [ -d "$WASM_TARGET_DIR" ]; then
+    echo "🔨 Rebuilding Zed extension WASM binary..."
+    cargo build --target wasm32-wasip1 --release
+    cp target/wasm32-wasip1/release/mcp_server_zuraffa.wasm extension.wasm
+else
+    echo "⏭️  SKIPPED: $WASM_TARGET_DIR is absent — run 'rustup target add wasm32-wasip1' to rebuild extension.wasm; it is unchanged"
+fi
 
 # Commit and push changes
 git add extension.toml Cargo.toml extension.wasm CHANGELOG.md
