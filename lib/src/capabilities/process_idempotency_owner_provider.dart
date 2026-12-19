@@ -24,7 +24,7 @@ import 'package:zuraffa_core/zuraffa_core.dart';
 /// manifest's capability list.
 final class ProcessIdempotencyOwnerProvider implements IdempotencyOwnerService {
   ProcessIdempotencyOwnerProvider({String? ownerId})
-    : ownerId = ownerId ?? '${Platform.localHostname}-$pid-${_bootId()}';
+    : ownerId = ownerId ?? '${Platform.localHostname}-$pid-$_cachedBootId';
 
   @override
   final String ownerId;
@@ -40,6 +40,15 @@ final class ProcessIdempotencyOwnerProvider implements IdempotencyOwnerService {
   /// to the isolate that takes it.
   static final String _fallbackBootId = DateTime.now().microsecondsSinceEpoch
       .toRadixString(16);
+
+  /// The ONE resolved boot id for this isolate.
+  ///
+  /// `sysctl` is a blocking subprocess and the boot session
+  /// UUID is constant for the process's lifetime, so the
+  /// default resolution runs at most once per isolate;
+  /// [resolveBootId] stays the pure, injectable ladder a test
+  /// drives directly.
+  static final String _cachedBootId = _bootId();
 
   static String _bootId() {
     final isLinux = Platform.isLinux || Platform.isAndroid;

@@ -55,7 +55,18 @@ final class ClockSchedulerProvider implements SchedulerService {
   }
 
   @override
-  Stream<DateTime> tick(Duration period) async* {
+  Stream<DateTime> tick(Duration period) {
+    if (period <= Duration.zero) {
+      throw ArgumentError.value(
+        period,
+        'period',
+        'must be greater than Duration.zero',
+      );
+    }
+    return _tick(period);
+  }
+
+  Stream<DateTime> _tick(Duration period) async* {
     while (true) {
       await _clock.sleep(period);
       yield _clock.now();

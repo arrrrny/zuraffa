@@ -181,6 +181,18 @@ void main() {
       expect(tick, DateTime.fromMillisecondsSinceEpoch(1000));
       expect(clock.sleeps.last, const Duration(seconds: 1));
     });
+
+    test('rejects a non-positive period synchronously', () {
+      final scheduler = ClockSchedulerProvider(_RecordingClock(1000));
+
+      // The guard runs before the generator: calling tick throws here, so no
+      // subscription can start an unbounded loop.
+      expect(() => scheduler.tick(Duration.zero), throwsArgumentError);
+      expect(
+        () => scheduler.tick(const Duration(seconds: -1)),
+        throwsArgumentError,
+      );
+    });
   });
 
   group('PersistedSessionProvider edge paths', () {
