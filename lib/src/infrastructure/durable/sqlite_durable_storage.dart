@@ -1240,10 +1240,23 @@ final class SqliteDurableStorage
       // make a live claim look dead. The answer carries the lock path, so a probe
       // can tell a claimant from an unrelated listener that reused the port of a
       // crashed holder: a bare connect proves a listener, not a claimant.
-      socket.listen((client) {
-        client.write(lockPath);
-        client.close();
-      });
+      socket.listen(
+        (client) {
+          try {
+            client.write(lockPath);
+          } on Object {
+            // The probe is already gone: there is no answer left to send.
+          }
+          // A probe that destroys its socket early fails this close in the
+          // background; ignoring that failure keeps it out of the zone as an
+          // unhandled async error.
+          client.close().ignore();
+        },
+        onError: (Object _) {
+          // A broken accepted connection says nothing about this owner and is
+          // never a reason to abort the claim.
+        },
+      );
       final token = File('$tokenPrefix${socket.port}');
       try {
         await token.create(exclusive: true);
@@ -1253,36 +1266,74 @@ final class SqliteDurableStorage
         continue;
       }
       var refused = false;
-      await for (final entity in File(lockPath).parent.list()) {
-        if (entity is! File) continue;
-        final path = entity.path;
-        if (!path.startsWith(tokenPrefix)) continue;
-        final port = int.tryParse(path.substring(tokenPrefix.length));
-        if (port == null || port == socket.port) continue;
-        if (!await _ownerAnswers(port, lockPath)) {
-          try {
-            await entity.delete();
-          } on FileSystemException {
-            // Another isolate reclaimed it first; the listing is the truth.
-          }
-          continue;
-        }
-        // A live rival. The OLDEST claim wins, so a simultaneous claim resolves
-        // to exactly one owner instead of every claimant backing off at once.
-        final rivalCreated = (await entity.stat()).modified;
-        final claimCreated = (await token.stat()).modified;
-        if (!rivalCreated.isAfter(claimCreated)) {
-          refused = true;
-          break;
-        }
-      }
-      if (!refused) return socket;
+      var acquired = false;
       try {
-        await token.delete();
-      } on FileSystemException {
-        // Already gone: nothing to release.
+        await for (final entity in File(lockPath).parent.list()) {
+          if (entity is! File) continue;
+          final path = entity.path;
+          if (!path.startsWith(tokenPrefix)) continue;
+          final port = int.tryParse(path.substring(tokenPrefix.length));
+          if (port == null || port == socket.port) continue;
+          if (!await _ownerAnswers(port, lockPath)) {
+            try {
+              await entity.delete();
+            } on FileSystemException {
+              // Another isolate reclaimed it first; the listing is the truth.
+            }
+            continue;
+          }
+          // A live rival. The OLDEST claim wins, so a simultaneous claim resolves
+          // to exactly one owner instead of every claimant backing off at once.
+          final FileStat rivalStat;
+          try {
+            rivalStat = await entity.stat();
+          } on FileSystemException {
+            // The rival token vanished between list() and stat(): it was
+            // reclaimed, so it is no longer a rival.
+            continue;
+          }
+          // A vanished path stats as notFound with an epoch timestamp, which
+          // would sort as the OLDEST claim: skip it instead of letting a ghost
+          // outrank a live claim.
+          if (rivalStat.type == FileSystemEntityType.notFound) continue;
+          final FileStat claimStat;
+          try {
+            claimStat = await token.stat();
+          } on FileSystemException {
+            // Our own token vanished: this claim was reclaimed, so it is no
+            // longer ours to keep.
+            refused = true;
+            break;
+          }
+          if (claimStat.type == FileSystemEntityType.notFound) {
+            refused = true;
+            break;
+          }
+          final rivalCreated = rivalStat.modified;
+          final claimCreated = claimStat.modified;
+          // Equal timestamps (one filesystem tick) break by port, ascending, so
+          // exactly one of two simultaneous claimants wins instead of both
+          // backing off.
+          final age = rivalCreated.compareTo(claimCreated);
+          if (age < 0 || (age == 0 && port < socket.port)) {
+            refused = true;
+            break;
+          }
+        }
+        acquired = !refused;
+      } finally {
+        if (!acquired) {
+          // Every path out of the scan releases this claim, so a rival that
+          // vanished mid-scan can never leak the token or the socket.
+          try {
+            await token.delete();
+          } on FileSystemException {
+            // Already gone: nothing to release.
+          }
+          await socket.close();
+        }
       }
-      await socket.close();
+      if (acquired) return socket;
       break;
     }
     throw AppFailure.storage(
@@ -1296,7 +1347,12 @@ final class SqliteDurableStorage
 
   static Future<bool> _ownerAnswers(int port, String identity) async {
     try {
-      final probe = await Socket.connect(InternetAddress.loopbackIPv4, port);
+      // Bounded: a stalled listener must never hang open() forever.
+      final probe = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        port,
+        timeout: const Duration(seconds: 2),
+      );
       try {
         final answer = await utf8
             .decodeStream(probe)
