@@ -118,6 +118,54 @@ void main() {
       },
     );
 
+    test('stops delivering patches once the context is cancelled', () async {
+      final cancellation = CancellationToken();
+      final link = IsolateZfaLinkAdapter<int>(
+        outgoing,
+        incoming,
+        decodeCounter,
+        context: ZfaContext.root(cancellation: cancellation),
+      );
+      final received = <ZorphyPatch<int>>[];
+      final done = Completer<void>();
+      final subscription = link.patches.listen(
+        (patch) => received.add(patch),
+        onDone: done.complete,
+      );
+
+      await link.send(CounterPatch(1));
+      await waitFor(() => received.isNotEmpty);
+
+      cancellation.cancel('link cancelled');
+      await done.future.timeout(const Duration(seconds: 5));
+
+      // A frame still reaches the delegate's inbox, but the cancelled adapter
+      // no longer forwards it.
+      outgoing.send(<String, Object?>{'value': 9});
+      await settleFor();
+      expect(valuesOf(received), <int>[1]);
+
+      await link.close();
+      await subscription.cancel();
+    });
+
+    test(
+      'patches on an already-cancelled context delivers nothing and ends',
+      () async {
+        final cancellation = CancellationToken()..cancel('link cancelled');
+        final link = IsolateZfaLinkAdapter<int>(
+          outgoing,
+          incoming,
+          decodeCounter,
+          context: ZfaContext.root(cancellation: cancellation),
+        );
+
+        await expectLater(link.patches, emitsDone);
+
+        await link.close();
+      },
+    );
+
     test('rejects a send on a cancelled context before the frame reaches the '
         'peer isolate', () async {
       final cancellation = CancellationToken()..cancel('link cancelled');

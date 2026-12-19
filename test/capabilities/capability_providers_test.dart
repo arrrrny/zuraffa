@@ -1,5 +1,57 @@
+import 'dart:async';
+
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
+
+/// A [KeyValueStore] whose writes are released by hand and can be rejected,
+/// so the persisted session's queue and tombstone state are observable.
+final class _ControlledStore implements KeyValueStore {
+  final Map<String, Object?> values = <String, Object?>{};
+  final List<_Write> writes = <_Write>[];
+  bool rejectNextWrite = false;
+
+  @override
+  Future<Result<void, AppFailure>> write(String key, Object? value) {
+    if (rejectNextWrite) {
+      rejectNextWrite = false;
+      return Future<Result<void, AppFailure>>.value(
+        Result<void, AppFailure>.err(
+          AppFailure.storage(
+            message: 'rejected by test',
+            code: 'test.rejected',
+          ),
+        ),
+      );
+    }
+    final write = _Write(key, value);
+    writes.add(write);
+    return write.completer.future;
+  }
+
+  void complete(int index) {
+    final write = writes[index];
+    values[write.key] = write.value;
+    write.completer.complete(const Result<void, AppFailure>.ok(null));
+  }
+
+  @override
+  Future<Result<Object?, AppFailure>> read(String key) async =>
+      Result<Object?, AppFailure>.ok(values[key]);
+
+  @override
+  ZfaSignal<Object?> watch(String key) => ZfaSignal<Object?>(this, values[key]);
+}
+
+final class _Write {
+  _Write(this.key, this.value);
+
+  final String key;
+  final Object? value;
+  final Completer<Result<void, AppFailure>> completer =
+      Completer<Result<void, AppFailure>>();
+}
+
+Future<void> _turn() => Future<void>.delayed(Duration.zero);
 
 void main() {
   group('the in-memory capability providers honour their contracts', () {
@@ -44,6 +96,72 @@ void main() {
         ((await store.read('token')) as Ok<Object?, AppFailure>).value,
         isNull,
       );
+    });
+
+    test('PersistedSessionProvider.dispose drains the queue once and '
+        'releases the state', () async {
+      final store = _ControlledStore();
+      final session = PersistedSessionProvider(
+        <String, Object?>{},
+        store: store,
+      );
+      session.write('token', 'value');
+      await _turn();
+
+      var disposed = false;
+      final first = session.dispose();
+      unawaited(first.then((_) => disposed = true));
+      await _turn();
+      expect(
+        disposed,
+        isFalse,
+        reason: 'dispose completed before the queued write settled',
+      );
+
+      store.complete(0);
+      await first;
+      expect(store.values['token'], 'value');
+      expect(
+        session.read('token'),
+        isNull,
+        reason: 'dispose releases the snapshot it drained',
+      );
+
+      await session.dispose();
+      expect(
+        store.writes,
+        hasLength(1),
+        reason: 'a second dispose re-ran the drained queue',
+      );
+    });
+
+    test('PersistedSessionProvider.failedTombstones exposes the rejected '
+        'tombstones read-only', () async {
+      final store = _ControlledStore()..values['token'] = 'seed';
+      final session = PersistedSessionProvider(<String, Object?>{
+        'token': 'seed',
+      }, store: store);
+
+      expect(session.failedTombstones, isEmpty);
+      store.rejectNextWrite = true;
+      session.clear();
+      await _turn();
+      expect(session.failedTombstones, <String>{'token'});
+      expect(
+        () => session.failedTombstones.add('intruder'),
+        throwsUnsupportedError,
+        reason: 'the view must not let a caller mutate the retry set',
+      );
+
+      session.clear();
+      await _turn();
+      expect(
+        session.failedTombstones,
+        isEmpty,
+        reason: 'a retried tombstone is no longer pending',
+      );
+      store.complete(0);
+      await session.settled;
     });
 
     test('InMemoryKeyValueStoreProvider stores and publishes writes', () async {

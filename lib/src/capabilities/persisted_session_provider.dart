@@ -11,7 +11,9 @@ import 'package:zuraffa_core/zuraffa_core.dart';
 /// they settle in call order. [KeyValueStore] has no delete,
 /// so a `null` write is a tombstone and [hydrate] reads
 /// `Ok(null)` as absent. [settled] waits for the queue and
-/// [takeFailure] reports the first rejected mutation.
+/// [takeFailure] reports the first rejected mutation;
+/// [failedTombstones] exposes the tombstones still pending
+/// retry and [dispose] drains the queue.
 final class PersistedSessionProvider implements SessionService {
   PersistedSessionProvider(Map<String, Object?> tokens, {KeyValueStore? store})
     : _tokens = <String, Object?>{...tokens},
@@ -44,6 +46,9 @@ final class PersistedSessionProvider implements SessionService {
 
   /// The first store rejection since it was last taken.
   AppFailure? _failure;
+
+  /// The one drain [dispose] started; every later call reuses it.
+  Future<void>? _disposal;
 
   @override
   Object? read(String key) {
@@ -98,6 +103,37 @@ final class PersistedSessionProvider implements SessionService {
   /// for [takeFailure] and the next queued one still runs.
   Future<void> get settled {
     return _queue;
+  }
+
+  /// The keys whose tombstones the store rejected, still
+  /// pending retry.
+  ///
+  /// A read-only snapshot: the next [clear] retries them and
+  /// drops each key from this view once its tombstone lands.
+  /// [dispose] empties it with the rest of the retained state.
+  Set<String> get failedTombstones {
+    return Set<String>.unmodifiable(_failedTombstones);
+  }
+
+  /// Drains the store queue and releases the provider state.
+  ///
+  /// Idempotent: the first call starts the drain and every
+  /// later call returns the same future. The drain waits for
+  /// every mutation queued so far to settle, then clears the
+  /// snapshot, the pending writes, the retained tombstones and
+  /// the recorded failure.
+  Future<void> dispose() {
+    return _disposal ??= _drain();
+  }
+
+  /// The one drain [dispose] runs: settle the queue, then drop
+  /// the state the provider no longer serves.
+  Future<void> _drain() async {
+    await _queue;
+    _tokens.clear();
+    _pendingWrites.clear();
+    _failedTombstones.clear();
+    _failure = null;
   }
 
   /// Reloads every key the snapshot knows from [store].

@@ -1,6 +1,7 @@
 // 1:1 with `lib/src/link/socket_zfa_link.dart` (ZFA-005, issue #2329).
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -86,6 +87,63 @@ void main() {
       await link.close();
       await subscription.cancel();
     });
+
+    test('stops delivering frames once the context is cancelled', () async {
+      final cancellation = CancellationToken();
+      final socket = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        server.port,
+      );
+      final link = SocketZfaLinkAdapter<int>(
+        socket,
+        decodeCounter,
+        context: ZfaContext.root(cancellation: cancellation),
+      );
+      final received = <ZorphyPatch<int>>[];
+      final done = Completer<void>();
+      final subscription = link.patches.listen(
+        (patch) => received.add(patch),
+        onDone: done.complete,
+      );
+
+      await link.send(CounterPatch(1));
+      await waitFor(() => received.isNotEmpty);
+
+      cancellation.cancel('link cancelled');
+      await done.future.timeout(const Duration(seconds: 5));
+
+      // The peer still writes a frame home, but a cancelled adapter forwards
+      // nothing more: its delegate subscription is gone.
+      peers.single.add(
+        utf8.encode('${jsonEncode(<String, Object?>{'value': 9})}\n'),
+      );
+      await peers.single.flush();
+      await settleFor();
+      expect(valuesOf(received), <int>[1]);
+
+      await link.close();
+      await subscription.cancel();
+    });
+
+    test(
+      'patches on an already-cancelled context delivers nothing and ends',
+      () async {
+        final cancellation = CancellationToken()..cancel('link cancelled');
+        final socket = await Socket.connect(
+          InternetAddress.loopbackIPv4,
+          server.port,
+        );
+        final link = SocketZfaLinkAdapter<int>(
+          socket,
+          decodeCounter,
+          context: ZfaContext.root(cancellation: cancellation),
+        );
+
+        await expectLater(link.patches, emitsDone);
+
+        await link.close();
+      },
+    );
 
     test(
       'rejects a send on a cancelled context before the frame hits the wire',
