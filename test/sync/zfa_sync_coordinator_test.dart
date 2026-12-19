@@ -456,62 +456,66 @@ void main() {
 
     // Issue #2518: the caller's map is a boundary, and one misbehaving entry
     // must never take its siblings down with it.
-    test('mutating the caller\'s map after construction cannot affect a tick',
-        () async {
-      final registrations =
-          <String, ZfaSyncRegistration<ZorphyEntityBase<Object?>, Object?>>{
-            workoutEntity: newWorkoutRegistration(
-              outbox: newWorkoutOutbox(),
-              transport: InMemorySyncTransport<Workout, String>(),
-            ),
-          };
-      final coordinator = ZfaSyncCoordinator(registrations);
-      registrations
-        ..clear()
-        ..['Sneaked'] = newWorkoutRegistration(
-          outbox: newWorkoutOutbox(),
-          transport: InMemorySyncTransport<Workout, String>(),
+    test(
+      'mutating the caller\'s map after construction cannot affect a tick',
+      () async {
+        final registrations =
+            <String, ZfaSyncRegistration<ZorphyEntityBase<Object?>, Object?>>{
+              workoutEntity: newWorkoutRegistration(
+                outbox: newWorkoutOutbox(),
+                transport: InMemorySyncTransport<Workout, String>(),
+              ),
+            };
+        final coordinator = ZfaSyncCoordinator(registrations);
+        registrations
+          ..clear()
+          ..['Sneaked'] = newWorkoutRegistration(
+            outbox: newWorkoutOutbox(),
+            transport: InMemorySyncTransport<Workout, String>(),
+          );
+
+        final report = await coordinator.tick();
+
+        expect(report.entries.keys, <String>[workoutEntity]);
+        await coordinator.close();
+      },
+    );
+
+    test(
+      'a throwing pendingKeys defers its own entity and leaves the sibling',
+      () async {
+        final storage = _FlakyStorage(InMemoryOutboxStorage());
+        final broken = newWorkoutOutbox(storage: storage);
+        final healthy = newWorkoutOutbox();
+        await healthy.enqueue(
+          'w1',
+          WorkoutPatch().withId('local'),
+          requestId: 'r1',
         );
+        final coordinator = ZfaSyncCoordinator(
+          _registrations(
+            <String, ZfaSyncRegistration<ZorphyEntityBase<Object?>, Object?>>{
+              'Broken': newWorkoutRegistration(
+                outbox: broken,
+                transport: InMemorySyncTransport<Workout, String>(),
+              ),
+              'Healthy': newWorkoutRegistration(
+                outbox: healthy,
+                transport: InMemorySyncTransport<Workout, String>(),
+              ),
+            },
+          ),
+        );
+        storage.failPending = true;
 
-      final report = await coordinator.tick();
+        final report = await coordinator.tick();
 
-      expect(report.entries.keys, <String>[workoutEntity]);
-      await coordinator.close();
-    });
-
-    test('a throwing pendingKeys defers its own entity and leaves the sibling',
-        () async {
-      final storage = _FlakyStorage(InMemoryOutboxStorage());
-      final broken = newWorkoutOutbox(storage: storage);
-      final healthy = newWorkoutOutbox();
-      await healthy.enqueue(
-        'w1',
-        WorkoutPatch().withId('local'),
-        requestId: 'r1',
-      );
-      final coordinator = ZfaSyncCoordinator(
-        _registrations(
-          <String, ZfaSyncRegistration<ZorphyEntityBase<Object?>, Object?>>{
-            'Broken': newWorkoutRegistration(
-              outbox: broken,
-              transport: InMemorySyncTransport<Workout, String>(),
-            ),
-            'Healthy': newWorkoutRegistration(
-              outbox: healthy,
-              transport: InMemorySyncTransport<Workout, String>(),
-            ),
-          },
-        ),
-      );
-      storage.failPending = true;
-
-      final report = await coordinator.tick();
-
-      expect(report.entries['Broken']!.outcome, ZfaSyncOutcome.deferred);
-      expect(report.entries['Broken']!.failure, isNotNull);
-      expect(report.entries['Healthy']!.outcome, ZfaSyncOutcome.flushed);
-      await coordinator.close();
-    });
+        expect(report.entries['Broken']!.outcome, ZfaSyncOutcome.deferred);
+        expect(report.entries['Broken']!.failure, isNotNull);
+        expect(report.entries['Healthy']!.outcome, ZfaSyncOutcome.flushed);
+        await coordinator.close();
+      },
+    );
 
     test('a throwing onConflict listener never aborts the tick', () async {
       final listingOutbox = newListingOutbox();
@@ -548,21 +552,15 @@ void main() {
       );
       final errors = <Object>[];
       late ZfaSyncReport report;
-      await runZonedGuarded(
-        () async {
-          report = await coordinator.tick();
-        },
-        (error, stackTrace) => errors.add(error),
-      );
+      await runZonedGuarded(() async {
+        report = await coordinator.tick();
+      }, (error, stackTrace) => errors.add(error));
 
       expect(
         report.entries.keys,
         unorderedEquals(<String>[listingEntity, workoutEntity]),
       );
-      expect(
-        report.entries[listingEntity]!.outcome,
-        ZfaSyncOutcome.conflicted,
-      );
+      expect(report.entries[listingEntity]!.outcome, ZfaSyncOutcome.conflicted);
       expect(report.entries[workoutEntity]!.outcome, ZfaSyncOutcome.flushed);
       expect(errors.single, isA<StateError>());
       await coordinator.close();
