@@ -165,6 +165,15 @@ class GraphQLSyncTransport<T extends ZorphyEntityBase<K>, K>
           ),
         );
       }
+      if (patches.containsKey(key)) {
+        return Err<ZfaSyncPull<T, K>, AppFailure>(
+          AppFailure.boundaryViolation(
+            message: 'syncPull entry repeats a key',
+            violations: const <FieldViolation>[],
+            code: 'sync.graphql.duplicate',
+          ),
+        );
+      }
       patches[key] = patch;
     }
     return Ok<ZfaSyncPull<T, K>, AppFailure>(
@@ -192,10 +201,19 @@ class GraphQLSyncTransport<T extends ZorphyEntityBase<K>, K>
           ),
         );
       }
-      batch.add(<String, Object?>{
-        'key': encodedKey,
-        'patch': _encodePatch(entry.value),
-      });
+      final Object? encodedPatch;
+      try {
+        encodedPatch = _encodePatch(entry.value);
+      } on Object catch (error) {
+        return Err<void, AppFailure>(
+          AppFailure.boundaryViolation(
+            message: 'syncPush patch could not be encoded: $error',
+            violations: const <FieldViolation>[],
+            code: 'sync.graphql.patch',
+          ),
+        );
+      }
+      batch.add(<String, Object?>{'key': encodedKey, 'patch': encodedPatch});
     }
     try {
       final data = await _execute(_pushDocument, <String, Object?>{

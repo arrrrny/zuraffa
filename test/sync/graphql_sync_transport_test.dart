@@ -12,13 +12,16 @@ GraphQLSyncTransport<Workout, String> _transport(
   String fetchDocument = 'query SyncPull { syncPull }',
   String pushDocument =
       r'mutation SyncPush($batch: JSON) { syncPush(batch: $batch) }',
+  Object? Function(String key)? encodeKey,
+  Object? Function(ZorphyPatch<Workout> patch)? encodePatch,
   ZorphyPatch<Workout> Function(Object? json)? decodePatch,
 }) {
   return GraphQLSyncTransport<Workout, String>(
     execute,
     fetchDocument: fetchDocument,
     pushDocument: pushDocument,
-    encodePatch: (patch) => patch.toWire(),
+    encodeKey: encodeKey,
+    encodePatch: encodePatch ?? (patch) => patch.toWire(),
     decodePatch:
         decodePatch ??
         (json) => _decodePatch(Map<String, Object?>.from(json as Map)),
@@ -205,6 +208,67 @@ void main() {
         }, idempotencyKey: 'batch-3'),
         isA<Err>(),
       );
+    });
+  });
+
+  group('GraphQLSyncTransport push encoders', () {
+    test('a throwing key encoder answers a typed boundary Err', () async {
+      final transport = _transport(
+        (document, variables) async => <String, Object?>{'syncPush': true},
+        encodeKey: (_) => throw StateError('bad key'),
+      );
+
+      final result = await transport.push(<String, ZorphyPatch<Workout>>{
+        'w1': WorkoutPatch().withId('local'),
+      }, idempotencyKey: 'batch-4');
+
+      expect(result, isA<Err<void, AppFailure>>());
+      expect(result.errorOrNull, isA<BoundaryViolationFailure>());
+      expect(result.errorOrNull?.code, 'sync.graphql.key');
+    });
+
+    test('a throwing patch encoder answers a typed boundary Err', () async {
+      final transport = _transport(
+        (document, variables) async => <String, Object?>{'syncPush': true},
+        encodePatch: (_) => throw StateError('bad patch'),
+      );
+
+      final result = await transport.push(<String, ZorphyPatch<Workout>>{
+        'w1': WorkoutPatch().withId('local'),
+      }, idempotencyKey: 'batch-5');
+
+      expect(result, isA<Err<void, AppFailure>>());
+      expect(result.errorOrNull, isA<BoundaryViolationFailure>());
+      expect(result.errorOrNull?.code, 'sync.graphql.patch');
+    });
+  });
+
+  group('GraphQLSyncTransport duplicate pull keys', () {
+    test('a repeated key in one batch is a boundary failure', () async {
+      final transport = _transport(
+        (document, variables) async => <String, Object?>{
+          'syncPull': <String, Object?>{
+            'cursor': 'v1',
+            'entries': <Object?>[
+              <String, Object?>{
+                'key': 'w1',
+                'patch': WorkoutPatch().withId('a').toWire(),
+              },
+              <String, Object?>{
+                'key': 'w1',
+                'patch': WorkoutPatch().withId('b').toWire(),
+              },
+            ],
+          },
+        },
+      );
+
+      final failure =
+          (await transport.remotePatches()
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+              .failure;
+      expect(failure, isA<BoundaryViolationFailure>());
+      expect(failure.code, 'sync.graphql.duplicate');
     });
   });
 
