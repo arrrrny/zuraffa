@@ -271,6 +271,61 @@ void main() {
     },
   );
 
+  test('a stop on another registry waits for its own pub_api', () async {
+    final api = Directory('${root.path}/pub-api')..createSync();
+    final zuzu = Directory('${root.path}/zuzu-api')..createSync();
+    File('${zuzu.path}/zuraffa_core').writeAsStringSync(
+      jsonEncode({
+        'versions': [
+          {'version': version},
+        ],
+      }),
+    );
+    writeManifest([
+      {
+        'repo': 'zuraffa_core',
+        'package': 'zuraffa_core',
+        'dir': '\${DEV_ROOT}/zuraffa_core',
+        'release': 'true',
+        'pub_api': 'file://${zuzu.path}',
+      },
+    ]);
+
+    final result = await train([
+      '--version',
+      version,
+      '--pub-api',
+      'file://${api.path}',
+      '--wait-seconds',
+      '1',
+    ]);
+
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(result.stdout, contains('is live'));
+  });
+
+  // Issue #2511: the manifest is the train's authority, so its shipped stop
+  // order is pinned here, not only the per-stop behavior above.
+  test('the shipped manifest keeps the extended train order', () {
+    final manifest = jsonDecode(
+      File('release-train.json').readAsStringSync(),
+    ) as Map<String, Object?>;
+    final stops = [
+      for (final stop in manifest['stops'] as List)
+        (stop as Map<String, Object?>)['repo'] as String,
+    ];
+
+    expect(stops, [
+      'zuraffa_core',
+      'zuraffa_codegen',
+      'zuraffa',
+      'zuraffa_flutter',
+      'zuraffa_ui',
+      'zuraffa_agent',
+      'zuraffa_browser_core',
+    ]);
+  });
+
   test('the handoff wait is bounded by --wait-seconds', () async {
     writeManifest(stops().take(1).toList());
     // No metadata file for zuraffa_core: every poll is a 404.

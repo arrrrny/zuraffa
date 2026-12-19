@@ -36,15 +36,30 @@ void main() {
   ];
   final edges = fleetEdges(File('scripts/publish_fleet.sh').readAsStringSync());
 
-  test('the manifest declares the five framework stops exactly once', () {
-    expect(stops, hasLength(5));
+  test('the manifest declares the seven framework stops exactly once', () {
+    expect(stops, hasLength(7));
     expect(stops.toSet(), {
       'zuraffa_core',
       'zuraffa_codegen',
       'zuraffa',
       'zuraffa_flutter',
       'zuraffa_ui',
+      'zuraffa_agent',
+      'zuraffa_browser_core',
     });
+  });
+
+  // Issue #2511: zuraffa_agent and zuraffa_browser_core are on the same
+  // 8.0.0-dev.N line, and both consume stops that precede them, so their
+  // stops come after zuraffa/zuraffa_flutter/zuraffa_ui.
+  test('zuraffa_agent and zuraffa_browser_core are the last stops', () {
+    int at(String repo) => stops.indexOf(repo);
+    for (final repo in ['zuraffa_agent', 'zuraffa_browser_core']) {
+      expect(at(repo), greaterThan(at('zuraffa')));
+      expect(at(repo), greaterThan(at('zuraffa_flutter')));
+      expect(at(repo), greaterThan(at('zuraffa_ui')));
+    }
+    expect(at('zuraffa_agent'), lessThan(at('zuraffa_browser_core')));
   });
 
   test('every stop releases after the fleet stops it depends on', () {

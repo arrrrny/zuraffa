@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 #
-# release_train.sh — the single lockstep release train of the five framework
+# release_train.sh — the single lockstep release train of the framework
 # repositories (arrrrny/zuraffa#2460):
 #
-#   zuraffa_core -> zuraffa_codegen -> zuraffa -> zuraffa_ui -> zuraffa_flutter
+#   zuraffa_core -> zuraffa_codegen -> zuraffa -> zuraffa_flutter
+#     -> zuraffa_ui -> zuraffa_agent -> zuraffa_browser_core
 #
 # The train is DATA, not code: release-train.json declares the stops, their
 # topological order, the checkout each one lives in, and the release command
 # each repository owns today. This script is the one sequencer over that
 # manifest, so a repository migrating to a new mechanism (a sip task, a
 # hooksman hook, a workflow) changes ONE manifest line instead of a bespoke
-# script per repository.
+# script per repository. A stop may also carry `pub_api` when its package is
+# served by another registry (zuraffa_browser_core is on pub.zuzu.dev); the
+# handoff wait then polls that registry instead of --pub-api.
 #
 # Per stop it enforces the two properties the line is defined by:
 #   1. LOCKSTEP  every checkout's `pubspec.yaml` version equals the train's
@@ -129,7 +132,7 @@ fi
 # --- manifest --------------------------------------------------------------
 # One NUL-terminated field per line keeps an empty release/manual field from
 # collapsing (a tab-separated read drops trailing empties): repo, package,
-# dir, release, manual.
+# dir, release, manual, pub_api.
 
 STOPS_FILE="$(mktemp)"
 GATE_FILE="$(mktemp)"
@@ -175,12 +178,13 @@ for stop in stops:
     directory = expand(stop.get("dir"))
     release = expand(stop.get("release"))
     manual = expand(stop.get("manual"))
+    pub_api = expand(stop.get("pub_api"))
     if not repo or not package or not directory:
         raise SystemExit(f"release_train: stop {stop!r} needs repo, package and dir")
     if repo in seen:
         raise SystemExit(f"release_train: duplicate stop: {repo}")
     seen.add(repo)
-    for field in (repo, package, directory, release, manual):
+    for field in (repo, package, directory, release, manual, pub_api):
         if "\0" in field or "\n" in field:
             raise SystemExit("release_train: stop fields cannot contain NUL or newline")
         out.write(field.encode() + b"\0")
@@ -193,14 +197,16 @@ PY
 
 FINAL_GATE="$(cat "$GATE_FILE")"
 
-REPOS=(); PACKAGES=(); DIRS=(); RELEASES=(); MANUALS=()
+REPOS=(); PACKAGES=(); DIRS=(); RELEASES=(); MANUALS=(); PUB_APIS=()
 while IFS= read -r -d '' repo \
   && IFS= read -r -d '' package \
   && IFS= read -r -d '' dir \
   && IFS= read -r -d '' release \
-  && IFS= read -r -d '' manual_field; do
+  && IFS= read -r -d '' manual_field \
+  && IFS= read -r -d '' pub_api_field; do
   REPOS+=("$repo"); PACKAGES+=("$package"); DIRS+=("$dir")
   RELEASES+=("$release"); MANUALS+=("$manual_field")
+  PUB_APIS+=("$pub_api_field")
 done < "$STOPS_FILE"
 
 index_of() {
@@ -243,17 +249,17 @@ done
 # --- handoff ---------------------------------------------------------------
 
 wait_for_publish() {
-  local package="$1" version="$2" deadline=$((SECONDS + WAIT_SECONDS))
+  local package="$1" version="$2" api="$3" deadline=$((SECONDS + WAIT_SECONDS))
   local remaining sleep_for
   while :; do
     remaining=$((deadline - SECONDS))
     if [ "$remaining" -le 0 ]; then
-      echo "release_train: FAIL — $package $version did not appear on $PUB_API within ${WAIT_SECONDS}s" >&2
+      echo "release_train: FAIL — $package $version did not appear on $api within ${WAIT_SECONDS}s" >&2
       return 1
     fi
     # Bound each request and each sleep by what is left, so a server that
     # accepts the connection and stalls cannot outlast the handoff timeout.
-    if curl -fsS --max-time "$remaining" "$PUB_API/$package" 2>/dev/null \
+    if curl -fsS --max-time "$remaining" "$api/$package" 2>/dev/null \
       | python3 -c '
 import json, sys
 version = sys.argv[1]
@@ -327,8 +333,9 @@ for i in "${SELECTED[@]}"; do
   released=$((released + 1))
 
   if [ "$NO_WAIT" -eq 0 ]; then
-    echo "    waiting for $package $VERSION on $PUB_API"
-    wait_for_publish "$package" "$VERSION" || exit 1
+    stop_api="${PUB_APIS[$i]:-$PUB_API}"
+    echo "    waiting for $package $VERSION on $stop_api"
+    wait_for_publish "$package" "$VERSION" "$stop_api" || exit 1
     echo "    published: $package $VERSION is live"
   fi
 done

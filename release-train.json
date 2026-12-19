@@ -24,8 +24,7 @@
       "repo": "zuraffa_flutter",
       "package": "zuraffa_flutter",
       "dir": "${DEV_ROOT}/zuraffa_flutter",
-      "release": null,
-      "manual": "no release script yet: publish from tool/zfa_self_host_gate (arrrrny/zuraffa_flutter#48)"
+      "release": "./scripts/publish.sh ${VERSION}"
     },
     {
       "repo": "zuraffa_ui",
@@ -33,6 +32,21 @@
       "dir": "${DEV_ROOT}/zuraffa_ui",
       "release": null,
       "manual": "publish via .github/workflows/publish.yaml (tag-triggered; arrrrny/zuraffa#2454)"
+    },
+    {
+      "repo": "zuraffa_agent",
+      "package": "zuraffa_agent",
+      "dir": "${DEV_ROOT}/zuraffa_agent",
+      "release": null,
+      "manual": "publish via .github/workflows/publish.yml (tag-triggered; five federated packages in dependency order)"
+    },
+    {
+      "repo": "zuraffa_browser_core",
+      "package": "zuraffa_browser_core",
+      "dir": "${DEV_ROOT}/zuraffa_browser_core",
+      "pub_api": "https://pub.zuzu.dev/api/packages",
+      "release": null,
+      "manual": "publish via .github/workflows/publish.yml to pub.zuzu.dev (tag-triggered)"
     }
   ]
 }
