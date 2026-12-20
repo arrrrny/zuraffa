@@ -86,7 +86,7 @@ void main() {
         (document, variables) async => throw StateError('socket died'),
       );
 
-      expect(await transport.remotePatches(), isA<Err>());
+      expect(await transport.remotePatches(), isA<Err<Object?, AppFailure>>());
     });
 
     test('a non-list syncPull is a boundary failure', () async {
@@ -203,7 +203,7 @@ void main() {
         await transport.push(<String, ZorphyPatch<Workout>>{
           'w1': WorkoutPatch().withId('local'),
         }, idempotencyKey: 'batch-3'),
-        isA<Err>(),
+        isA<Err<Object?, AppFailure>>(),
       );
     });
   });

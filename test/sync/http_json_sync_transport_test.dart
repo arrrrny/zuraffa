@@ -214,7 +214,7 @@ void main() {
 
       final result = await transport.remotePatches();
 
-      expect(result, isA<Err>());
+      expect(result, isA<Err<Object?, AppFailure>>());
     });
 
     test('a throwing patch decoder answers a typed boundary Err', () async {
@@ -290,7 +290,7 @@ void main() {
         await transport.push(<String, ZorphyPatch<Workout>>{
           'w1': WorkoutPatch().withId('local'),
         }, idempotencyKey: 'batch-3'),
-        isA<Err>(),
+        isA<Err<Object?, AppFailure>>(),
       );
     });
   });

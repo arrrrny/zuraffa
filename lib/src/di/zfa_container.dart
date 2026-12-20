@@ -115,7 +115,7 @@ final class ZfaContainer {
   }
 
   /// Registers [adapter] as the ONE adapter for its entity type.
-  void registerStoreAdapter<T extends ZorphyEntityBase>(
+  void registerStoreAdapter<T extends ZorphyEntityBase<Object?>>(
     ZfaStoreAdapter<T> adapter,
   ) {
     _storeAdapters[adapter.descriptor.typeName] = adapter;
@@ -123,7 +123,7 @@ final class ZfaContainer {
 
   /// The adapter registered for [descriptor]'s entity type, or `null`
   /// when nothing registered one yet.
-  ZfaStoreAdapter<T>? storeAdapter<T extends ZorphyEntityBase>(
+  ZfaStoreAdapter<T>? storeAdapter<T extends ZorphyEntityBase<Object?>>(
     ZorphyEntityDescriptor<T> descriptor,
   ) {
     final adapter = _storeAdapters[descriptor.typeName];
