@@ -118,11 +118,15 @@ void main() {
       expect(await store.write('b', 2), isA<Ok<void, AppFailure>>());
       expect(puts, <String>['key_value_store:b=2']);
       expect(((await store.read('b')) as Ok<Object?, AppFailure>).value, 2);
-      expect(rowReads, 2, reason: 'a write drops the cache');
+      expect(
+        rowReads,
+        1,
+        reason: "this instance's write updates the cache in place",
+      );
 
       store.refresh();
       await store.read('a');
-      expect(rowReads, 3);
+      expect(rowReads, 2, reason: 'refresh drops the cache');
 
       final watcher = store.watch('b');
       await Future<void>.delayed(Duration.zero);

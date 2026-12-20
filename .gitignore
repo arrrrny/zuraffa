@@ -41,16 +41,19 @@ DOCUSAURUS_SETUP.md*
 .claude
 .memsearch
 handoffs/
-# .zfa state is generated. The downstream compatibility receipt is a
+# .zfa state is generated. The downstream compatibility record is a
 # deliberate, committed record (tool/record_downstream_receipt.dart: it pins
 # the published line a release claim was measured against), so ignore the
-# directory's CONTENTS and re-include just that receipt — a file that is both
+# directory's CONTENTS and re-include just that record — a file that is both
 # tracked and gitignored is a pub validation warning that fails the release
-# gate's `dart pub publish --dry-run` (issue #2332).
+# gate's `dart pub publish --dry-run` (issue #2332). It lives under
+# `.zfa/manifests/`, not `.zfa/receipts/`: the proof chain owns the receipts
+# directory and grades every foreign `*.json` there as receipt drift
+# (ZFA_RECEIPT_DRIFT, zuraffa#2507).
 .zfa/*
-!.zfa/receipts/
-.zfa/receipts/*
-!.zfa/receipts/downstream.v1.json
+!.zfa/manifests/
+.zfa/manifests/*
+!.zfa/manifests/downstream.v1.json
 coverage/
 *.log
 .env*

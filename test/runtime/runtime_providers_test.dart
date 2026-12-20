@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -48,6 +49,10 @@ final class _FixedClock implements ZfaClock {
 
   @override
   Future<void> sleep(Duration by) async {}
+
+  @override
+  Timer createTimer(Duration by, void Function() callback) =>
+      Timer(by, callback);
 }
 
 void main() {

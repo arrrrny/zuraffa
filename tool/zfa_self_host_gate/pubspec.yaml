@@ -40,6 +40,14 @@
 # instead of a skip. `self-host verify --strict` is byte-identical against the
 # committed facade with it.
 #
+# Raised dev.51 -> dev.55 for arrrrny/zuraffa#2507: dev.55 is the first
+# released line carrying the proof-clean emit (arrrrny/zuraffa_codegen#1179 /
+# #1245) and the kernel without `HiveCePersistenceDescriptor`
+# (arrrrny/zuraffa_core#444), so `zfa proof check` is clean on the re-emitted
+# tree. The emit moves the capability providers to `lib/src/data/providers/`
+# (the old `lib/src/capabilities/` copies are stale and must be removed) and
+# writes `version: 8.0.0-dev.55`.
+#
 # EXACT, never a caret (arrrrny/zuraffa#2526 base repair): dev.52 was
 # published 2026-12-20T00:30Z while this facade is still the dev.51 emit, and a
 # caret silently resolved it. The dev.52 emitter moves its default output
@@ -58,4 +66,4 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen: 8.0.0-dev.51
+  zuraffa_codegen: 8.0.0-dev.55
