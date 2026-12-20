@@ -560,13 +560,17 @@ void main() {
       expect(failure.retryAfter, isNull);
     });
 
-    test('a leap second is accepted at 23:59:60', () async {
+    test('a leap second is ignored by the strict HTTP-date validation', () async {
+      // arrrrny/zuraffa#2517 (PR #2525) hardened the emitted HTTP-date parser:
+      // it validates every parsed field strictly, so RFC 7231's `23:59:60`
+      // leap second rolls over to the next day and answers null instead of a
+      // one-second wait.
       final failure = await rateLimited(
         'Sat, 31 Dec 2016 23:59:60 GMT',
         clock: _FixedClock(DateTime.utc(2016, 12, 31, 23, 59, 59)),
       );
 
-      expect(failure.retryAfter, const Duration(seconds: 1));
+      expect(failure.retryAfter, isNull);
     });
 
     test('a leap second outside 23:59 is ignored', () async {
