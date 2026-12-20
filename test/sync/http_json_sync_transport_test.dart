@@ -14,6 +14,7 @@ HttpJsonSyncTransport<Workout, String> _transport(
   Uri? base,
   String resource = 'sync/workout',
   Map<String, String> headers = const <String, String>{},
+  Future<String?> Function()? authorize,
   ClockService? clock,
   Object? Function(String key)? encodeKey,
   Object? Function(ZorphyPatch<Workout> patch)? encodePatch,
@@ -24,6 +25,7 @@ HttpJsonSyncTransport<Workout, String> _transport(
     resource,
     client: client,
     headers: headers,
+    authorize: authorize,
     clock: clock,
     encodeKey: encodeKey ?? (key) => key,
     encodePatch: encodePatch ?? (patch) => patch.toWire(),
@@ -348,6 +350,39 @@ void main() {
       expect(failure.code, 'sync.transport.cleartext');
     });
 
+    test(
+      'an authorize-resolved bearer is refused over cleartext http',
+      () async {
+        final transport = _transport(
+          MockClient((request) async => http.Response('', 200)),
+          base: Uri.parse('http://127.0.0.1:8080/'),
+          authorize: () async => 'token',
+        );
+
+        final failure =
+            (await transport.remotePatches()
+                    as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+                .failure;
+        expect(failure.code, 'sync.transport.cleartext');
+      },
+    );
+
+    test('an unlisted header name is treated as a credential', () async {
+      // `x-api-token` is a real auth scheme a denylist would miss; the
+      // allowlist policy refuses it over cleartext like `authorization`.
+      final transport = _transport(
+        MockClient((request) async => http.Response('', 200)),
+        base: Uri.parse('http://127.0.0.1:8080/'),
+        headers: const <String, String>{'x-api-token': 'secret'},
+      );
+
+      final failure =
+          (await transport.remotePatches()
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+              .failure;
+      expect(failure.code, 'sync.transport.cleartext');
+    });
+
     test('cleartext userInfo is refused with no headers at all', () async {
       final transport = _transport(
         MockClient((request) async => http.Response('', 200)),
@@ -375,6 +410,25 @@ void main() {
 
       expect(seen.followRedirects, isTrue);
     });
+
+    test(
+      'an authorize-resolved bearer disables redirects over https',
+      () async {
+        late http.Request seen;
+        final transport = _transport(
+          MockClient((request) async {
+            seen = request;
+            return http.Response('{"cursor":null,"entries":[]}', 200);
+          }),
+          authorize: () async => 'token',
+        );
+
+        await transport.remotePatches();
+
+        expect(seen.headers['authorization'], 'Bearer token');
+        expect(seen.followRedirects, isFalse);
+      },
+    );
 
     test('a credential header disables redirects over https', () async {
       late http.Request seen;

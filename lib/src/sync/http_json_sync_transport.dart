@@ -83,13 +83,34 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
     r'(\d{2}):(\d{2}):(\d{2})\s+GMT$',
   );
 
-  static const Set<String> _credentialHeaders = <String>{
-    'authorization',
-    'proxy-authorization',
-    'cookie',
-    'x-api-key',
-    'api-key',
-    'x-auth-token',
+  /// Header names that never carry a credential.
+  ///
+  /// Every header NOT named here is treated as credential-bearing: it
+  /// disables redirects ([_dispatch]) and is refused over cleartext
+  /// ([_rejectCleartextCredentials]). The set is an allowlist on purpose:
+  /// a denylist of known auth schemes always lags a real one
+  /// (`x-api-token`, `private-token`, `x-goog-api-key`, …), and every miss
+  /// would travel in the open or reach a redirect target.
+  ///
+  /// The policy is closed. A consumer with a custom benign header gets the
+  /// conservative treatment (no redirects over `https`, refusal over
+  /// `http://`); name it here (and in the `zuraffa_codegen` emitter of this
+  /// file) when one must be allowed.
+  static const Set<String> _benignHeaders = <String>{
+    'accept',
+    'accept-language',
+    'cache-control',
+    'content-language',
+    'content-type',
+    'if-match',
+    'if-modified-since',
+    'if-none-match',
+    'pragma',
+    'traceparent',
+    'tracestate',
+    'user-agent',
+    'x-correlation-id',
+    'x-request-id',
   };
 
   @override
@@ -355,12 +376,12 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
   /// Whether [headers] or the endpoint itself carries a credential.
   ///
   /// The endpoint's `userInfo` is a credential wherever it appears,
-  /// and a header is one when its name is in
-  /// [_credentialHeaders], case-insensitively.
+  /// and a header is one unless its name is in
+  /// [_benignHeaders], case-insensitively.
   bool _carriesCredentials(Map<String, String> headers) {
     if (_endpoint.userInfo.isNotEmpty) return true;
     return headers.keys.any(
-      (name) => _credentialHeaders.contains(name.toLowerCase()),
+      (name) => !_benignHeaders.contains(name.toLowerCase()),
     );
   }
 
