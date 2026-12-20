@@ -112,9 +112,15 @@ void main() {
         'one claimant wins',
         () async {
           // The claimant's port is OS-assigned, so the rule is asserted in
-          // whichever direction the tie lands: the lower port wins.
-          for (var round = 0; round < 8; round++) {
+          // whichever direction the tie lands: the lower port wins. Each round
+          // is a coin flip, so rounds continue until BOTH directions have been
+          // exercised: 64 losing flips in a row has probability 2^-64.
+          final directions = <bool>{};
+          for (var round = 0; round < 64; round++) {
             final dir = await Directory.systemTemp.createTemp('owner_tie_');
+            addTearDown(() {
+              if (dir.existsSync()) dir.deleteSync(recursive: true);
+            });
             final backingFile = backend.create(dir);
             final lockPath = lockPathOf(backingFile);
             final tokenPrefix = '$lockPath.owner.';
@@ -124,6 +130,10 @@ void main() {
             );
             final rivalToken = File('$tokenPrefix${rival.port}');
             await rivalToken.create();
+            addTearDown(() async {
+              await rival.close();
+              if (rivalToken.existsSync()) rivalToken.deleteSync();
+            });
             int? claimantPort;
             rival.listen((client) {
               try {
@@ -164,6 +174,7 @@ void main() {
               reason: 'the rival answered a probe',
             );
             final claimantWins = claimantPort! < rival.port;
+            directions.add(claimantWins);
             if (claimantWins) {
               expect(
                 opened,
@@ -183,10 +194,11 @@ void main() {
               );
               expect(opened, isNull);
             }
-            await rival.close();
-            if (rivalToken.existsSync()) rivalToken.deleteSync();
-            if (dir.existsSync()) dir.deleteSync(recursive: true);
+            if (directions.length == 2) break;
           }
+          expect(directions.length, 2, reason: 'both tie directions ran');
+          expect(directions, contains(true));
+          expect(directions, contains(false));
         },
       );
 
