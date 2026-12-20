@@ -117,7 +117,9 @@ publish --dry-run: FAIL (exit 65, 1 warning(s))
    directory's *contents* and re-includes that one receipt (it is a deliberate
    record — `tool/record_downstream_receipt.dart` pins the published line a
    release claim was measured against), and `.pubignore` keeps `.zfa/` out of
-   the archive. Two warnings → one.
+   the archive. Two warnings → one. The record later moved to
+   `.zfa/manifests/downstream.v1.json` (zuraffa#2507): the proof chain owns
+   `.zfa/receipts/` and grades a foreign `*.json` there as receipt drift.
 2. **No `homepage`/`repository` in `pubspec.yaml`.** Not fixable in this repo:
    the emitter owns that file. Adding the field by hand is erased by the next
    `zfa self-host emit` and the tree still verifies byte-identical, which is the

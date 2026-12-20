@@ -1,3 +1,20 @@
+## [8.0.0-dev.55] - 2026-12-20
+
+### Changed
+- Re-emitted the facade on the `zuraffa_core` 8.0.0-dev.55 kernel: the
+  capability providers move to `lib/src/data/providers/`, and
+  `HttpJsonSyncTransport` re-grades its HTTP answers.
+
+### Breaking
+- Removed `HiveCePersistenceDescriptor` and `$ZfaPersistenceDescriptor.hiveCe`.
+- `ZfaFeatureFlagProvider.boolFlag(String, {bool orElse})` is now
+  `boolFlag(String)` and defaults an absent flag to `false`; use the new
+  `boolFlagOrNull(String)` where absence must be preserved.
+- `ZfaClock` gained `createTimer(Duration, void Function())`: every downstream
+  `ZfaClock` implementation must implement it.
+- `HttpJsonSyncTransport` maps `403` to `PolicyDeniedFailure` and every other
+  `4xx` to a non-retryable client failure (`sync.transport.client`).
+
 ## [8.0.0-dev.51] - 2026-12-19
 
 ### Change
