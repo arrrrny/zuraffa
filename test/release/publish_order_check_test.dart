@@ -67,7 +67,6 @@ void main() {
     String resolvable = '',
     String? probeLog,
     String? liveRegistry,
-    String? tmpdir,
     String? cwd,
   }) => Process.run(
     'bash',
@@ -75,7 +74,7 @@ void main() {
     workingDirectory: cwd,
     environment: {
       'PATH': '${bin.path}:/usr/bin:/bin',
-      'TMPDIR': tmpdir ?? root.path,
+      'TMPDIR': root.path,
       'STUB_RESOLVABLE': resolvable,
       if (probeLog != null) 'PROBE_LOG': probeLog,
       if (liveRegistry != null) 'STUB_LIVE_REGISTRY': liveRegistry,
@@ -162,19 +161,37 @@ void main() {
   // a no-op, so `dart pub get` ran in the caller's checkout and could report
   // both stops resolvable without probing either. The cwd here is such a
   // checkout: its pubspec resolves under the stub, so the old code passed.
+  //
+  // The failure is injected through a stub `mktemp` earlier on PATH, never a
+  // bogus TMPDIR: GNU mktemp fails when TMPDIR is missing, but macOS/BSD
+  // mktemp falls back to the system temp dir and succeeds (issue #2545), so
+  // the TMPDIR trick only demonstrated the guard on Linux.
   test('fails closed when the probe temp dir cannot be created', () async {
     final decoy = Directory('${root.path}/decoy')..createSync();
     File('${decoy.path}/pubspec.yaml')
         .writeAsStringSync('dependencies:\n  zuraffa_core: 8.0.0-dev.49\n');
+    final mktemp = File('${bin.path}/mktemp')
+      ..writeAsStringSync(
+        '#!/usr/bin/env bash\n'
+        'echo "mktemp: failed to create directory" >&2\n'
+        'exit 1\n',
+      );
+    Process.runSync('chmod', ['+x', mktemp.path]);
+    final log = '${root.path}/probe.log';
     final result = await run(
       ['8.0.0-dev.49'],
       resolvable: 'zuraffa_core@8.0.0-dev.49 zuraffa_codegen@8.0.0-dev.49',
-      tmpdir: '${root.path}/missing',
+      probeLog: log,
       cwd: decoy.path,
     );
     expect(result.exitCode, 1);
     expect(result.stderr, contains('zuraffa_core 8.0.0-dev.49'));
     expect(result.stderr, contains('not resolvable'));
+    expect(
+      File(log).existsSync(),
+      isFalse,
+      reason: 'the probe must never run without a temp dir',
+    );
   });
 
   // The header calls release-train.json the authority for the order; the
