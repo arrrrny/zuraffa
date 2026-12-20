@@ -78,6 +78,41 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
 
   final ZorphyPatch<T> Function(Object? json) _decodePatch;
 
+  static final RegExp _httpDatePattern = RegExp(
+    r'^[A-Za-z]{3},\s*(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})\s+'
+    r'(\d{2}):(\d{2}):(\d{2})\s+GMT$',
+  );
+
+  /// Header names that never carry a credential.
+  ///
+  /// Every header NOT named here is treated as credential-bearing: it
+  /// disables redirects ([_dispatch]) and is refused over cleartext
+  /// ([_rejectCleartextCredentials]). The set is an allowlist on purpose:
+  /// a denylist of known auth schemes always lags a real one
+  /// (`x-api-token`, `private-token`, `x-goog-api-key`, …), and every miss
+  /// would travel in the open or reach a redirect target.
+  ///
+  /// The policy is closed. A consumer with a custom benign header gets the
+  /// conservative treatment (no redirects over `https`, refusal over
+  /// `http://`); name it here (and in the `zuraffa_codegen` emitter of this
+  /// file) when one must be allowed.
+  static const Set<String> _benignHeaders = <String>{
+    'accept',
+    'accept-language',
+    'cache-control',
+    'content-language',
+    'content-type',
+    'if-match',
+    'if-modified-since',
+    'if-none-match',
+    'pragma',
+    'traceparent',
+    'tracestate',
+    'user-agent',
+    'x-correlation-id',
+    'x-request-id',
+  };
+
   @override
   Future<Result<ZfaSyncPull<T, K>, AppFailure>> remotePatches({
     String? cursor,
@@ -85,9 +120,9 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
     final target = cursor == null
         ? _endpoint
         : _endpoint.replace(
-            queryParameters: <String, String>{
-              ..._endpoint.queryParameters,
-              'cursor': cursor,
+            queryParameters: <String, Object>{
+              ..._endpoint.queryParametersAll,
+              'cursor': <String>[cursor],
             },
           );
     final http.Response response;
@@ -181,6 +216,15 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
           ),
         );
       }
+      if (patches.containsKey(decodedKey)) {
+        return Err<ZfaSyncPull<T, K>, AppFailure>(
+          AppFailure.boundaryViolation(
+            message: 'sync pull entry repeats a key',
+            violations: const <FieldViolation>[],
+            code: 'sync.pull.duplicate',
+          ),
+        );
+      }
       patches[decodedKey] = patch;
     }
     return Ok<ZfaSyncPull<T, K>, AppFailure>(
@@ -193,13 +237,34 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
     Map<K, ZorphyPatch<T>> patches, {
     required String idempotencyKey,
   }) async {
-    final body = <Map<String, Object?>>[
-      for (final entry in patches.entries)
-        <String, Object?>{
-          'key': _encodeKey(entry.key),
-          'patch': _encodePatch(entry.value),
-        },
-    ];
+    final body = <Map<String, Object?>>[];
+    for (final entry in patches.entries) {
+      final Object? encodedKey;
+      try {
+        encodedKey = _encodeKey(entry.key);
+      } on Object catch (error) {
+        return Err<void, AppFailure>(
+          AppFailure.boundaryViolation(
+            message: 'sync push key could not be encoded: $error',
+            violations: const <FieldViolation>[],
+            code: 'sync.push.key',
+          ),
+        );
+      }
+      final Object? encodedPatch;
+      try {
+        encodedPatch = _encodePatch(entry.value);
+      } on Object catch (error) {
+        return Err<void, AppFailure>(
+          AppFailure.boundaryViolation(
+            message: 'sync push patch could not be encoded: $error',
+            violations: const <FieldViolation>[],
+            code: 'sync.push.patch',
+          ),
+        );
+      }
+      body.add(<String, Object?>{'key': encodedKey, 'patch': encodedPatch});
+    }
     final http.Response response;
     try {
       response = await _send(
@@ -276,30 +341,47 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
   /// and copies configured headers onto the new origin, which
   /// would hand an `X-API-Key` or a bearer token to an
   /// attacker-controlled host. HTTPS alone does not prevent
-  /// that.
+  /// that. Benign headers are not credentials, so they keep the
+  /// redirect policy on; a `userInfo` in the endpoint URL is a
+  /// credential wherever it appears.
   Future<http.Response> _dispatch(
     http.Request request, {
     required Map<String, String> headers,
   }) async {
     request.headers.addAll(headers);
-    request.followRedirects = headers.isEmpty;
+    request.followRedirects = !_carriesCredentials(headers);
     final streamed = await _client.send(request);
     return http.Response.fromStream(streamed);
   }
 
   /// Rejects a credential-bearing request to a cleartext endpoint.
   ///
-  /// Over `http://` everything travels in the open, so a configured
-  /// header or a resolved bearer token is refused BEFORE the
-  /// request leaves the process. A request carrying no
-  /// credentials is still allowed over HTTP for a plain local
-  /// endpoint.
+  /// Over `http://` everything travels in the open, so a credential
+  /// header, a resolved bearer token or an endpoint `userInfo` is
+  /// refused BEFORE the request leaves the process. A request
+  /// carrying no credentials is still allowed over HTTP for a
+  /// plain local endpoint, and a merely benign header never makes
+  /// a request credential-bearing.
   void _rejectCleartextCredentials(Map<String, String> headers) {
-    if (_endpoint.scheme == 'https' || headers.isEmpty) return;
+    if (_endpoint.scheme == 'https' || !_carriesCredentials(headers)) {
+      return;
+    }
     throw AppFailure.unexpected(
       message:
           'refusing to send credentials to a cleartext ${_endpoint.scheme} endpoint',
       code: 'sync.transport.cleartext',
+    );
+  }
+
+  /// Whether [headers] or the endpoint itself carries a credential.
+  ///
+  /// The endpoint's `userInfo` is a credential wherever it appears,
+  /// and a header is one unless its name is in
+  /// [_benignHeaders], case-insensitively.
+  bool _carriesCredentials(Map<String, String> headers) {
+    if (_endpoint.userInfo.isNotEmpty) return true;
+    return headers.keys.any(
+      (name) => !_benignHeaders.contains(name.toLowerCase()),
     );
   }
 
@@ -356,11 +438,20 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
   /// `DateTime.tryParse` accepts ISO-8601 only, so the
   /// `Retry-After` date form (`Wed, 21 Oct 2015 07:28:00 GMT`)
   /// is decoded here instead of being silently dropped.
+  ///
+  /// `DateTime.utc` ROLLS OVER an impossible value (`31 Feb` is
+  /// `3 Mar`, `25:00` is the next day), so the constructed date is
+  /// read back field by field: anything that moved is not a date
+  /// the header meant, and answers `null` rather than a wrong
+  /// wait.
+  ///
+  /// The one legal rollover is a leap second: RFC 7231's
+  /// time-of-day range ends at `23:59:60`, which `DateTime.utc`
+  /// normalizes to the next day's midnight. It is validated as
+  /// `:59` and the second is added back, so the wait stays exact;
+  /// `:60` anywhere else is still rejected.
   DateTime? _parseHttpDate(String value) {
-    final match = RegExp(
-      r'^[A-Za-z]{3},\s*(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})\s+'
-      r'(\d{2}):(\d{2}):(\d{2})\s+GMT$',
-    ).firstMatch(value.trim());
+    final match = _httpDatePattern.firstMatch(value.trim());
     if (match == null) return null;
     const months = <String, int>{
       'Jan': 1,
@@ -378,14 +469,23 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
     };
     final month = months[match.group(2)];
     if (month == null) return null;
-    return DateTime.utc(
-      int.parse(match.group(3)!),
-      month,
-      int.parse(match.group(1)!),
-      int.parse(match.group(4)!),
-      int.parse(match.group(5)!),
-      int.parse(match.group(6)!),
-    );
+    final year = int.parse(match.group(3)!);
+    final day = int.parse(match.group(1)!);
+    final hour = int.parse(match.group(4)!);
+    final minute = int.parse(match.group(5)!);
+    final second = int.parse(match.group(6)!);
+    final isLeapSecond = second == 60 && hour == 23 && minute == 59;
+    final checkedSecond = isLeapSecond ? 59 : second;
+    final date = DateTime.utc(year, month, day, hour, minute, checkedSecond);
+    if (date.year != year ||
+        date.month != month ||
+        date.day != day ||
+        date.hour != hour ||
+        date.minute != minute ||
+        date.second != checkedSecond) {
+      return null;
+    }
+    return isLeapSecond ? date.add(const Duration(seconds: 1)) : date;
   }
 
   /// Decodes an entry's key, or `null` when it does not fit `K`.

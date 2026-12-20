@@ -11,18 +11,41 @@ final Uri _base = Uri.parse('https://api.example.com/');
 
 HttpJsonSyncTransport<Workout, String> _transport(
   http.Client client, {
+  Uri? base,
+  String resource = 'sync/workout',
+  Map<String, String> headers = const <String, String>{},
+  Future<String?> Function()? authorize,
+  ClockService? clock,
+  Object? Function(String key)? encodeKey,
+  Object? Function(ZorphyPatch<Workout> patch)? encodePatch,
   ZorphyPatch<Workout> Function(Object? json)? decodePatch,
 }) {
   return HttpJsonSyncTransport<Workout, String>(
-    _base,
-    'sync/workout',
+    base ?? _base,
+    resource,
     client: client,
-    encodeKey: (key) => key,
-    encodePatch: (patch) => patch.toWire(),
+    headers: headers,
+    authorize: authorize,
+    clock: clock,
+    encodeKey: encodeKey ?? (key) => key,
+    encodePatch: encodePatch ?? (patch) => patch.toWire(),
     decodePatch:
         decodePatch ??
         (json) => _decodePatch(Map<String, Object?>.from(json as Map)),
   );
+}
+
+/// A clock frozen at [instant], so an HTTP-date `Retry-After` is exact.
+final class _FixedClock implements ClockService {
+  _FixedClock(this.instant);
+
+  final DateTime instant;
+
+  @override
+  DateTime now() => instant;
+
+  @override
+  Future<void> sleep(Duration duration) async {}
 }
 
 /// The generated patch decoder answers a boundary result; a transport carries
@@ -292,6 +315,291 @@ void main() {
         }, idempotencyKey: 'batch-3'),
         isA<Err<Object?, AppFailure>>(),
       );
+    });
+  });
+
+  group('HttpJsonSyncTransport cleartext policy', () {
+    test('benign headers are allowed over cleartext http', () async {
+      late http.Request seen;
+      final transport = _transport(
+        MockClient((request) async {
+          seen = request;
+          return http.Response('{"cursor":null,"entries":[]}', 200);
+        }),
+        base: Uri.parse('http://127.0.0.1:8080/'),
+        headers: const <String, String>{'accept': 'application/json'},
+      );
+
+      final result = await transport.remotePatches();
+
+      expect(result, isA<Ok<ZfaSyncPull<Workout, String>, AppFailure>>());
+      expect(seen.headers['accept'], 'application/json');
+    });
+
+    test('a credential header is refused over cleartext http', () async {
+      final transport = _transport(
+        MockClient((request) async => http.Response('', 200)),
+        base: Uri.parse('http://127.0.0.1:8080/'),
+        headers: const <String, String>{'authorization': 'Bearer token'},
+      );
+
+      final failure =
+          (await transport.remotePatches()
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+              .failure;
+      expect(failure.code, 'sync.transport.cleartext');
+    });
+
+    test(
+      'an authorize-resolved bearer is refused over cleartext http',
+      () async {
+        final transport = _transport(
+          MockClient((request) async => http.Response('', 200)),
+          base: Uri.parse('http://127.0.0.1:8080/'),
+          authorize: () async => 'token',
+        );
+
+        final failure =
+            (await transport.remotePatches()
+                    as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+                .failure;
+        expect(failure.code, 'sync.transport.cleartext');
+      },
+    );
+
+    test('an unlisted header name is treated as a credential', () async {
+      // `x-api-token` is a real auth scheme a denylist would miss; the
+      // allowlist policy refuses it over cleartext like `authorization`.
+      final transport = _transport(
+        MockClient((request) async => http.Response('', 200)),
+        base: Uri.parse('http://127.0.0.1:8080/'),
+        headers: const <String, String>{'x-api-token': 'secret'},
+      );
+
+      final failure =
+          (await transport.remotePatches()
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+              .failure;
+      expect(failure.code, 'sync.transport.cleartext');
+    });
+
+    test('cleartext userInfo is refused with no headers at all', () async {
+      final transport = _transport(
+        MockClient((request) async => http.Response('', 200)),
+        base: Uri.parse('http://user:pass@127.0.0.1:8080/'),
+      );
+
+      final failure =
+          (await transport.remotePatches()
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+              .failure;
+      expect(failure.code, 'sync.transport.cleartext');
+    });
+
+    test('a benign header keeps redirects on over https', () async {
+      late http.Request seen;
+      final transport = _transport(
+        MockClient((request) async {
+          seen = request;
+          return http.Response('{"cursor":null,"entries":[]}', 200);
+        }),
+        headers: const <String, String>{'accept': 'application/json'},
+      );
+
+      await transport.remotePatches();
+
+      expect(seen.followRedirects, isTrue);
+    });
+
+    test(
+      'an authorize-resolved bearer disables redirects over https',
+      () async {
+        late http.Request seen;
+        final transport = _transport(
+          MockClient((request) async {
+            seen = request;
+            return http.Response('{"cursor":null,"entries":[]}', 200);
+          }),
+          authorize: () async => 'token',
+        );
+
+        await transport.remotePatches();
+
+        expect(seen.headers['authorization'], 'Bearer token');
+        expect(seen.followRedirects, isFalse);
+      },
+    );
+
+    test('a credential header disables redirects over https', () async {
+      late http.Request seen;
+      final transport = _transport(
+        MockClient((request) async {
+          seen = request;
+          return http.Response('{"cursor":null,"entries":[]}', 200);
+        }),
+        headers: const <String, String>{'authorization': 'Bearer token'},
+      );
+
+      await transport.remotePatches();
+
+      expect(seen.followRedirects, isFalse);
+    });
+
+    test('userInfo disables redirects over https', () async {
+      late http.Request seen;
+      final transport = _transport(
+        MockClient((request) async {
+          seen = request;
+          return http.Response('{"cursor":null,"entries":[]}', 200);
+        }),
+        base: Uri.parse('https://user:pass@api.example.com/'),
+      );
+
+      await transport.remotePatches();
+
+      expect(seen.followRedirects, isFalse);
+    });
+  });
+
+  group('HttpJsonSyncTransport push encoders', () {
+    test('a throwing key encoder answers a typed boundary Err', () async {
+      final transport = _transport(
+        MockClient((request) async => http.Response('', 200)),
+        encodeKey: (_) => throw StateError('bad key'),
+      );
+
+      final result = await transport.push(<String, ZorphyPatch<Workout>>{
+        'w1': WorkoutPatch().withId('local'),
+      }, idempotencyKey: 'batch-4');
+
+      expect(result, isA<Err<void, AppFailure>>());
+      expect(result.errorOrNull, isA<BoundaryViolationFailure>());
+      expect(result.errorOrNull?.code, 'sync.push.key');
+    });
+
+    test('a throwing patch encoder answers a typed boundary Err', () async {
+      final transport = _transport(
+        MockClient((request) async => http.Response('', 200)),
+        encodePatch: (_) => throw StateError('bad patch'),
+      );
+
+      final result = await transport.push(<String, ZorphyPatch<Workout>>{
+        'w1': WorkoutPatch().withId('local'),
+      }, idempotencyKey: 'batch-5');
+
+      expect(result, isA<Err<void, AppFailure>>());
+      expect(result.errorOrNull, isA<BoundaryViolationFailure>());
+      expect(result.errorOrNull?.code, 'sync.push.patch');
+    });
+  });
+
+  group('HttpJsonSyncTransport duplicate pull keys', () {
+    test('a repeated key in one batch is a boundary failure', () async {
+      final transport = _transport(
+        MockClient(
+          (request) async => http.Response(
+            jsonEncode(<String, Object?>{
+              'cursor': 'v1',
+              'entries': <Object?>[
+                <String, Object?>{
+                  'key': 'w1',
+                  'patch': WorkoutPatch().withId('a').toWire(),
+                },
+                <String, Object?>{
+                  'key': 'w1',
+                  'patch': WorkoutPatch().withId('b').toWire(),
+                },
+              ],
+            }),
+            200,
+          ),
+        ),
+      );
+
+      final failure =
+          (await transport.remotePatches()
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+              .failure;
+      expect(failure, isA<BoundaryViolationFailure>());
+      expect(failure.code, 'sync.pull.duplicate');
+    });
+  });
+
+  group('HttpJsonSyncTransport retry-after', () {
+    Future<RateLimitFailure> rateLimited(
+      String retryAfter, {
+      ClockService? clock,
+    }) async {
+      final transport = _transport(
+        MockClient(
+          (request) async => http.Response(
+            '',
+            429,
+            headers: <String, String>{'retry-after': retryAfter},
+          ),
+        ),
+        clock: clock,
+      );
+
+      final failure =
+          (await transport.remotePatches()
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+              .failure;
+      return failure as RateLimitFailure;
+    }
+
+    test('an impossible calendar date is ignored', () async {
+      final failure = await rateLimited('Wed, 31 Feb 2026 07:28:00 GMT');
+
+      expect(failure.retryAfter, isNull);
+    });
+
+    test('an out-of-range time is ignored', () async {
+      final failure = await rateLimited('Wed, 21 Oct 2015 25:28:00 GMT');
+
+      expect(failure.retryAfter, isNull);
+    });
+
+    test('a leap second is accepted at 23:59:60', () async {
+      final failure = await rateLimited(
+        'Sat, 31 Dec 2016 23:59:60 GMT',
+        clock: _FixedClock(DateTime.utc(2016, 12, 31, 23, 59, 59)),
+      );
+
+      expect(failure.retryAfter, const Duration(seconds: 1));
+    });
+
+    test('a leap second outside 23:59 is ignored', () async {
+      final failure = await rateLimited('Wed, 21 Oct 2015 12:30:60 GMT');
+
+      expect(failure.retryAfter, isNull);
+    });
+
+    test('a valid HTTP-date is measured from the clock', () async {
+      final failure = await rateLimited(
+        'Wed, 21 Oct 2015 07:28:00 GMT',
+        clock: _FixedClock(DateTime.utc(2015, 10, 21, 7)),
+      );
+
+      expect(failure.retryAfter, const Duration(minutes: 28));
+    });
+  });
+
+  group('HttpJsonSyncTransport query parameters', () {
+    test('adding the cursor preserves repeated parameters', () async {
+      late http.Request seen;
+      final transport = _transport(
+        MockClient((request) async {
+          seen = request;
+          return http.Response('{"cursor":null,"entries":[]}', 200);
+        }),
+        resource: 'sync/workout?tag=a&tag=b',
+      );
+
+      await transport.remotePatches(cursor: 'v1');
+
+      expect(seen.url.queryParametersAll['tag'], <String>['a', 'b']);
+      expect(seen.url.queryParameters['cursor'], 'v1');
     });
   });
 
