@@ -363,6 +363,37 @@ void main() {
     ]);
   });
 
+  // The whole-line gate must certify the line the train released: a stop's
+  // release command can move its checkout's pubspec, and re-reading that file
+  // at the end would grade a version nobody released. ${VERSION} is expanded
+  // by the train before the gate runs, so the shipped manifest passes it.
+  test('the final gate certifies the version the train released', () async {
+    writeManifest(
+      stops(),
+      finalGate: 'printf "gate %s\\n" "\${VERSION}" >> "\$TRAIN_LOG"',
+    );
+
+    final result = await train(['--version', version, '--no-wait']);
+
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(ran().last, 'gate $version');
+  });
+
+  test('the shipped final gate grades the train version', () {
+    final manifest = jsonDecode(
+      File('release-train.json').readAsStringSync(),
+    ) as Map<String, Object?>;
+
+    expect(
+      manifest['final'],
+      allOf(
+        contains('lockstep_release_gate.sh'),
+        contains('--gate parity'),
+        contains('--version \${VERSION}'),
+      ),
+    );
+  });
+
   test('the handoff wait is bounded by --wait-seconds', () async {
     writeManifest(stops().take(1).toList());
     // No metadata file for zuraffa_core: every poll is a 404.
