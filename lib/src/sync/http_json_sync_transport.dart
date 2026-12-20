@@ -444,6 +444,12 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
   /// read back field by field: anything that moved is not a date
   /// the header meant, and answers `null` rather than a wrong
   /// wait.
+  ///
+  /// The one legal rollover is a leap second: RFC 7231's
+  /// time-of-day range ends at `23:59:60`, which `DateTime.utc`
+  /// normalizes to the next day's midnight. It is validated as
+  /// `:59` and the second is added back, so the wait stays exact;
+  /// `:60` anywhere else is still rejected.
   DateTime? _parseHttpDate(String value) {
     final match = _httpDatePattern.firstMatch(value.trim());
     if (match == null) return null;
@@ -468,16 +474,18 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
     final hour = int.parse(match.group(4)!);
     final minute = int.parse(match.group(5)!);
     final second = int.parse(match.group(6)!);
-    final date = DateTime.utc(year, month, day, hour, minute, second);
+    final isLeapSecond = second == 60 && hour == 23 && minute == 59;
+    final checkedSecond = isLeapSecond ? 59 : second;
+    final date = DateTime.utc(year, month, day, hour, minute, checkedSecond);
     if (date.year != year ||
         date.month != month ||
         date.day != day ||
         date.hour != hour ||
         date.minute != minute ||
-        date.second != second) {
+        date.second != checkedSecond) {
       return null;
     }
-    return date;
+    return isLeapSecond ? date.add(const Duration(seconds: 1)) : date;
   }
 
   /// Decodes an entry's key, or `null` when it does not fit `K`.
