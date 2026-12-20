@@ -10,7 +10,7 @@ and https://github.com/arrrrny/zuraffa/issues/2511 (every package on the
 The framework repositories release as ONE line:
 
 ```
-zuraffa_core -> zuraffa_codegen -> zuraffa -> zuraffa_flutter -> zuraffa_ui -> zuraffa_agent -> zuraffa_browser_core
+zuraffa_core -> zuraffa_codegen -> zuraffa -> zuraffa_flutter -> zuraffa_ui -> zuraffa_agent -> zuraffa_browser_core -> zuraffa_browser_agent
 ```
 
 The order is a topological claim, not a preference: a stop releases only
@@ -24,11 +24,12 @@ v8 authority. `test/release/release_train_manifest_test.dart` grades the
 manifest against the fleet EDGES, and against this documented order, so the
 two cannot silently diverge again.
 
-The v8 line adds `zuraffa_agent` (consumes the facade) and
+The v8 line adds `zuraffa_agent` (consumes the facade),
 `zuraffa_browser_core` (consumes the facade, the Flutter facade and the UI
-slot) as the last stops. `zuraffa_browser_core` publishes to
-`pub.zuzu.dev`, so its stop carries a `pub_api` and the handoff wait polls
-that registry instead of `--pub-api`.
+slot) and `zuraffa_browser_agent` (composes `zuraffa_agent` and
+`zuraffa_browser_core`) as the last stops. `zuraffa_browser_core` and
+`zuraffa_browser_agent` publish to `pub.zuzu.dev`, so their stops carry a
+`pub_api` and the handoff wait polls that registry instead of `--pub-api`.
 
 Each repository used to own a different mechanism for that (a manual publish,
 `release.sh`, the legacy `publish_fleet.sh`, a self-host gate, a tag-triggered
@@ -104,14 +105,18 @@ Sibling checkouts are read from `--dev-root`, `$DEV_ROOT` or
 - `zuraffa_browser_core` is a stop on `pub.zuzu.dev`. It still pins
   `zuraffa_ui ^8.0.0-dev.49` because dev.51 is not published on pub.zuzu.dev;
   that pin and the re-gate are tracked by arrrrny/zuraffa_browser_core#97.
+- `zuraffa_browser_agent` is the last stop, also on `pub.zuzu.dev`: it
+  composes `zuraffa_agent` and `zuraffa_browser_core`, so both must be live
+  before it releases. Its package has no pubspec in the fleet checkout yet
+  (planning artifacts only), so its stop is `manual`.
 - The v8 companion plugins (`zuraffa_observability`, `zuraffa_auth`, …) still
   have to be published before `zik_zak` and `zuraffa_browser` resolve with zero
   `dependency_overrides`.
 
-The parity gate grades the same seven packages as the train, each against the
-registry it publishes to (`zuraffa_browser_core` on `pub.zuzu.dev`, the rest on
-pub.dev), so a stop the train declares cannot drift outside the gate that
-certifies the line.
+The parity gate grades the same eight packages as the train, each against the
+registry it publishes to (`zuraffa_browser_core` and `zuraffa_browser_agent` on
+`pub.zuzu.dev`, the rest on pub.dev), so a stop the train declares cannot
+drift outside the gate that certifies the line.
 
 Each of those is its own repository's task. When a repository adopts the sip
 convention, its stop's `release` line becomes `sip run release …` in this

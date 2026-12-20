@@ -5,6 +5,7 @@
 #
 #   zuraffa_core -> zuraffa_codegen -> zuraffa -> zuraffa_flutter
 #     -> zuraffa_ui -> zuraffa_agent -> zuraffa_browser_core
+#     -> zuraffa_browser_agent
 #
 # The train is DATA, not code: release-train.json declares the stops, their
 # topological order, the checkout each one lives in, and the release command
@@ -12,8 +13,9 @@
 # manifest, so a repository migrating to a new mechanism (a sip task, a
 # hooksman hook, a workflow) changes ONE manifest line instead of a bespoke
 # script per repository. A stop may also carry `pub_api` when its package is
-# served by another registry (zuraffa_browser_core is on pub.zuzu.dev); the
-# handoff wait then polls that registry instead of --pub-api.
+# served by another registry (zuraffa_browser_core and zuraffa_browser_agent
+# are on pub.zuzu.dev); the handoff wait then polls that registry instead of
+# --pub-api.
 #
 # Per stop it enforces the two properties the line is defined by:
 #   1. LOCKSTEP  every checkout's `pubspec.yaml` version equals the train's

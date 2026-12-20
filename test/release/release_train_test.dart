@@ -325,6 +325,7 @@ void main() {
       'zuraffa_ui',
       'zuraffa_agent',
       'zuraffa_browser_core',
+      'zuraffa_browser_agent',
     ]);
   });
 
