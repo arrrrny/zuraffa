@@ -15,12 +15,13 @@
 # The gates, in the order a release pays them:
 #
 #   parity    every package of the line — zuraffa, zuraffa_core,
-#             zuraffa_codegen, zuraffa_flutter, zuraffa_ui, zuraffa_agent,
-#             zuraffa_browser_core and zuraffa_browser_agent (the last two
-#             served by pub.zuzu.dev) — serves the SAME version on its
-#             registry AND carries tag v<version>. A partial line is the exact
-#             failure mode this gate exists for: a consumer that resolves
-#             `zuraffa: ^8.0.0-dev.N` against a core still on dev.N-1.
+#             zuraffa_codegen, zuraffa_flutter, zuraffa_ui, zuraffa_agent and
+#             zuraffa_browser_core (served by pub.zuzu.dev) — serves the SAME
+#             version on its registry AND carries tag v<version>. A partial
+#             line is the exact failure mode this gate exists for: a consumer
+#             that resolves `zuraffa: ^8.0.0-dev.N` against a core still on
+#             dev.N-1. The draft zuraffa_browser_agent stop is declared in the
+#             manifest but not graded until it publishes.
 #   verify    `zfa self-host emit` + `verify --strict` are byte-identical: the
 #             committed facade IS what the released codegen emits from the
 #             resolved core. Mirrors the CI job step for step.
@@ -63,15 +64,17 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # facade leaks them into a consumer's resolve (issue #2332).
 FORBIDDEN_DEPS=(analyzer code_builder dart_style vm_service args)
 
-# The eight packages that move together on the 8.0.0-dev.N line: every stop
-# of release-train.json, so the train and the gate that certifies it grade the
-# same set.
+# The seven packages that move together on the 8.0.0-dev.N line: every
+# PUBLISHED stop of release-train.json, so the train and the gate that
+# certifies it grade the same set. zuraffa_browser_agent is declared in the
+# manifest as a draft and joins this list when it publishes.
 LINE_PACKAGES=(zuraffa zuraffa_core zuraffa_codegen zuraffa_flutter
-  zuraffa_ui zuraffa_agent zuraffa_browser_core zuraffa_browser_agent)
+  zuraffa_ui zuraffa_agent zuraffa_browser_core)
 
-# The registry each package of the line publishes to. zuraffa_browser_core and
-# zuraffa_browser_agent are served by the fleet registry (pub.zuzu.dev); the
-# rest by pub.dev. Mirrors the per-stop `pub_api` in release-train.json.
+# The registry each package of the line publishes to. zuraffa_browser_core is
+# served by the fleet registry (pub.zuzu.dev); the rest by pub.dev. Mirrors the
+# per-stop `pub_api` in release-train.json. The draft zuraffa_browser_agent
+# stop maps here too, so it grades on the right registry once it publishes.
 registry_for() {
   case "$1" in
     zuraffa_browser_core|zuraffa_browser_agent)
@@ -177,7 +180,7 @@ repo_tag_for_version() {
 }
 
 # `<package> <version> <tag>` for every package of the line — from the fixture
-# when one is given, otherwise from each package's registry and the eight
+# when one is given, otherwise from each package's registry and the seven
 # repos' tag namespaces.
 parity_rows() {
   if [ -n "$PARITY_FROM" ]; then
