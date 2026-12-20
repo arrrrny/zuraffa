@@ -14,6 +14,9 @@
   `ZfaClock` implementation must implement it.
 - `HttpJsonSyncTransport` maps `403` to `PolicyDeniedFailure` and every other
   `4xx` to a non-retryable client failure (`sync.transport.client`).
+- Re-emitted with `zuraffa_codegen` 8.0.0-dev.56: `Retry-After` now accepts the
+  legal HTTP leap-second timestamp `23:59:60` while rejecting invalid seconds
+  elsewhere (arrrrny/zuraffa_codegen#1286).
 
 ## [8.0.0-dev.51] - 2026-12-19
 
