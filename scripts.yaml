@@ -33,7 +33,7 @@ ci:
     (command): bash scripts/local_ci.sh
 
 release:
-  # The 5-repo framework train: release-train.json declares the stops and
+  # The framework train: release-train.json declares the stops and
   # scripts/release_train.sh sequences them (docs/release-train.md).
   train:
     (command): bash scripts/release_train.sh
