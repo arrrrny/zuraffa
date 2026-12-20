@@ -66,6 +66,10 @@ self-host verify: DRIFT in 37 file(s):
 --> fix: run `zfa self-host emit` to regenerate
 ```
 
+> The capability sources named in that dev.7 listing now live under
+> `lib/src/data/providers/`; the transcript is kept as the historical drift
+> record.
+
 Verifying the **fresh** emit is byte-identical, and the emitted package is sound
 (nothing here is broken code — the gates are what the change has to satisfy):
 

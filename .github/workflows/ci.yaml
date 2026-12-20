@@ -154,22 +154,35 @@ jobs:
         # Grades every `lib/` behaviour change on the branch for test-first
         # evidence (exit 1 = test-after or untested). The record it prints is
         # what the PR template's verdict line carries. A deliberate test-after
-        # change is waived by ONE `test-after waiver: <why>` line in the PR
-        # body (the fleet TDD-gate contract); the step reads it from the event
-        # payload in Actions and from `TDD_WAIVER` in a local run, and stays a
-        # hard failure without one. `--no-tasks` keeps CI from appending
-        # remediation stubs to tasks.md.
+        # change is waived by ONE real `test-after waiver: <why>` line in the
+        # PR body (the fleet TDD-gate contract); the step reads it from the
+        # event payload in Actions and from `TDD_WAIVER` in a local run, and
+        # stays a hard failure without one. HTML comments are stripped before
+        # matching, because the PR template carries the waiver syntax inside a
+        # comment and a raw substring match would accept it with no waiver.
+        # `--no-tasks` keeps CI from appending remediation stubs to tasks.md.
         #
         # The base is the merge-base with the PR's target branch (plain git,
         # not a `${{ github.* }}` expression, so `scripts/local_ci.sh --job
         # tdd` can execute the same step locally); on a push to the target
-        # branch the range is empty and the audit passes trivially.
+        # branch the range is empty and the audit passes trivially. On a
+        # pull_request an unresolvable base fails the job instead: falling
+        # back to HEAD would audit an empty range and pass by accident.
         run: |
           set -euo pipefail
           codegen_version=$(awk '/^  zuraffa_codegen:/{print $2}' tool/zfa_self_host_gate/pubspec.yaml)
           dart pub global activate zuraffa_codegen "$codegen_version"
           target="origin/${GITHUB_BASE_REF:-master}"
-          base="$(git merge-base HEAD "$target" 2>/dev/null || git rev-parse HEAD)"
+          if [ -n "${GITHUB_BASE_REF:-}" ]; then
+            if ! git rev-parse --verify --quiet "$target" >/dev/null; then
+              echo "::error::$target is not available; cannot audit the PR range."
+              exit 1
+            fi
+            base="$(git merge-base HEAD "$target")" \
+              || { echo "::error::no merge-base between HEAD and $target."; exit 1; }
+          else
+            base="$(git merge-base HEAD "$target" 2>/dev/null || git rev-parse HEAD)"
+          fi
           set +e
           dart pub global run zuraffa_codegen:zfa tdd verify --branch --base "$base" --no-tasks
           verdict=$?
@@ -179,7 +192,10 @@ jobs:
           if [ -z "$waiver" ] && [ -n "${GITHUB_EVENT_PATH:-}" ] && [ -f "$GITHUB_EVENT_PATH" ]; then
             waiver="$(jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" 2>/dev/null || true)"
           fi
-          if printf '%s\n' "$waiver" | grep -qi 'test-after waiver:'; then
+          # Strip HTML comments: the PR template carries the waiver syntax
+          # inside one, so only a real anchored line counts as a waiver.
+          waiver="$(printf '%s\n' "$waiver" | sed '/<!--/,/-->/d')"
+          if printf '%s\n' "$waiver" | grep -qiE '^[[:space:]]*test-after waiver: .+'; then
             echo "::warning::tdd verify reported test-after evidence; the PR body carries the waiver."
             exit 0
           fi
