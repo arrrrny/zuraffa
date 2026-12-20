@@ -10,7 +10,7 @@
 # zuraffa_codegen change): always_declare_return_types, annotate_overrides,
 # await_only_futures, avoid_init_to_null, avoid_slow_async_io,
 # comment_references, prefer_final_fields, unnecessary_brace_in_string_interps,
-# avoid_return_types_on_setters.
+# avoid_return_types_on_setters, use_super_parameters.
 # `close_sinks` is left off for the test suite it flags today, and
 # `strict-inference`/`strict-raw-types` for raw `ZorphyEntityBase` uses in
 # emitted signatures; `strict-casts` is on.
@@ -95,6 +95,6 @@ linter:
     unrelated_type_equality_checks: true
     use_function_type_syntax_for_parameters: true
     use_rethrow_when_possible: true
-    use_super_parameters: true
+    use_super_parameters: false
     valid_regexps: true
     void_checks: true

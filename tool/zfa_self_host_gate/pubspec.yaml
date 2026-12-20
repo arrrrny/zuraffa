@@ -50,6 +50,16 @@
 # `zfa self-host emit`, regenerate the API golden, re-check coverage), never
 # an automatic resolve.
 #
+# Raised dev.51 -> dev.54 for arrrrny/zuraffa#2518: dev.54 is the release that
+# carries the `ZfaSyncCoordinator` hardening (arrrrny/zuraffa_codegen#1204):
+# the constructor stores an unmodifiable copy of the caller's registrations,
+# `tick()` drains a snapshot of `entries` instead of a null-asserted re-lookup,
+# and a throwing `onConflict` is reported through
+# `Zone.current.handleUncaughtError` so `Future.wait` still resolves. Emitting
+# from dev.51 can never match this facade: `self-host verify --strict` reports
+# exactly that one file as drift. `self-host verify --strict` is byte-identical
+# against the committed facade with dev.54.
+#
 # Hosted on purpose — never a path override (CI has no sibling checkouts).
 # Never a runtime dependency of anything: it exists so the release gate in
 # `test/release/self_host_byte_determinism_test.dart` has a resolver.
@@ -58,4 +68,4 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen: 8.0.0-dev.51
+  zuraffa_codegen: 8.0.0-dev.54
