@@ -55,7 +55,7 @@
       "dir": "${DEV_ROOT}/zuraffa_browser_agent",
       "pub_api": "https://pub.zuzu.dev/api/packages",
       "release": null,
-      "manual": "publish to pub.zuzu.dev (the controlled prerelease channel; pub.dev publication is a separate release decision)"
+      "manual": "draft: not published yet; it composes zuraffa_agent and zuraffa_browser_core, so it stays a draft until their development completes; publish to pub.zuzu.dev when ready"
     }
   ]
 }
