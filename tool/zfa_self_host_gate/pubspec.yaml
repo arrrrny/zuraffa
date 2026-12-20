@@ -40,6 +40,15 @@
 # instead of a skip. `self-host verify --strict` is byte-identical against the
 # committed facade with it.
 #
+# Raised dev.51 -> dev.54 for arrrrny/zuraffa#2532: dev.54 is the first
+# published release carrying the durable owner-arbiter + JSONL close-drain
+# emitter fix (arrrrny/zuraffa_codegen#1215, merged 2026-12-20T17:35Z; the
+# dev.53 archive still lacks `_leaveInFlight`/`_drained`). The facade is
+# re-emitted with it, the API golden regenerated and the coverage floor
+# re-checked, per the protocol below. The gate for arrrrny/zuraffa#2526 kept
+# activating dev.51 because this pin is exact, so the durable drift it
+# reported could never clear.
+#
 # EXACT, never a caret (arrrrny/zuraffa#2526 base repair): dev.52 was
 # published 2026-12-20T00:30Z while this facade is still the dev.51 emit, and a
 # caret silently resolved it. The dev.52 emitter moves its default output
@@ -58,4 +67,4 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen: 8.0.0-dev.51
+  zuraffa_codegen: 8.0.0-dev.54
