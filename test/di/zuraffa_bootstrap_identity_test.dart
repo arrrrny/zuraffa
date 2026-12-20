@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
-import 'package:zuraffa/zuraffa_testing.dart';
 
 /// A marker-only entity, enough to parameterize [ZfaStoreAdapter].
 ///
