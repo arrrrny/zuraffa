@@ -915,7 +915,7 @@ package:zuraffa/zuraffa.dart:
     erase (method: Future<bool> Function(String, Object))
     put (method: Future<void> Function(String, Object, Map<String, Object?>))
     rows (method: Future<List<Map<String, Object?>>> Function(String))
-  FileWalStoreDataSource (class<T extends ZorphyEntityBase<dynamic>> extends Object implements ZfaStoreAdapter<T>, final):
+  FileWalStoreDataSource (class<T extends ZorphyEntityBase<Object?>> extends Object implements ZfaStoreAdapter<T>, final):
     new (constructor: FileWalStoreDataSource<T> Function(ZfaStore, ZorphyEntityDescriptor<T>, {required PersistentStoreRows rows}))
     descriptor (getter: ZorphyEntityDescriptor<T>)
     batch (method: Future<Result<ZfaStoreMutation, AppFailure>> Function(void Function(ZfaStoreBatch)))
@@ -1062,7 +1062,7 @@ package:zuraffa/zuraffa.dart:
     clear (method: void Function())
     read (method: Object? Function(String))
     write (method: void Function(String, Object?))
-  InMemoryStoreDataSource (class<T extends ZorphyEntityBase<dynamic>> extends Object implements ZfaStoreAdapter<T>, final):
+  InMemoryStoreDataSource (class<T extends ZorphyEntityBase<Object?>> extends Object implements ZfaStoreAdapter<T>, final):
     new (constructor: InMemoryStoreDataSource<T> Function(ZfaStore, ZorphyEntityDescriptor<T>))
     descriptor (getter: ZorphyEntityDescriptor<T>)
     batch (method: Future<Result<ZfaStoreMutation, AppFailure>> Function(void Function(ZfaStoreBatch)))
@@ -1719,7 +1719,7 @@ package:zuraffa/zuraffa.dart:
     list (static method: List<SqlitePersistenceDescriptor> Function({int count = 10}))
     maybeSingle (static method: SqlitePersistenceDescriptor? Function({int depth = 0, int seed = 0}))
     single (static method: SqlitePersistenceDescriptor Function({int depth = 0, int seed = 0}))
-  SqliteStoreDataSource (class<T extends ZorphyEntityBase<dynamic>> extends Object implements ZfaStoreAdapter<T>, final):
+  SqliteStoreDataSource (class<T extends ZorphyEntityBase<Object?>> extends Object implements ZfaStoreAdapter<T>, final):
     new (constructor: SqliteStoreDataSource<T> Function(ZfaStore, ZorphyEntityDescriptor<T>, {required PersistentStoreRows rows}))
     descriptor (getter: ZorphyEntityDescriptor<T>)
     batch (method: Future<Result<ZfaStoreMutation, AppFailure>> Function(void Function(ZfaStoreBatch)))
@@ -2237,12 +2237,12 @@ package:zuraffa/zuraffa.dart:
     store= (setter: ZfaStore?)
     dispose (method: Future<void> Function())
     register (method: void Function<T extends Object>(T))
-    registerStoreAdapter (method: void Function<T extends ZorphyEntityBase<dynamic>>(ZfaStoreAdapter<T>))
+    registerStoreAdapter (method: void Function<T extends ZorphyEntityBase<Object?>>(ZfaStoreAdapter<T>))
     registerSyncOutbox (method: void Function<T extends ZorphyEntityBase<K>, K>(ZorphyEntityDescriptor<T>, ZfaSyncOutbox<T, K>))
     require (method: T Function<T extends Object>())
     requireStore (method: ZfaStore Function())
     resolve (method: T? Function<T extends Object>())
-    storeAdapter (method: ZfaStoreAdapter<T>? Function<T extends ZorphyEntityBase<dynamic>>(ZorphyEntityDescriptor<T>))
+    storeAdapter (method: ZfaStoreAdapter<T>? Function<T extends ZorphyEntityBase<Object?>>(ZorphyEntityDescriptor<T>))
     syncOutbox (method: ZfaSyncOutbox<T, K>? Function<T extends ZorphyEntityBase<K>, K>(ZorphyEntityDescriptor<T>))
     unregister (method: void Function<T extends Object>())
   ZfaContext (class extends Object, immutable):
