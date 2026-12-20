@@ -40,6 +40,16 @@
 # instead of a skip. `self-host verify --strict` is byte-identical against the
 # committed facade with it.
 #
+# EXACT, never a caret (arrrrny/zuraffa#2526 base repair): dev.52 was
+# published 2026-12-20T00:30Z while this facade is still the dev.51 emit, and a
+# caret silently resolved it. The dev.52 emitter moves its default output
+# (9 files: store-adapter disposal, unique temp files, sync conflict
+# reporting, the X-Ray testing matchers), so every PR in the repo turned red
+# on a tree nobody had touched. The pin names the codegen that emitted this
+# tree; adopting a new codegen is a deliberate re-emit (raise this pin, run
+# `zfa self-host emit`, regenerate the API golden, re-check coverage), never
+# an automatic resolve.
+#
 # Hosted on purpose — never a path override (CI has no sibling checkouts).
 # Never a runtime dependency of anything: it exists so the release gate in
 # `test/release/self_host_byte_determinism_test.dart` has a resolver.
@@ -48,4 +58,4 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen: ^8.0.0-dev.51
+  zuraffa_codegen: 8.0.0-dev.51
