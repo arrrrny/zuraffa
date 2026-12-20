@@ -7,7 +7,7 @@ import 'package:zorphy_annotation/zorphy_annotation.dart';
 import 'package:zuraffa_core/zuraffa_core.dart';
 
 /// Persistent `InMemoryStoreDataSource<T>` adapter (Layer 3 / ZCG-011).
-final class InMemoryStoreDataSource<T extends ZorphyEntityBase>
+final class InMemoryStoreDataSource<T extends ZorphyEntityBase<Object?>>
     implements ZfaStoreAdapter<T> {
   InMemoryStoreDataSource(ZfaStore store, ZorphyEntityDescriptor<T> descriptor)
     : _store = store,

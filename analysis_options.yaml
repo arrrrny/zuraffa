@@ -11,12 +11,11 @@
 # await_only_futures, avoid_init_to_null, avoid_slow_async_io,
 # comment_references, prefer_final_fields, unnecessary_brace_in_string_interps,
 # avoid_return_types_on_setters.
-# `close_sinks` is left off for the test suite it flags today, and
-# `strict-inference`/`strict-raw-types` for raw `ZorphyEntityBase` uses in
-# emitted signatures; `strict-casts` is on.
 analyzer:
   language:
     strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
   exclude:
     # example/: only generated, gitignored Flutter platform artifacts
     # (android/, ios/) live here; there is no package at the root context for
@@ -47,6 +46,8 @@ linter:
     camel_case_extensions: true
     camel_case_types: true
     cancel_subscriptions: true
+    close_sinks: true
+    discarded_futures: true
     collection_methods_unrelated_type: true
     constant_identifier_names: false
     curly_braces_in_flow_control_structures: true

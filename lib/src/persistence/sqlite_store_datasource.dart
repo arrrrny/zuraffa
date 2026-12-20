@@ -9,7 +9,7 @@ import 'package:zuraffa_core/zuraffa_core.dart';
 import 'persistent_rows.dart';
 
 /// Persistent `SqliteStoreDataSource<T>` adapter (Layer 3 / ZCG-011).
-final class SqliteStoreDataSource<T extends ZorphyEntityBase>
+final class SqliteStoreDataSource<T extends ZorphyEntityBase<Object?>>
     implements ZfaStoreAdapter<T> {
   SqliteStoreDataSource(
     ZfaStore store,
@@ -499,7 +499,7 @@ final class SqliteStoreDataSource<T extends ZorphyEntityBase>
     unawaited(
       tail.whenComplete(() {
         if (identical(_mutations[identity], tail)) {
-          _mutations.remove(identity);
+          unawaited(_mutations.remove(identity));
         }
       }),
     );
