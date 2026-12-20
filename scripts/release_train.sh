@@ -52,9 +52,9 @@
 #   --no-wait           do not wait for pub.dev after a released stop
 #   --wait-seconds <n>  handoff timeout per stop (default 600)
 #   --poll-seconds <n>  handoff poll interval (default 10)
-#   --pub-api <url>     package metadata base (default
-#                       https://pub.dev/api/packages; tests point it at a
-#                       file:// fixture)
+#   --pub-api <url>     package metadata base for stops without their own
+#                       `pub_api` (default https://pub.dev/api/packages;
+#                       tests point it at a file:// fixture)
 #   --no-version-check  do not require every checkout at --version
 #
 # Exit codes: 0 the train passed; 1 a stop failed; 2 usage or manifest error.
@@ -334,6 +334,9 @@ for i in "${SELECTED[@]}"; do
 
   if [ "$NO_WAIT" -eq 0 ]; then
     stop_api="${PUB_APIS[$i]:-$PUB_API}"
+    # A manifest pub_api is operator-written; normalize it like --pub-api
+    # (${2%/}) so a trailing slash cannot produce `.../api/packages//<pkg>`.
+    stop_api="${stop_api%/}"
     echo "    waiting for $package $VERSION on $stop_api"
     wait_for_publish "$package" "$VERSION" "$stop_api" || exit 1
     echo "    published: $package $VERSION is live"

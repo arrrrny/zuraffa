@@ -93,8 +93,9 @@ Sibling checkouts are read from `--dev-root`, `$DEV_ROOT` or
   `8.0.0-dev.51`, `scripts/lockstep_release_gate.sh --gate parity` therefore
   fails on `zuraffa_core` (measured 2026-12-19); the next train publish is what
   re-aligns them.
-- `zuraffa_flutter`'s stop points at its own `scripts/publish.sh`; that script
-  is tracked by arrrrny/zuraffa_flutter#72.
+- `zuraffa_flutter` remains a manual stop: its own `scripts/publish.sh` does
+  not exist yet (tracked by arrrrny/zuraffa_flutter#72), and the `zuraffa`
+  stop's `scripts/publish.sh` already publishes Flutter in its step 6.
 - `zuraffa_ui` remains a manual stop (tag-triggered workflow,
   arrrrny/zuraffa#2454).
 - `zuraffa_agent` is a stop; its five federated packages publish through the
@@ -106,6 +107,11 @@ Sibling checkouts are read from `--dev-root`, `$DEV_ROOT` or
 - The v8 companion plugins (`zuraffa_observability`, `zuraffa_auth`, …) still
   have to be published before `zik_zak` and `zuraffa_browser` resolve with zero
   `dependency_overrides`.
+
+The parity gate grades the same seven packages as the train, each against the
+registry it publishes to (`zuraffa_browser_core` on `pub.zuzu.dev`, the rest on
+pub.dev), so a stop the train declares cannot drift outside the gate that
+certifies the line.
 
 Each of those is its own repository's task. When a repository adopts the sip
 convention, its stop's `release` line becomes `sip run release …` in this

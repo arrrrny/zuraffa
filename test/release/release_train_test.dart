@@ -287,7 +287,9 @@ void main() {
         'package': 'zuraffa_core',
         'dir': '\${DEV_ROOT}/zuraffa_core',
         'release': 'true',
-        'pub_api': 'file://${zuzu.path}',
+        // The trailing slash is deliberate: a manifest pub_api is
+        // operator-written and must be normalized like --pub-api.
+        'pub_api': 'file://${zuzu.path}/',
       },
     ]);
 
