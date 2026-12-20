@@ -1,6 +1,6 @@
 {
   "line": "8.0.0-dev",
-  "final": "./scripts/lockstep_release_gate.sh --gate parity",
+  "final": "./scripts/lockstep_release_gate.sh --gate parity --version ${VERSION}",
   "stops": [
     {
       "repo": "zuraffa_core",

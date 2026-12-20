@@ -363,6 +363,103 @@ void main() {
     ]);
   });
 
+  // The whole-line gate must certify the line the train released: a stop's
+  // release command can move its checkout's pubspec, and re-reading that file
+  // at the end would grade a version nobody released. ${VERSION} is expanded
+  // by the train before the gate runs, so the shipped manifest passes it.
+  test('the final gate certifies the version the train released', () async {
+    writeManifest(
+      stops(),
+      finalGate: 'printf "gate %s\\n" "\${VERSION}" >> "\$TRAIN_LOG"',
+    );
+
+    final result = await train(['--version', version, '--no-wait']);
+
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(ran().last, 'gate $version');
+  });
+
+  // A recorded manual stop means the train did not publish that package, so
+  // the whole-line gate cannot certify the line: it must not run, and the run
+  // must not report PASS beside a skipped gate (finding on #2536).
+  test(
+    'a recorded manual stop skips the final gate and is not a PASS',
+    () async {
+      writeManifest([
+        ...stops().take(2),
+        {
+          'repo': 'zuraffa_flutter',
+          'package': 'zuraffa_flutter',
+          'dir': '\${DEV_ROOT}/zuraffa_flutter',
+          'release': null,
+          'manual': 'publish from the self-host gate',
+        },
+        stops().last,
+      ], finalGate: 'printf "gate\\n" >> "\$TRAIN_LOG"');
+      writeCheckout('zuraffa_flutter');
+
+      final result = await train([
+        '--version',
+        version,
+        '--no-wait',
+        '--skip-manual',
+      ]);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(ran(), ['zuraffa_core', 'zuraffa_codegen', 'zuraffa']);
+      expect(result.stdout, contains('final gate: skipped'));
+      expect(result.stdout, contains('INCOMPLETE'));
+      expect(result.stdout, isNot(contains('release train: PASS')));
+    },
+  );
+
+  test('--dry-run prints the same final-gate decision as the run', () async {
+    writeManifest([
+      ...stops().take(2),
+      {
+        'repo': 'zuraffa_flutter',
+        'package': 'zuraffa_flutter',
+        'dir': '\${DEV_ROOT}/zuraffa_flutter',
+        'release': null,
+        'manual': 'publish from the self-host gate',
+      },
+      stops().last,
+    ], finalGate: 'printf "gate\\n"');
+
+    final result = await train(['--version', version, '--dry-run']);
+
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(result.stdout, contains('final gate: would skip'));
+    expect(result.stdout, isNot(contains('would run: printf "gate')));
+  });
+
+  test(
+    '--dry-run plans the final gate when no manual stop is selected',
+    () async {
+      writeManifest(stops(), finalGate: 'printf "gate\\n"');
+
+      final result = await train(['--version', version, '--dry-run']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, contains('would run: printf "gate'));
+    },
+  );
+
+  test('the shipped final gate grades the train version', () {
+    final manifest = jsonDecode(
+      File('release-train.json').readAsStringSync(),
+    ) as Map<String, Object?>;
+
+    expect(
+      manifest['final'],
+      allOf(
+        contains('lockstep_release_gate.sh'),
+        contains('--gate parity'),
+        contains('--version \${VERSION}'),
+      ),
+    );
+  });
+
   test('the handoff wait is bounded by --wait-seconds', () async {
     writeManifest(stops().take(1).toList());
     // No metadata file for zuraffa_core: every poll is a 404.

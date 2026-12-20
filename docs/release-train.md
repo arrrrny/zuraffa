@@ -46,7 +46,11 @@ invocation. `release-train.json` now declares the line in one place and
   repository owns today (`null` + a `manual` note where none exists yet), the
   optional per-stop `pub_api` (the registry its handoff wait polls; default
   `--pub-api`, pub.dev), and the optional `final` whole-line gate that runs
-  after the last stop.
+  after the last stop (it names `${VERSION}`, so the parity gate certifies the
+  line the train released instead of re-reading a checkout's `pubspec.yaml`).
+  A run that recorded a manual stop (`--skip-manual`) skips that gate — the
+  line is not certified — and reports `INCOMPLETE` instead of `PASS`;
+  `--dry-run` prints the same decision.
 - `scripts/release_train.sh` — the orchestrator. Per stop it enforces:
   1. **lockstep** — the checkout's `pubspec.yaml` version equals the train's
      version before that stop releases;
@@ -88,25 +92,30 @@ Sibling checkouts are read from `--dev-root`, `$DEV_ROOT` or
 `$ZURAFFA_DEV_ROOT`, then `~/Developer`. The manifest's `${VERSION}`,
 `${ENVIRONMENT}` and `${DEV_ROOT}` are expanded by the train.
 
-## The current state (2026-12-19)
+## The current state (2026-12-20)
 
-- **The line is skewed**: pub.dev serves `8.0.0-dev.51` for `zuraffa`,
-  `zuraffa_codegen`, `zuraffa_flutter`, `zuraffa_ui` and `zuraffa_agent`, while
-  `zuraffa_core` is already at `8.0.0-dev.52`. At this checkout's
-  `8.0.0-dev.51`, `scripts/lockstep_release_gate.sh --gate parity` therefore
-  fails on `zuraffa_core` (measured 2026-12-19); the next train publish is what
-  re-aligns them.
+- **The line is skewed**: pub.dev serves `8.0.0-dev.52` for `zuraffa_core`
+  and `zuraffa_codegen`, and `8.0.0-dev.51` for `zuraffa`,
+  `zuraffa_flutter`, `zuraffa_ui` and `zuraffa_agent`; `pub.zuzu.dev` serves
+  `8.0.0-dev.51` for `zuraffa_browser_core` (its repository is already at
+  `8.0.0-dev.52`, unpublished). At this checkout's `8.0.0-dev.51`,
+  `scripts/lockstep_release_gate.sh --gate parity` therefore fails on
+  `zuraffa_core` and `zuraffa_codegen` (measured 2026-12-20); the next train
+  publish is what re-aligns them.
 - `zuraffa_flutter` remains a manual stop: its own `scripts/publish.sh` does
-  not exist yet (tracked by arrrrny/zuraffa_flutter#72), and the `zuraffa`
-  stop's `scripts/publish.sh` already publishes Flutter in its step 6.
+  not exist yet (`scripts/` holds only `local_ci.sh`; tracked by
+  arrrrny/zuraffa_flutter#72), and the `zuraffa` stop's `scripts/publish.sh`
+  already publishes Flutter in its step 6.
 - `zuraffa_ui` remains a manual stop (tag-triggered workflow,
   arrrrny/zuraffa#2454).
-- `zuraffa_agent` is a stop; its five federated packages publish through the
-  tag-triggered workflow, and its workspace lockstep findings are tracked by
-  arrrrny/zuraffa_agent#335.
+- `zuraffa_agent` is a stop; its federated packages publish through the
+  tag-triggered workflow, and no release script exists yet. Its workspace
+  lockstep finding is closed (arrrrny/zuraffa_agent#335, 2026-12-20): every
+  workspace member is `8.0.0-dev.51`.
 - `zuraffa_browser_core` is a stop on `pub.zuzu.dev`. It still pins
-  `zuraffa_ui ^8.0.0-dev.49` because dev.51 is not published on pub.zuzu.dev;
-  that pin and the re-gate are tracked by arrrrny/zuraffa_browser_core#97.
+  `zuraffa_ui ^8.0.0-dev.49` because `pub.zuzu.dev` serves `zuraffa_ui` only
+  through `8.0.0-dev.49` (measured 2026-12-20); that pin and the re-gate are
+  tracked by arrrrny/zuraffa_browser_core#97.
 - `zuraffa_browser_agent` is the last stop and a DRAFT: it composes
   `zuraffa_agent` and `zuraffa_browser_core`, so both must be live before it
   releases, and its package has no pubspec in the fleet checkout yet

@@ -50,7 +50,9 @@
 #                       comma-separated list)
 #   --dry-run           print every command; execute none
 #   --skip-manual       record a stop with no release command and continue;
-#                       without it a manual stop halts the train
+#                       without it a manual stop halts the train. A recorded
+#                       manual stop also skips the final gate, so the run
+#                       reports INCOMPLETE instead of PASS
 #   --no-wait           do not wait for pub.dev after a released stop
 #   --wait-seconds <n>  handoff timeout per stop (default 600)
 #   --poll-seconds <n>  handoff poll interval (default 10)
@@ -296,8 +298,10 @@ for i in "${SELECTED[@]}"; do
 
   # A dry run is the one mode that needs neither the sibling checkouts nor a
   # halt: it prints every stop's command (or its manual note) and executes
-  # none.
+  # none. It still COUNTS the manual stops, so the final-gate decision it
+  # prints is the one a real run would take.
   if [ "$DRY_RUN" -eq 1 ]; then
+    [ -n "$release" ] || manual=$((manual + 1))
     echo "    would run: ${release:-manual: ${manual_note:-no release command declared}}"
     continue
   fi
@@ -349,22 +353,36 @@ for i in "${SELECTED[@]}"; do
 done
 
 # The whole-line gate, after every selected stop was handled: parity only
-# holds once the line is fully published, so it never runs mid-line.
+# holds once the line is fully published, so it never runs mid-line. A
+# recorded manual stop is a package this train did NOT publish, so the line is
+# not certified: the gate is skipped and the run reports INCOMPLETE instead of
+# PASS (a PASS beside a skipped gate is a false green).
+gate_declined=0
 if [ -n "$FINAL_GATE" ] \
-  && [ "${SELECTED[${#SELECTED[@]}-1]}" -eq "$(( ${#REPOS[@]} - 1 ))" ] \
-  && [ "$manual" -eq 0 ]; then
-  echo "--- final gate"
-  if [ "$DRY_RUN" -eq 1 ]; then
-    echo "    would run: $FINAL_GATE"
+  && [ "${SELECTED[${#SELECTED[@]}-1]}" -eq "$(( ${#REPOS[@]} - 1 ))" ]; then
+  if [ "$manual" -gt 0 ]; then
+    gate_declined=1
+    if [ "$DRY_RUN" -eq 1 ]; then
+      echo "--- final gate: would skip ($manual manual stop(s) recorded)"
+    else
+      echo "--- final gate: skipped ($manual manual stop(s) recorded; the line is not certified)"
+    fi
   else
-    echo "    run: $FINAL_GATE"
-    ( cd "$ROOT" && bash -c "$FINAL_GATE" ) \
-      || { echo "release_train: FAIL — final gate exited non-zero" >&2; exit 1; }
+    echo "--- final gate"
+    if [ "$DRY_RUN" -eq 1 ]; then
+      echo "    would run: $FINAL_GATE"
+    else
+      echo "    run: $FINAL_GATE"
+      ( cd "$ROOT" && bash -c "$FINAL_GATE" ) \
+        || { echo "release_train: FAIL — final gate exited non-zero" >&2; exit 1; }
+    fi
   fi
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "release train: DRY RUN ($position stops at $VERSION, nothing executed)"
+elif [ "$gate_declined" -eq 1 ]; then
+  echo "release train: INCOMPLETE ($position stops at $VERSION: $released released, $manual recorded manual; final gate not run)"
 else
   echo "release train: PASS ($position stops at $VERSION: $released released, $manual recorded manual)"
 fi
