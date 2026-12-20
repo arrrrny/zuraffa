@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 #
-# release_train.sh — the single lockstep release train of the five framework
+# release_train.sh — the single lockstep release train of the framework
 # repositories (arrrrny/zuraffa#2460):
 #
-#   zuraffa_core -> zuraffa_codegen -> zuraffa -> zuraffa_ui -> zuraffa_flutter
+#   zuraffa_core -> zuraffa_codegen -> zuraffa -> zuraffa_flutter
+#     -> zuraffa_ui -> zuraffa_agent -> zuraffa_browser_core
+#     -> zuraffa_browser_agent
 #
 # The train is DATA, not code: release-train.json declares the stops, their
 # topological order, the checkout each one lives in, and the release command
 # each repository owns today. This script is the one sequencer over that
 # manifest, so a repository migrating to a new mechanism (a sip task, a
 # hooksman hook, a workflow) changes ONE manifest line instead of a bespoke
-# script per repository.
+# script per repository. A stop may also carry `pub_api` when its package is
+# served by another registry (zuraffa_browser_core and zuraffa_browser_agent
+# are on pub.zuzu.dev); the handoff wait then polls that registry instead of
+# --pub-api.
 #
 # Per stop it enforces the two properties the line is defined by:
 #   1. LOCKSTEP  every checkout's `pubspec.yaml` version equals the train's
@@ -45,13 +50,15 @@
 #                       comma-separated list)
 #   --dry-run           print every command; execute none
 #   --skip-manual       record a stop with no release command and continue;
-#                       without it a manual stop halts the train
+#                       without it a manual stop halts the train. A recorded
+#                       manual stop also skips the final gate, so the run
+#                       reports INCOMPLETE instead of PASS
 #   --no-wait           do not wait for pub.dev after a released stop
 #   --wait-seconds <n>  handoff timeout per stop (default 600)
 #   --poll-seconds <n>  handoff poll interval (default 10)
-#   --pub-api <url>     package metadata base (default
-#                       https://pub.dev/api/packages; tests point it at a
-#                       file:// fixture)
+#   --pub-api <url>     package metadata base for stops without their own
+#                       `pub_api` (default https://pub.dev/api/packages;
+#                       tests point it at a file:// fixture)
 #   --no-version-check  do not require every checkout at --version
 #
 # Exit codes: 0 the train passed; 1 a stop failed; 2 usage or manifest error.
@@ -129,7 +136,7 @@ fi
 # --- manifest --------------------------------------------------------------
 # One NUL-terminated field per line keeps an empty release/manual field from
 # collapsing (a tab-separated read drops trailing empties): repo, package,
-# dir, release, manual.
+# dir, release, manual, pub_api.
 
 STOPS_FILE="$(mktemp)"
 GATE_FILE="$(mktemp)"
@@ -175,12 +182,13 @@ for stop in stops:
     directory = expand(stop.get("dir"))
     release = expand(stop.get("release"))
     manual = expand(stop.get("manual"))
+    pub_api = expand(stop.get("pub_api"))
     if not repo or not package or not directory:
         raise SystemExit(f"release_train: stop {stop!r} needs repo, package and dir")
     if repo in seen:
         raise SystemExit(f"release_train: duplicate stop: {repo}")
     seen.add(repo)
-    for field in (repo, package, directory, release, manual):
+    for field in (repo, package, directory, release, manual, pub_api):
         if "\0" in field or "\n" in field:
             raise SystemExit("release_train: stop fields cannot contain NUL or newline")
         out.write(field.encode() + b"\0")
@@ -193,14 +201,16 @@ PY
 
 FINAL_GATE="$(cat "$GATE_FILE")"
 
-REPOS=(); PACKAGES=(); DIRS=(); RELEASES=(); MANUALS=()
+REPOS=(); PACKAGES=(); DIRS=(); RELEASES=(); MANUALS=(); PUB_APIS=()
 while IFS= read -r -d '' repo \
   && IFS= read -r -d '' package \
   && IFS= read -r -d '' dir \
   && IFS= read -r -d '' release \
-  && IFS= read -r -d '' manual_field; do
+  && IFS= read -r -d '' manual_field \
+  && IFS= read -r -d '' pub_api_field; do
   REPOS+=("$repo"); PACKAGES+=("$package"); DIRS+=("$dir")
   RELEASES+=("$release"); MANUALS+=("$manual_field")
+  PUB_APIS+=("$pub_api_field")
 done < "$STOPS_FILE"
 
 index_of() {
@@ -243,17 +253,17 @@ done
 # --- handoff ---------------------------------------------------------------
 
 wait_for_publish() {
-  local package="$1" version="$2" deadline=$((SECONDS + WAIT_SECONDS))
+  local package="$1" version="$2" api="$3" deadline=$((SECONDS + WAIT_SECONDS))
   local remaining sleep_for
   while :; do
     remaining=$((deadline - SECONDS))
     if [ "$remaining" -le 0 ]; then
-      echo "release_train: FAIL — $package $version did not appear on $PUB_API within ${WAIT_SECONDS}s" >&2
+      echo "release_train: FAIL — $package $version did not appear on $api within ${WAIT_SECONDS}s" >&2
       return 1
     fi
     # Bound each request and each sleep by what is left, so a server that
     # accepts the connection and stalls cannot outlast the handoff timeout.
-    if curl -fsS --max-time "$remaining" "$PUB_API/$package" 2>/dev/null \
+    if curl -fsS --max-time "$remaining" "$api/$package" 2>/dev/null \
       | python3 -c '
 import json, sys
 version = sys.argv[1]
@@ -288,8 +298,10 @@ for i in "${SELECTED[@]}"; do
 
   # A dry run is the one mode that needs neither the sibling checkouts nor a
   # halt: it prints every stop's command (or its manual note) and executes
-  # none.
+  # none. It still COUNTS the manual stops, so the final-gate decision it
+  # prints is the one a real run would take.
   if [ "$DRY_RUN" -eq 1 ]; then
+    [ -n "$release" ] || manual=$((manual + 1))
     echo "    would run: ${release:-manual: ${manual_note:-no release command declared}}"
     continue
   fi
@@ -299,7 +311,10 @@ for i in "${SELECTED[@]}"; do
     exit 1
   fi
 
-  if [ "$CHECK_VERSION" -eq 1 ]; then
+  # A planning-only stop (manual, no pubspec.yaml yet) is not a release: there
+  # is no version to compare, and the manual handling below is its whole
+  # contract. A stop WITH a release command still requires the pubspec.
+  if [ "$CHECK_VERSION" -eq 1 ] && { [ -n "$release" ] || [ -f "$dir/pubspec.yaml" ]; }; then
     have="$(sed -n 's/^version:[[:space:]]*//p' "$dir/pubspec.yaml" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
     if [ -z "$have" ]; then
       echo "release_train: FAIL — no version in $dir/pubspec.yaml (pass --no-version-check)" >&2
@@ -327,29 +342,47 @@ for i in "${SELECTED[@]}"; do
   released=$((released + 1))
 
   if [ "$NO_WAIT" -eq 0 ]; then
-    echo "    waiting for $package $VERSION on $PUB_API"
-    wait_for_publish "$package" "$VERSION" || exit 1
+    stop_api="${PUB_APIS[$i]:-$PUB_API}"
+    # A manifest pub_api is operator-written; normalize it like --pub-api
+    # (${2%/}) so a trailing slash cannot produce `.../api/packages//<pkg>`.
+    stop_api="${stop_api%/}"
+    echo "    waiting for $package $VERSION on $stop_api"
+    wait_for_publish "$package" "$VERSION" "$stop_api" || exit 1
     echo "    published: $package $VERSION is live"
   fi
 done
 
 # The whole-line gate, after every selected stop was handled: parity only
-# holds once the line is fully published, so it never runs mid-line.
+# holds once the line is fully published, so it never runs mid-line. A
+# recorded manual stop is a package this train did NOT publish, so the line is
+# not certified: the gate is skipped and the run reports INCOMPLETE instead of
+# PASS (a PASS beside a skipped gate is a false green).
+gate_declined=0
 if [ -n "$FINAL_GATE" ] \
-  && [ "${SELECTED[${#SELECTED[@]}-1]}" -eq "$(( ${#REPOS[@]} - 1 ))" ] \
-  && [ "$manual" -eq 0 ]; then
-  echo "--- final gate"
-  if [ "$DRY_RUN" -eq 1 ]; then
-    echo "    would run: $FINAL_GATE"
+  && [ "${SELECTED[${#SELECTED[@]}-1]}" -eq "$(( ${#REPOS[@]} - 1 ))" ]; then
+  if [ "$manual" -gt 0 ]; then
+    gate_declined=1
+    if [ "$DRY_RUN" -eq 1 ]; then
+      echo "--- final gate: would skip ($manual manual stop(s) recorded)"
+    else
+      echo "--- final gate: skipped ($manual manual stop(s) recorded; the line is not certified)"
+    fi
   else
-    echo "    run: $FINAL_GATE"
-    ( cd "$ROOT" && bash -c "$FINAL_GATE" ) \
-      || { echo "release_train: FAIL — final gate exited non-zero" >&2; exit 1; }
+    echo "--- final gate"
+    if [ "$DRY_RUN" -eq 1 ]; then
+      echo "    would run: $FINAL_GATE"
+    else
+      echo "    run: $FINAL_GATE"
+      ( cd "$ROOT" && bash -c "$FINAL_GATE" ) \
+        || { echo "release_train: FAIL — final gate exited non-zero" >&2; exit 1; }
+    fi
   fi
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "release train: DRY RUN ($position stops at $VERSION, nothing executed)"
+elif [ "$gate_declined" -eq 1 ]; then
+  echo "release train: INCOMPLETE ($position stops at $VERSION: $released released, $manual recorded manual; final gate not run)"
 else
   echo "release train: PASS ($position stops at $VERSION: $released released, $manual recorded manual)"
 fi
