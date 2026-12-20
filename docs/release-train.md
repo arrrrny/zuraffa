@@ -48,6 +48,9 @@ invocation. `release-train.json` now declares the line in one place and
   `--pub-api`, pub.dev), and the optional `final` whole-line gate that runs
   after the last stop (it names `${VERSION}`, so the parity gate certifies the
   line the train released instead of re-reading a checkout's `pubspec.yaml`).
+  A run that recorded a manual stop (`--skip-manual`) skips that gate — the
+  line is not certified — and reports `INCOMPLETE` instead of `PASS`;
+  `--dry-run` prints the same decision.
 - `scripts/release_train.sh` — the orchestrator. Per stop it enforces:
   1. **lockstep** — the checkout's `pubspec.yaml` version equals the train's
      version before that stop releases;
