@@ -181,6 +181,7 @@ void main() {
     expect(result.exitCode, 1);
     expect(result.stderr, contains('zuraffa_core 8.0.0-dev.49'));
     expect(result.stderr, contains('not resolvable'));
+    expect(result.stderr, isNot(contains('/pubspec.yaml')));
     expect(File(probeLog).existsSync(), isFalse);
   });
 
