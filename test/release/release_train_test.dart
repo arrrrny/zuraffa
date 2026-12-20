@@ -244,6 +244,40 @@ void main() {
   );
 
   test(
+    'a manual stop with no pubspec is still skippable with --skip-manual',
+    () async {
+      // A planning-only checkout (no pubspec.yaml yet) is not a release: the
+      // version check must not run ahead of the manual handling.
+      writeManifest([
+        ...stops().take(1),
+        {
+          'repo': 'zuraffa_browser_agent',
+          'package': 'zuraffa_browser_agent',
+          'dir': '\${DEV_ROOT}/zuraffa_browser_agent',
+          'release': null,
+          'manual': 'planning artifacts only; no pubspec yet',
+        },
+      ]);
+      Directory('${root.path}/zuraffa_browser_agent').createSync();
+
+      final halted = await train(['--version', version, '--no-wait']);
+      expect(halted.exitCode, 1);
+      expect(halted.stderr, contains('manual'));
+      expect(halted.stderr, isNot(contains('no version')));
+
+      log.writeAsStringSync('');
+      final skipped = await train([
+        '--version',
+        version,
+        '--no-wait',
+        '--skip-manual',
+      ]);
+      expect(skipped.exitCode, 0, reason: '${skipped.stderr}');
+      expect(ran(), ['zuraffa_core']);
+    },
+  );
+
+  test(
     'a released stop is not left behind: the train waits for pub.dev',
     () async {
       writeManifest(stops().take(1).toList());

@@ -307,7 +307,10 @@ for i in "${SELECTED[@]}"; do
     exit 1
   fi
 
-  if [ "$CHECK_VERSION" -eq 1 ]; then
+  # A planning-only stop (manual, no pubspec.yaml yet) is not a release: there
+  # is no version to compare, and the manual handling below is its whole
+  # contract. A stop WITH a release command still requires the pubspec.
+  if [ "$CHECK_VERSION" -eq 1 ] && { [ -n "$release" ] || [ -f "$dir/pubspec.yaml" ]; }; then
     have="$(sed -n 's/^version:[[:space:]]*//p' "$dir/pubspec.yaml" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
     if [ -z "$have" ]; then
       echo "release_train: FAIL — no version in $dir/pubspec.yaml (pass --no-version-check)" >&2

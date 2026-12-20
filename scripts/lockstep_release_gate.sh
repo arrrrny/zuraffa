@@ -203,6 +203,21 @@ deps_contains() {
 gate_parity() {
   local package version tag failures=0 graded=0
   echo "== parity: every package of the $TARGET_VERSION line =="
+  # A --parity-from fixture replaces the live rows, so it must carry one row
+  # for every package of the line: a partial fixture would otherwise report the
+  # line aligned while grading only the packages it happens to list.
+  if [ -n "$PARITY_FROM" ]; then
+    local rows="" missing="" want
+    rows="$(parity_rows)"
+    for want in "${LINE_PACKAGES[@]}"; do
+      awk -v want="$want" '$1 == want { found = 1 } END { exit found ? 0 : 1 }' <<<"$rows" \
+        || missing="$missing $want"
+    done
+    if [ -n "$missing" ]; then
+      echo "lockstep parity: FAIL (fixture omits:$missing)" >&2
+      return 1
+    fi
+  fi
   # `|| [ -n "$package" ]`: a row list whose last line carries no trailing
   # newline is still a row — dropping it would grade three of four packages and
   # report the line aligned (found by this gate's own suite).
