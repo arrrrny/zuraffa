@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# gate-timeout: 5400
 # Run this repository's CI locally, through the `zuraffa_ci` package.
 #
 # The model — workflow parsing, expression expansion, the job graph, verdicts,
