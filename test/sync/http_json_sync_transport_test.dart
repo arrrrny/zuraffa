@@ -564,7 +564,8 @@ void main() {
       // arrrrny/zuraffa#2517 (PR #2525) hardened the emitted HTTP-date parser:
       // it validates every parsed field strictly, so RFC 7231's `23:59:60`
       // leap second rolls over to the next day and answers null instead of a
-      // one-second wait.
+      // one-second wait. This pins the dev.55 emit; the skipped case below
+      // keeps the one-second expectation, so the next re-emit flips both.
       final failure = await rateLimited(
         'Sat, 31 Dec 2016 23:59:60 GMT',
         clock: _FixedClock(DateTime.utc(2016, 12, 31, 23, 59, 59)),
@@ -572,6 +573,22 @@ void main() {
 
       expect(failure.retryAfter, isNull);
     });
+
+    // arrrrny/zuraffa_codegen#1289 is merged but unreleased: it accepts the
+    // legal leap second, so this passes with the next codegen re-emit (and the
+    // pin above goes red on purpose at the same time).
+    test(
+      'a leap second is accepted at 23:59:60',
+      () async {
+        final failure = await rateLimited(
+          'Sat, 31 Dec 2016 23:59:60 GMT',
+          clock: _FixedClock(DateTime.utc(2016, 12, 31, 23, 59, 59)),
+        );
+
+        expect(failure.retryAfter, const Duration(seconds: 1));
+      },
+      skip: 'arrrrny/zuraffa_codegen#1289 merged upstream, awaiting a release',
+    );
 
     test('a leap second outside 23:59 is ignored', () async {
       final failure = await rateLimited('Wed, 21 Oct 2015 12:30:60 GMT');
