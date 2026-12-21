@@ -560,11 +560,23 @@ void main() {
       expect(failure.retryAfter, isNull);
     });
 
-    // Workaround for arrrrny/zuraffa_codegen#1286: the dev.55 emit's strict
-    // HTTP-date readback rejects the legal leap second (23:59:60 rolls over
-    // to the next day, so the field check answers null). The upstream fix is
-    // merged (zuraffa_codegen#1289) and not yet released; un-skip this with
-    // the next codegen re-emit.
+    test('a leap second is ignored by the strict HTTP-date validation', () async {
+      // arrrrny/zuraffa#2517 (PR #2525) hardened the emitted HTTP-date parser:
+      // it validates every parsed field strictly, so RFC 7231's `23:59:60`
+      // leap second rolls over to the next day and answers null instead of a
+      // one-second wait. This pins the dev.55 emit; the skipped case below
+      // keeps the one-second expectation, so the next re-emit flips both.
+      final failure = await rateLimited(
+        'Sat, 31 Dec 2016 23:59:60 GMT',
+        clock: _FixedClock(DateTime.utc(2016, 12, 31, 23, 59, 59)),
+      );
+
+      expect(failure.retryAfter, isNull);
+    });
+
+    // arrrrny/zuraffa_codegen#1289 is merged but unreleased: it accepts the
+    // legal leap second, so this passes with the next codegen re-emit (and the
+    // pin above goes red on purpose at the same time).
     test(
       'a leap second is accepted at 23:59:60',
       () async {
@@ -575,7 +587,7 @@ void main() {
 
         expect(failure.retryAfter, const Duration(seconds: 1));
       },
-      skip: 'arrrrny/zuraffa_codegen#1286 fixed upstream (#1289), awaiting a release',
+      skip: 'arrrrny/zuraffa_codegen#1289 merged upstream, awaiting a release',
     );
 
     test('a leap second outside 23:59 is ignored', () async {
