@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -118,6 +119,37 @@ final class ThrowingRows implements PersistentStoreRows {
     Object key,
     Map<String, Object?> row,
   ) async {}
+
+  @override
+  Future<bool> erase(String collection, Object key) async => false;
+}
+
+/// Rows whose `put` blocks until [release], so a disposal can be observed
+/// while a `_persist()` is still in flight.
+final class GatedRows implements PersistentStoreRows {
+  final Completer<void> _entered = Completer<void>();
+  final Completer<void> _release = Completer<void>();
+
+  Future<void> get entered => _entered.future;
+
+  void release() {
+    if (!_release.isCompleted) _release.complete();
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> rows(String collection) async {
+    return const <Map<String, Object?>>[];
+  }
+
+  @override
+  Future<void> put(
+    String collection,
+    Object key,
+    Map<String, Object?> row,
+  ) async {
+    if (!_entered.isCompleted) _entered.complete();
+    await _release.future;
+  }
 
   @override
   Future<bool> erase(String collection, Object key) async => false;
@@ -523,4 +555,83 @@ void main() {
       });
     },
   );
+
+  group('the shared persistence implementation', () {
+    test('a never-listened watchQuery is not retained by dispose', () async {
+      final adapter = SqliteStoreDataSource<Listing>(
+        newStore(),
+        Listing.descriptor,
+        rows: GatedRows(),
+      );
+      // Deliberately never listened: an unlistened controller must not enter
+      // the watch registry, or dispose() waits on a close() that cannot finish.
+      adapter.watchQuery(adapter.query());
+
+      final stopwatch = Stopwatch()..start();
+      await adapter.dispose();
+      stopwatch.stop();
+      expect(
+        stopwatch.elapsed,
+        lessThan(const Duration(milliseconds: 500)),
+        reason: 'dispose must not wait on a watch nobody listened to',
+      );
+    });
+
+    test(
+      'dispose drains a running _persist instead of truncating it',
+      () async {
+        final rows = GatedRows();
+        final adapter = SqliteStoreDataSource<Listing>(
+          newStore(),
+          Listing.descriptor,
+          rows: rows,
+        );
+        final write = adapter.upsert(listing('acme', 'sku-1'));
+        await rows.entered;
+
+        var settled = false;
+        Object? settleError;
+        unawaited(
+          adapter.dispose().then(
+            (_) => settled = true,
+            onError: (Object error) {
+              settled = true;
+              settleError = error;
+            },
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 1300));
+        expect(
+          settled,
+          isFalse,
+          reason: 'dispose must wait for the in-flight persist, not time out',
+        );
+
+        rows.release();
+        await pumpEventQueue();
+        expect(settled, isTrue);
+        expect(settleError, isNull);
+        expect((await write).isOk, isTrue);
+      },
+    );
+
+    test('both mechanisms are thin names over one implementation', () {
+      for (final file in <String>[
+        'lib/src/persistence/sqlite_store_datasource.dart',
+        'lib/src/persistence/file_wal_store_datasource.dart',
+      ]) {
+        final source = File(file).readAsStringSync();
+        expect(
+          source,
+          contains('extends PersistentStoreDataSource<T>'),
+          reason: '$file must extend the shared implementation',
+        );
+        expect(
+          source,
+          isNot(contains('StreamController<List<T>>(')),
+          reason: '$file must not carry its own watch registry',
+        );
+      }
+    });
+  });
 }
