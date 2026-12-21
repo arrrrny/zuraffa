@@ -8,14 +8,25 @@ set -e
 # holds. It exists for the development line, where a version has to ship to
 # unblock the next repo in the fleet train before its checks can even run; CI
 # still grades every commit. It is always printed as skipped, never implied.
+#
+# `--skip-flutter` (or SKIP_FLUTTER_STEP=1) leaves zuraffa_flutter's publish to
+# its own release-train stop; the train passes it on the zuraffa stop so one
+# package has one publisher.
 SKIP=false
 [ "${SKIP_LOCAL_CHECKS:-0}" = "1" ] && SKIP=true
+
+# `--skip-flutter` leaves zuraffa_flutter to its own train stop (step 6 below):
+# the flutter script refuses a version whose v<VERSION> tag already exists,
+# which step 6 would have created.
+SKIP_FLUTTER=false
+[ "${SKIP_FLUTTER_STEP:-0}" = "1" ] && SKIP_FLUTTER=true
 
 VERSION=""
 DESCRIPTION=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --skip) SKIP=true; shift ;;
+        --skip-flutter) SKIP_FLUTTER=true; shift ;;
         --*)
             echo "❌ Unknown option: $1" >&2
             exit 2
@@ -294,7 +305,9 @@ fi
 # ^$VERSION, strip the dev-only dependency_overrides block, publish, then
 # restore the dev pubspec.
 # ============================================================
-if pubdev_resolvable zuraffa_flutter "$VERSION"; then
+if $SKIP_FLUTTER; then
+    echo "ℹ️  zuraffa_flutter is published by its own train stop (release-train.json) — skipping step 6."
+elif pubdev_resolvable zuraffa_flutter "$VERSION"; then
     echo "ℹ️  zuraffa_flutter $VERSION already resolvable on $PUB_HOSTED_URL — skipping."
 else
     if [ ! -d "$ZURAFFA_FLUTTER_DIR" ]; then
