@@ -173,9 +173,13 @@ void main() {
         final store = FileKeyValueStoreProvider(
           rows: (_) async => rows.map(Map<String, Object?>.of).toList(),
           put: (collection, key, row) async {
-            // The first write is slow: unserialized, the second would commit
-            // first and the disk would end on the older value.
-            if (commits.isEmpty) {
+            // Only the first write is slow, keyed by identity rather than
+            // shared state: `commits.isEmpty` is read at entry, so on an
+            // unserialized store both writes would enter before either
+            // commits and both delays would be scheduled. With this guard an
+            // unserialized second write commits first and the disk ends on
+            // the older value.
+            if (row['value'] == 'v1') {
               await Future<void>.delayed(const Duration(milliseconds: 30));
             }
             commits.add(row['value']);
