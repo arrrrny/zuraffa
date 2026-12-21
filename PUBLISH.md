@@ -29,6 +29,24 @@ every repo, which is exactly what a single-package fix must not do.
 
 <!-- Auto-generated/updated by publish-manager skill. Edit if the workflow changes. -->
 
+## Bump-commit hard rule: goldens AND locks ride in the bump (HARD RULE)
+
+Every version bump commit MUST carry, in the same commit:
+1. **Every tracked `api.txt` golden regenerated** (`zci api-golden write` per
+   package dir; requires an `api_summary` dev dependency in the package or
+   repo root — a tracked golden with no resolver fails the repo).
+2. **Every tracked `pubspec.lock` re-resolved** (`dart pub get` in each lock's
+   directory — root, `packages/*`, `example/*`, `verification/*`, harnesses).
+   A bump that ships a stale lock reds the pristine checkout with pub exit 65
+   and mints a base repair (empirical: `zuraffa_flutter/verification` on the
+   dev.58 train).
+
+`scripts/update_fleet.sh` enforces both: it re-resolves every committed lock
+and regenerates every tracked golden as part of the per-repo bump, and fails
+the repo (leaving it unstamped) when either step cannot run. Standalone
+releases follow the same rule by hand.
+
+
 ## Package Manager
 
 - **Type**: `pub.dev` (requires `dart pub login` credentials on this machine)
