@@ -314,7 +314,7 @@ own repositories.
 | C3 sync coordinator | `lib/src/sync/zfa_sync_coordinator.dart`, `zfa_sync_report.dart`, in-memory/HTTP-JSON/GraphQL transports | `test/sync/**` |
 | C4 durable task authoring | `@ZfaDurableTask` / `@ZfaPhase` in the kernel, re-exported by `lib/zuraffa.dart`; use cases emitted by codegen | `test/testing/durable_declared_task_contract_test.dart` |
 | C5 refresh scheduler | `RefreshPolicy` + `ScheduleNextRefresh` reaction on `ZfaReactionBus` | `test/testing/refresh_scheduler_proof_test.dart` |
-| C6 capability providers | `lib/src/capabilities/**` (clock/scheduler, virtual clock, key-value stores, idempotency owner, random id, crypto hash, i18n, session) | `test/capabilities/capability_providers_test.dart` |
+| C6 capability providers | `lib/src/data/providers/**` (clock/scheduler, virtual clock, key-value stores, idempotency owner, random id, crypto hash, i18n, session) | `test/data/providers/capability_providers_test.dart` |
 | C7 `zuraffa_testing` | `lib/src/testing/**` (fault-injecting storages, lease stealer, refresh-cycle proof, world differential gate, proof harness) | `test/testing/**` |
 
 | Child | Scope | State (2026-12-15) |

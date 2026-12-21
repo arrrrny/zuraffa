@@ -56,7 +56,7 @@ final class StoreListingDataSource implements ListingRepository {
       subscription = _changes.stream.listen(
         (_) => controller.add(_snapshot(query)),
         onDone: () {
-          controller.close();
+          unawaited(controller.close());
         },
       );
       controller.add(_snapshot(query));

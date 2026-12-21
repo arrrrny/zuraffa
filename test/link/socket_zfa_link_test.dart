@@ -49,6 +49,7 @@ void main() {
         InternetAddress.loopbackIPv4,
         server.port,
       );
+      addTearDown(socket.destroy);
       return SocketZfaLinkAdapter<int>(socket, decodeCounter);
     }
 
@@ -95,6 +96,7 @@ void main() {
           InternetAddress.loopbackIPv4,
           server.port,
         );
+        addTearDown(socket.destroy);
         final link = SocketZfaLinkAdapter<int>(
           socket,
           decodeCounter,
@@ -128,6 +130,7 @@ void main() {
         InternetAddress.loopbackIPv4,
         server.port,
       );
+      addTearDown(socket.destroy);
       final link = SocketZfaLinkAdapter<int>(
         socket,
         decodeCounter,
@@ -161,6 +164,7 @@ void main() {
         InternetAddress.loopbackIPv4,
         server.port,
       );
+      addTearDown(socket.destroy);
       var decoded = 0;
       final link = SocketZfaLinkAdapter<int>(socket, (wire) {
         decoded++;

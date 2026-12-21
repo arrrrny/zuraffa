@@ -1,6 +1,6 @@
 // ZFA-020 — record the downstream compatibility receipt.
 //
-// Writes `.zfa/receipts/downstream.v1.json` capturing the exact published
+// Writes `.zfa/manifests/downstream.v1.json` capturing the exact published
 // pre-release line the conformance suite ran against: the Zuraffa package
 // version, the resolved Zorphy v3 version, the consumer entries, and the
 // commit SHA — so a release claim never rests only on Zuraffa's own unit tests.
@@ -85,7 +85,9 @@ void main() {
     },
   };
 
-  final out = Directory('.zfa/receipts')..createSync(recursive: true);
+  // Not `.zfa/receipts/`: the proof chain owns that directory and grades
+  // every non-proof `*.json` there as receipt drift (zuraffa#2507).
+  final out = Directory('.zfa/manifests')..createSync(recursive: true);
   final file = File('${out.path}/downstream.v1.json');
   file.writeAsStringSync(
     '${const JsonEncoder.withIndent('  ').convert(receipt)}\n',

@@ -2,59 +2,8 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
-import 'package:zuraffa/zuraffa_testing.dart';
 
-/// A marker-only entity, enough to parameterize [ZfaStoreAdapter].
-///
-/// `toWire` is not a member of the archetype base (it is deliberately
-/// memberless so a part generated before it keeps compiling, zorphy #1041):
-/// a part that carries a wire form declares `ZorphyBoundedWireEncodable`, and
-/// so does this probe. It carries no field, so its wire form is an empty map.
-final class _ProbeEntity
-    implements ZorphyEntityBase<Object>, ZorphyBoundedWireEncodable {
-  @override
-  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) =>
-      const <String, Object?>{};
-}
-
-/// The descriptor stub the container keys a registered adapter by: it reads
-/// only `typeName`, and the probe entity carries no schema of its own.
-final class _ProbeDescriptor implements ZorphyEntityDescriptor<_ProbeEntity> {
-  const _ProbeDescriptor();
-
-  @override
-  String get typeName => 'Probe';
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// A store adapter that answers a fixed batch, and optionally charges its
-/// hydration to a virtual clock instead of waiting the same time for real.
-///
-/// Only [load] is exercised by the bootstrap's hydration loop; every other
-/// member of [ZfaStoreAdapter] is forwarded to [noSuchMethod].
-final class _HydrationAdapter implements ZfaStoreAdapter<_ProbeEntity> {
-  _HydrationAdapter(this._entities, {this.clock});
-
-  final List<_ProbeEntity> _entities;
-  final ZfaVirtualClock? clock;
-  int loads = 0;
-
-  @override
-  ZorphyEntityDescriptor<_ProbeEntity> get descriptor =>
-      const _ProbeDescriptor();
-
-  @override
-  Future<Result<List<_ProbeEntity>, AppFailure>> load() async {
-    loads++;
-    clock?.advance(const Duration(seconds: 5));
-    return Result<List<_ProbeEntity>, AppFailure>.ok(_entities);
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
+import 'support/bootstrap_probes.dart';
 
 void main() {
   late Directory dir;
@@ -73,7 +22,7 @@ void main() {
     ZfaContext Function()? context,
   }) {
     return ZuraffaBootstrap.run(
-      descriptors: const [_ProbeDescriptor()],
+      descriptors: const [ProbeDescriptor()],
       persistence: FileWalPersistenceDescriptor(directoryPath: dir.path),
       store: store,
       storeAdapters: storeAdapters,
@@ -86,7 +35,7 @@ void main() {
         'registered on it', () async {
       final callerStore = ZfaStore(registry: ZfaTypeRegistry());
       addTearDown(callerStore.dispose);
-      final adapter = _HydrationAdapter([_ProbeEntity(), _ProbeEntity()]);
+      final adapter = ProbeHydrationAdapter([ProbeEntity(), ProbeEntity()]);
 
       final result = await boot(store: callerStore, storeAdapters: [adapter]);
 
@@ -105,7 +54,7 @@ void main() {
         isTrue,
       );
       expect(
-        bootstrap.container.storeAdapter(const _ProbeDescriptor()),
+        bootstrap.container.storeAdapter(const ProbeDescriptor()),
         same(adapter),
       );
     });
@@ -151,7 +100,7 @@ void main() {
     test('recovery durations come from the supplied ZfaVirtualClock, with no '
         'wall-clock measurement', () async {
       final clock = ZfaVirtualClock(0);
-      final adapter = _HydrationAdapter([_ProbeEntity()], clock: clock);
+      final adapter = ProbeHydrationAdapter([ProbeEntity()], clock: clock);
 
       final result = await boot(
         storeAdapters: [adapter],

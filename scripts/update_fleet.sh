@@ -102,6 +102,13 @@ FLEET_REPOS=(
   zuraffa_notifications
   zuraffa_tui
   zuraffa_vendure
+  zuraffa_commerce
+  zuraffa_html_to_markdown_ffi
+  zuraffa_markdown
+  zuraffa_webview
+  zuraffa_messaging
+  zuraffa_tesseract
+  zuraffa_wasm
 )
 
 PUBLISH_POLICY_LINE="**Mono version policy:** every package in the zuraffa fleet shares one version number. Bump the whole fleet with \`../zuraffa/scripts/update_fleet.sh <version>\`. Whenever a version is updated, the install guide in this repo's README.md MUST be updated to that release version in the same change — no old version constraints may linger in README install snippets. Dependency constraints on \`zuraffa\` itself must move to \`^<version>\` in the same bump."
@@ -851,6 +858,27 @@ api_golden_run_dir() {
   return 1
 }
 
+# refresh_committed_locks REPO_ROOT -> 1 when any committed pubspec.lock no
+# longer satisfies its pubspec.yaml after the version/constraint rewrite.
+# A release that bumps a version but ships a stale lock reds the pristine
+# checkout (`Unable to satisfy pubspec.yaml using pubspec.lock`, pub exit 65)
+# and mints a base repair on the next consumer — the zuraffa_flutter
+# verification harness did exactly that on the dev.58 train. Every TRACKED
+# lock in the repo (root, packages/*, example/*, verification/*, …) is
+# re-resolved IN the bump commit, the same rule the goldens follow.
+refresh_committed_locks() {
+  local repo_root="$1" rel dir failed=0
+  while IFS= read -r rel; do
+    dir="$repo_root/$(dirname "$rel")"
+    echo -e "  ${BLUE}lock refresh: ${rel%/*} (pub get)${NC}"
+    if ! ( cd "$dir" && dart pub get ) > /dev/null 2>&1; then
+      echo -e "${RED}  lock refresh failed for ${rel%/*} — resolve it before the bump commits${NC}" >&2
+      failed=1
+    fi
+  done < <(git -C "$repo_root" ls-files | grep '(^|/)pubspec\.lock$')
+  return "$failed"
+}
+
 # update_api_goldens REPO_ROOT -> 1 when any committed golden could not be
 # regenerated. A failed golden fails its repo (repo_failed): a stale golden
 # must never ride into the bump commit.
@@ -970,6 +998,14 @@ for repo in "${FLEET_REPOS[@]}"; do
   if [ "$repo_failed" == "0" ]; then
     version_before=$(version_const_value "$repo_root/lib/src/version.dart" 2>/dev/null || true)
     update_version_const "$repo_root" || { FAILURES=$((FAILURES+1)); repo_failed=1; }
+  fi
+
+  if [ "$repo_failed" == "0" ]; then
+    refresh_committed_locks "$repo_root" || {
+      echo -e "${RED}  committed lock refresh failed for $repo${NC}" >&2
+      FAILURES=$((FAILURES+1))
+      repo_failed=1
+    }
   fi
 
   # api.txt goldens ride in the SAME bump commit: the version/constraint

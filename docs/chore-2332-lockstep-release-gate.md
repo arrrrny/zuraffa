@@ -97,10 +97,13 @@ publish --dry-run: FAIL (exit 65, 1 warning(s))
   (`parity`, `verify`, `mutation`, `consumer`, `publish`; `--gate` selects,
   `--tag` cuts this repo's tag once the line is green). `--parity-from` /
   `--deps-from` are the hermetic seams the suite drives.
-- **`test/release/lockstep_release_gate_test.dart`** — the parity comparison and
-  the exact-name forbidden-dependency check, graded from fixtures (a network-free
-  consumer listing, a lagging package, a stale tag, and a same-prefixed package
-  such as `analyzer_plugin_shim` that must not read as `analyzer`).
+- **`test/release/lockstep_release_gate_test.dart`** — the parity comparison,
+  graded from fixtures through the `--parity-from` seam: an aligned line, a
+  lagging package, a stale tag, a partial fixture (refused, never read as
+  aligned), and the federated `zuraffa_ui_testing` resolving its tag from the
+  `zuraffa_ui` repository (issue #2555). The exact-name forbidden-dependency
+  check (`analyzer` must not read as `analyzer_plugin_shim`) is still ungraded
+  by this suite.
 - **`README.md`** — the install guide is now `zuraffa: ^8.0.0-dev.14`; it still
   advertised `^8.0.0-dev.2`, twelve prereleases behind the line, against
   `PUBLISH.md`'s rule that the install guide moves in the same change.
@@ -117,7 +120,9 @@ publish --dry-run: FAIL (exit 65, 1 warning(s))
    directory's *contents* and re-includes that one receipt (it is a deliberate
    record — `tool/record_downstream_receipt.dart` pins the published line a
    release claim was measured against), and `.pubignore` keeps `.zfa/` out of
-   the archive. Two warnings → one.
+   the archive. Two warnings → one. The record later moved to
+   `.zfa/manifests/downstream.v1.json` (zuraffa#2507): the proof chain owns
+   `.zfa/receipts/` and grades a foreign `*.json` there as receipt drift.
 2. **No `homepage`/`repository` in `pubspec.yaml`.** Not fixable in this repo:
    the emitter owns that file. Adding the field by hand is erased by the next
    `zfa self-host emit` and the tree still verifies byte-identical, which is the

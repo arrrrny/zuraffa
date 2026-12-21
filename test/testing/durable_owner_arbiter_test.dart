@@ -107,100 +107,89 @@ void main() {
         },
       );
 
-      test(
-        'equal token timestamps break the tie by port, ascending, so exactly '
-        'one claimant wins',
-        () async {
-          // The claimant's port is OS-assigned, so the rule is asserted in
-          // whichever direction the tie lands: the lower port wins. Each round
-          // is a coin flip, so rounds continue until BOTH directions have been
-          // exercised: 64 losing flips in a row has probability 2^-64.
-          final directions = <bool>{};
-          for (var round = 0; round < 64; round++) {
-            final dir = await Directory.systemTemp.createTemp('owner_tie_');
-            addTearDown(() {
-              if (dir.existsSync()) dir.deleteSync(recursive: true);
-            });
-            final backingFile = backend.create(dir);
-            final lockPath = lockPathOf(backingFile);
-            final tokenPrefix = '$lockPath.owner.';
-            final rival = await ServerSocket.bind(
-              InternetAddress.loopbackIPv4,
-              0,
-            );
-            final rivalToken = File('$tokenPrefix${rival.port}');
-            await rivalToken.create();
-            addTearDown(() async {
-              await rival.close();
-              if (rivalToken.existsSync()) rivalToken.deleteSync();
-            });
-            int? claimantPort;
-            rival.listen((client) {
-              try {
-                final others = Directory(File(lockPath).parent.path)
-                    .listSync()
-                    .whereType<File>()
-                    .where(
-                      (entry) =>
-                          entry.path.startsWith(tokenPrefix) &&
-                          entry.path != rivalToken.path,
-                    )
-                    .toList();
-                if (others.length == 1) {
-                  claimantPort = int.tryParse(
-                    others.single.path.substring(tokenPrefix.length),
-                  );
-                  // Equal timestamps: only the port can break the tie now.
-                  rivalToken.setLastModifiedSync(
-                    others.single.lastModifiedSync(),
-                  );
-                }
-                client.write(lockPath);
-              } on Object {
-                // The probe is already gone.
-              }
-              client.close().ignore();
-            });
-            Object? opened;
-            Object? refused;
+      test('equal token timestamps back the claimant off instead of letting '
+          'both claimants win', () async {
+        // The claimant's port is OS-assigned, so each round lands in either
+        // direction. The tie is retried with a fresh token whose timestamp is
+        // later than the surviving rival's, so the rival keeps the lock and
+        // the claimant backs off either way. Rounds continue until BOTH
+        // directions have been exercised: 64 losing flips in a row has
+        // probability 2^-64.
+        final directions = <bool>{};
+        for (var round = 0; round < 64; round++) {
+          final dir = await Directory.systemTemp.createTemp('owner_tie_');
+          addTearDown(() {
+            if (dir.existsSync()) dir.deleteSync(recursive: true);
+          });
+          final backingFile = backend.create(dir);
+          final lockPath = lockPathOf(backingFile);
+          final tokenPrefix = '$lockPath.owner.';
+          final rival = await ServerSocket.bind(
+            InternetAddress.loopbackIPv4,
+            0,
+          );
+          final rivalToken = File('$tokenPrefix${rival.port}');
+          await rivalToken.create();
+          addTearDown(() async {
+            await rival.close();
+            if (rivalToken.existsSync()) rivalToken.deleteSync();
+          });
+          int? claimantPort;
+          rival.listen((client) {
             try {
-              opened = await backend.open(backingFile);
-            } on StorageFailure catch (failure) {
-              refused = failure;
+              final others = Directory(File(lockPath).parent.path)
+                  .listSync()
+                  .whereType<File>()
+                  .where(
+                    (entry) =>
+                        entry.path.startsWith(tokenPrefix) &&
+                        entry.path != rivalToken.path,
+                  )
+                  .toList();
+              if (others.length == 1) {
+                claimantPort = int.tryParse(
+                  others.single.path.substring(tokenPrefix.length),
+                );
+                // Equal timestamps: only the port can break the tie now.
+                rivalToken.setLastModifiedSync(
+                  others.single.lastModifiedSync(),
+                );
+              }
+              client.write(lockPath);
+            } on Object {
+              // The probe is already gone.
             }
-            expect(
-              claimantPort,
-              isNotNull,
-              reason: 'the rival answered a probe',
-            );
-            final claimantWins = claimantPort! < rival.port;
-            directions.add(claimantWins);
-            if (claimantWins) {
-              expect(
-                opened,
-                isNotNull,
-                reason: 'the lower port wins an equal-timestamp tie',
-              );
-              await backend.close(opened!);
-            } else {
-              expect(
-                refused,
-                isA<StorageFailure>().having(
-                  (failure) => failure.code,
-                  'code',
-                  'storage.lock_held',
-                ),
-                reason: 'the higher port backs off',
-              );
-              expect(opened, isNull);
-            }
-            if (directions.length == 2) break;
+            client.close().ignore();
+          });
+          Object? opened;
+          Object? refused;
+          try {
+            opened = await backend.open(backingFile);
+          } on StorageFailure catch (failure) {
+            refused = failure;
           }
-          expect(directions.length, 2, reason: 'both tie directions ran');
-          expect(directions, contains(true));
-          expect(directions, contains(false));
-        },
-      );
+          expect(claimantPort, isNotNull, reason: 'the rival answered a probe');
+          directions.add(claimantPort! < rival.port);
+          expect(
+            opened,
+            isNull,
+            reason: 'an equal-timestamp tie never lets both claimants win',
+          );
+          expect(
+            refused,
+            isA<StorageFailure>().having(
+              (failure) => failure.code,
+              'code',
+              'storage.lock_held',
+            ),
+            reason: 'the claimant backs off from the surviving rival',
+          );
+          if (directions.length == 2) break;
+        }
+        expect(directions.length, 2, reason: 'both tie directions ran');
+        expect(directions, contains(true));
+        expect(directions, contains(false));
+      });
 
       test('close() drains an in-flight write before it releases the '
           'lock', () async {

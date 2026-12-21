@@ -40,6 +40,42 @@
 # instead of a skip. `self-host verify --strict` is byte-identical against the
 # committed facade with it.
 #
+# Raised dev.51 -> dev.55 for arrrrny/zuraffa#2507: dev.55 is the first
+# released line carrying the proof-clean emit (arrrrny/zuraffa_codegen#1179 /
+# #1245) and the kernel without `HiveCePersistenceDescriptor`
+# (arrrrny/zuraffa_core#444), so `zfa proof check` is clean on the re-emitted
+# tree. The emit moves the capability providers to `lib/src/data/providers/`
+# (the old `lib/src/capabilities/` copies are stale and must be removed) and
+# writes `version: 8.0.0-dev.55`.
+#
+# Raised dev.55 -> dev.56 for the leap-second emission
+# (arrrrny/zuraffa_codegen#1286): the facade remains 8.0.0-dev.55 because it
+# emits from the hosted zuraffa_core 8.0.0-dev.55 kernel, while the generator
+# release advances independently.
+#
+# EXACT, never a caret (arrrrny/zuraffa#2526 base repair): dev.52 was
+# published 2026-12-20T00:30Z while this facade is still the dev.51 emit, and a
+# caret silently resolved it. The dev.52 emitter moves its default output
+# (9 files: store-adapter disposal, unique temp files, sync conflict
+# reporting, the X-Ray testing matchers), so every PR in the repo turned red
+# on a tree nobody had touched. The pin names the codegen that emitted this
+# tree; adopting a new codegen is a deliberate re-emit (raise this pin, run
+# `zfa self-host emit`, regenerate the API golden, re-check coverage), never
+# an automatic resolve.
+#
+#
+# Raised dev.51 -> dev.55 for arrrrny/zuraffa#2519: dev.54 carried the #1197
+# store-adapter fixes (arrrrny/zuraffa_codegen#1222) — ONE shared
+# `persistent_store_adapter.dart` base both persistence mechanisms extend, a
+# `watchQuery` controller registered only inside `onListen`, and a
+# configurable `disposeTimeout` (default 30s) that drains the in-flight
+# mutation chain instead of truncating it at 1s. dev.55 additionally carries
+# the super-formal wrapper constructors (arrrrny/zuraffa_codegen#1281, PR
+# #1284): without it the emitted wrappers trip `use_super_parameters` and
+# `dart analyze --fatal-infos` fails. The committed facade was the dev.51
+# emit, so it still carried the leak and the 1s truncation; this is the
+# deliberate re-emit.
+#
 # Hosted on purpose — never a path override (CI has no sibling checkouts).
 # Never a runtime dependency of anything: it exists so the release gate in
 # `test/release/self_host_byte_determinism_test.dart` has a resolver.
@@ -48,4 +84,4 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen: ^8.0.0-dev.51
+  zuraffa_codegen: 8.0.0-dev.56

@@ -15,10 +15,15 @@
 # The gates, in the order a release pays them:
 #
 #   parity    every package of the line — zuraffa, zuraffa_core,
-#             zuraffa_codegen, zuraffa_flutter — serves the SAME version on
-#             pub.dev AND carries tag v<version>. A partial line is the exact
-#             failure mode this gate exists for: a consumer that resolves
-#             `zuraffa: ^8.0.0-dev.N` against a core still on dev.N-1.
+#             zuraffa_codegen, zuraffa_flutter, zuraffa_ui, zuraffa_agent,
+#             zuraffa_browser_core (served by pub.zuzu.dev) and the federated
+#             zuraffa_ui_testing (published from the zuraffa_ui repository) —
+#             serves the SAME version on its registry AND carries tag
+#             v<version>. A partial
+#             line is the exact failure mode this gate exists for: a consumer
+#             that resolves `zuraffa: ^8.0.0-dev.N` against a core still on
+#             dev.N-1. The draft zuraffa_browser_agent stop is declared in the
+#             manifest but not graded until it publishes.
 #   verify    `zfa self-host emit` + `verify --strict` are byte-identical: the
 #             committed facade IS what the released codegen emits from the
 #             resolved core. Mirrors the CI job step for step.
@@ -61,8 +66,38 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # facade leaks them into a consumer's resolve (issue #2332).
 FORBIDDEN_DEPS=(analyzer code_builder dart_style vm_service args)
 
-# The four packages that move together on the 8.0.0-dev.N line.
-LINE_PACKAGES=(zuraffa zuraffa_core zuraffa_codegen zuraffa_flutter)
+# The eight packages that move together on the 8.0.0-dev.N line: every
+# PUBLISHED stop of release-train.json, plus zuraffa_ui_testing (issue #2555) —
+# a federated package published from the zuraffa_ui repository
+# (`packages/zuraffa_ui_testing`) that the line's acceptance names. Grading
+# only the seven stops let the gate report the line aligned while a package the
+# line names lagged. zuraffa_browser_agent is declared in the manifest as a
+# draft and joins this list when it publishes.
+LINE_PACKAGES=(zuraffa zuraffa_core zuraffa_codegen zuraffa_flutter
+  zuraffa_ui zuraffa_agent zuraffa_browser_core zuraffa_ui_testing)
+
+# The repository that carries a package's tag namespace, when it is not the
+# package's own repository. zuraffa_ui_testing is federated: it has no
+# repository of its own, so its tags are cut in zuraffa_ui's namespace
+# alongside zuraffa_ui's.
+owning_repo_for() {
+  case "$1" in
+    zuraffa_ui_testing) printf 'zuraffa_ui\n' ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
+# The registry each package of the line publishes to. zuraffa_browser_core is
+# served by the fleet registry (pub.zuzu.dev); the rest by pub.dev. Mirrors the
+# per-stop `pub_api` in release-train.json. The draft zuraffa_browser_agent
+# stop maps here too, so it grades on the right registry once it publishes.
+registry_for() {
+  case "$1" in
+    zuraffa_browser_core|zuraffa_browser_agent)
+      printf 'https://pub.zuzu.dev/api/packages\n' ;;
+    *) printf 'https://pub.dev/api/packages\n' ;;
+  esac
+}
 
 ALL_GATES=(parity verify mutation consumer publish)
 SELF_HOST_GATE_PACKAGE="zuraffa_codegen"
@@ -131,12 +166,13 @@ fi
 
 # --- helpers ---------------------------------------------------------------
 
-# The newest `<prefix>`-line version a package serves on pub.dev. Empty when the
-# registry has no such version (or the network is unreachable — reported, never
-# silently read as "aligned").
+# The newest `<prefix>`-line version a package serves on its registry. Empty
+# when the registry has no such version (or the network is unreachable —
+# reported, never silently read as "aligned").
 published_line_version() {
-  local package="$1" prefix="$2"
-  curl -fsS "https://pub.dev/api/packages/$package" 2>/dev/null \
+  local package="$1" prefix="$2" api
+  api="$(registry_for "$package")"
+  curl -fsS "$api/$package" 2>/dev/null \
     | python3 -c '
 import json, sys
 prefix = sys.argv[1]
@@ -148,9 +184,12 @@ print(versions[-1] if versions else "")
 
 # This repo's tag for <package> at <version>: the tag itself when it exists,
 # else the newest tag on the same line (so a violation names what IS there).
+# The tag is read from the package's owning repository: a federated package
+# (zuraffa_ui_testing) has none of its own.
 repo_tag_for_version() {
-  local package="$1" version="$2" line="$3" tags
-  tags="$(git ls-remote --tags --refs "https://github.com/arrrrny/$package.git" 2>/dev/null \
+  local package="$1" version="$2" line="$3" repo tags
+  repo="$(owning_repo_for "$package")"
+  tags="$(git ls-remote --tags --refs "https://github.com/arrrrny/$repo.git" 2>/dev/null \
     | sed 's:.*refs/tags/::' || true)"
   if printf '%s\n' "$tags" | grep -qx "v$version"; then
     printf 'v%s\n' "$version"
@@ -160,7 +199,8 @@ repo_tag_for_version() {
 }
 
 # `<package> <version> <tag>` for every package of the line — from the fixture
-# when one is given, otherwise from pub.dev and the four repos' tag namespaces.
+# when one is given, otherwise from each package's registry and the line
+# repos' tag namespaces.
 parity_rows() {
   if [ -n "$PARITY_FROM" ]; then
     cat "$PARITY_FROM"
@@ -185,6 +225,21 @@ deps_contains() {
 gate_parity() {
   local package version tag failures=0 graded=0
   echo "== parity: every package of the $TARGET_VERSION line =="
+  # A --parity-from fixture replaces the live rows, so it must carry one row
+  # for every package of the line: a partial fixture would otherwise report the
+  # line aligned while grading only the packages it happens to list.
+  if [ -n "$PARITY_FROM" ]; then
+    local rows="" missing="" want
+    rows="$(parity_rows)"
+    for want in "${LINE_PACKAGES[@]}"; do
+      awk -v want="$want" '$1 == want { found = 1 } END { exit found ? 0 : 1 }' <<<"$rows" \
+        || missing="$missing $want"
+    done
+    if [ -n "$missing" ]; then
+      echo "lockstep parity: FAIL (fixture omits:$missing)" >&2
+      return 1
+    fi
+  fi
   # `|| [ -n "$package" ]`: a row list whose last line carries no trailing
   # newline is still a row — dropping it would grade three of four packages and
   # report the line aligned (found by this gate's own suite).
