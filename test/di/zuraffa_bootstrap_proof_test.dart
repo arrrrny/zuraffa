@@ -3,59 +3,7 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
 
-/// A marker-only entity, enough to parameterize [ZfaStoreAdapter].
-///
-/// `toWire` is not a member of the archetype base (it is deliberately
-/// memberless so a part generated before it keeps compiling, zorphy #1041):
-/// a part that carries a wire form declares `ZorphyBoundedWireEncodable`, and
-/// so does this probe. It carries no field, so its wire form is an empty map.
-final class _ProbeEntity
-    implements ZorphyEntityBase<Object>, ZorphyBoundedWireEncodable {
-  @override
-  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) =>
-      const <String, Object?>{};
-}
-
-/// The descriptor stub the container keys a registered adapter by: it reads
-/// only `typeName`, and the probe entity carries no schema of its own.
-final class _ProbeDescriptor implements ZorphyEntityDescriptor<_ProbeEntity> {
-  const _ProbeDescriptor();
-
-  @override
-  String get typeName => 'Probe';
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// A store adapter that counts its [load] calls and answers a fixed batch.
-///
-/// Only [load] is exercised by the bootstrap's hydration loop; every other
-/// member of [ZfaStoreAdapter] is forwarded to [noSuchMethod].
-final class _HydrationAdapter implements ZfaStoreAdapter<_ProbeEntity> {
-  _HydrationAdapter(this._entities, {this.failure});
-
-  final List<_ProbeEntity> _entities;
-  final AppFailure? failure;
-  int loads = 0;
-
-  @override
-  ZorphyEntityDescriptor<_ProbeEntity> get descriptor =>
-      const _ProbeDescriptor();
-
-  @override
-  Future<Result<List<_ProbeEntity>, AppFailure>> load() async {
-    loads++;
-    final refused = failure;
-    if (refused != null) {
-      return Result<List<_ProbeEntity>, AppFailure>.err(refused);
-    }
-    return Result<List<_ProbeEntity>, AppFailure>.ok(_entities);
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
+import 'support/bootstrap_probes.dart';
 
 void main() {
   group('the emitted bootstrap is a generated v8 artifact', () {
@@ -173,10 +121,10 @@ void main() {
 
     test('adapters hydrate before the store is returned, and the count '
         'lands in the report', () async {
-      final adapter = _HydrationAdapter([
-        _ProbeEntity(),
-        _ProbeEntity(),
-        _ProbeEntity(),
+      final adapter = ProbeHydrationAdapter([
+        ProbeEntity(),
+        ProbeEntity(),
+        ProbeEntity(),
       ]);
 
       final result = await boot(storeAdapters: [adapter]);
@@ -192,7 +140,7 @@ void main() {
     test(
       'a failed hydration settles Err and releases the storage lock',
       () async {
-        final adapter = _HydrationAdapter(
+        final adapter = ProbeHydrationAdapter(
           const [],
           failure: AppFailure.storage(
             message: 'hydrate refused',
@@ -213,7 +161,7 @@ void main() {
     );
 
     test('a failed hydration on one run is retried on the next run', () async {
-      final refused = _HydrationAdapter(
+      final refused = ProbeHydrationAdapter(
         const [],
         failure: AppFailure.storage(
           message: 'hydrate refused',
@@ -224,7 +172,7 @@ void main() {
       expect(first.isErr, isTrue);
       expect(refused.loads, 1);
 
-      final healthy = _HydrationAdapter([_ProbeEntity()]);
+      final healthy = ProbeHydrationAdapter([ProbeEntity()]);
       final second = await boot(storeAdapters: [healthy]);
 
       expect(second.isOk, isTrue, reason: second.errorOrNull?.message);
@@ -242,7 +190,7 @@ void main() {
         // it instead of refusing it as a live owner.
         await lockFile().writeAsString('999999999');
 
-        final adapter = _HydrationAdapter([_ProbeEntity()]);
+        final adapter = ProbeHydrationAdapter([ProbeEntity()]);
         final result = await boot(storeAdapters: [adapter]);
 
         expect(result.isOk, isTrue, reason: result.errorOrNull?.message);
