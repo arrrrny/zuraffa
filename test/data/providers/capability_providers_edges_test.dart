@@ -164,6 +164,148 @@ void main() {
       );
       expect(await writeFail.write('a', 1), isA<Err<void, AppFailure>>());
     });
+
+    test(
+      'concurrent writes serialize: disk, cache and watcher agree',
+      () async {
+        final rows = <Map<String, Object?>>[];
+        final commits = <Object?>[];
+        final store = FileKeyValueStoreProvider(
+          rows: (_) async => rows.map(Map<String, Object?>.of).toList(),
+          put: (collection, key, row) async {
+            // The first write is slow: unserialized, the second would commit
+            // first and the disk would end on the older value.
+            if (commits.isEmpty) {
+              await Future<void>.delayed(const Duration(milliseconds: 30));
+            }
+            commits.add(row['value']);
+            rows.removeWhere((existing) => existing['key'] == key);
+            rows.add(Map<String, Object?>.of(row));
+          },
+        );
+        final watcher = store.watch('k');
+
+        final first = store.write('k', 'v1');
+        final second = store.write('k', 'v2');
+        await first;
+        await second;
+
+        expect(commits, <Object?>[
+          'v1',
+          'v2',
+        ], reason: 'writes commit in call order');
+        expect(
+          rows.single['value'],
+          'v2',
+          reason: 'the last write wins on disk',
+        );
+        expect(
+          watcher.value,
+          'v2',
+          reason: 'the watcher sees the same last write',
+        );
+        expect(
+          ((await store.read('k')) as Ok<Object?, AppFailure>).value,
+          'v2',
+          reason: 'the cache agrees with disk',
+        );
+      },
+    );
+
+    test(
+      'a write keeps the cache warm: no rows replay on the next read',
+      () async {
+        var rowReads = 0;
+        final rows = <Map<String, Object?>>[
+          <String, Object?>{'key': 'a', 'value': 1},
+        ];
+        final store = FileKeyValueStoreProvider(
+          rows: (collection) async {
+            rowReads++;
+            return rows.map(Map<String, Object?>.of).toList();
+          },
+          put: (collection, key, row) async {
+            rows.removeWhere((existing) => existing['key'] == key);
+            rows.add(Map<String, Object?>.of(row));
+          },
+        );
+
+        expect(((await store.read('a')) as Ok<Object?, AppFailure>).value, 1);
+        expect(rowReads, 1);
+
+        for (var i = 0; i < 5; i++) {
+          expect(await store.write('k$i', i), isA<Ok<void, AppFailure>>());
+          expect(
+            ((await store.read('k$i')) as Ok<Object?, AppFailure>).value,
+            i,
+          );
+        }
+        expect(
+          rowReads,
+          1,
+          reason: "this instance's writes update the cache in place",
+        );
+      },
+    );
+
+    test('a warm watch seeds synchronously and reads no rows', () async {
+      var rowReads = 0;
+      final store = FileKeyValueStoreProvider(
+        rows: (_) async {
+          rowReads++;
+          return <Map<String, Object?>>[
+            <String, Object?>{'key': 'a', 'value': 7},
+          ];
+        },
+        put: (_, _, _) async {},
+      );
+
+      expect(((await store.read('a')) as Ok<Object?, AppFailure>).value, 7);
+      expect(rowReads, 1);
+
+      final watcher = store.watch('a');
+      expect(
+        watcher.value,
+        7,
+        reason: 'seeded from the cache, before any await',
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(rowReads, 1, reason: 'a warm watch hydrates nothing');
+    });
+
+    test('dispose releases the watchers and fences late updates', () async {
+      final rowsGate = Completer<List<Map<String, Object?>>>();
+      final rows = <Map<String, Object?>>[];
+      final store = FileKeyValueStoreProvider(
+        rows: (_) async {
+          if (!rowsGate.isCompleted) await rowsGate.future;
+          return rows.map(Map<String, Object?>.of).toList();
+        },
+        put: (collection, key, row) async {
+          rows.removeWhere((existing) => existing['key'] == key);
+          rows.add(Map<String, Object?>.of(row));
+        },
+      );
+      final watcher = store.watch('k'); // its hydration is held by the gate
+      final other = store.watch('other');
+
+      store.dispose();
+
+      expect(() => watcher.value, throwsStateError);
+      expect(() => other.value, throwsStateError);
+      expect(() => store.watch('k'), throwsStateError);
+
+      rowsGate.complete(<Map<String, Object?>>[]);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        () => watcher.value,
+        throwsStateError,
+        reason: 'a late hydration never touches a released signal',
+      );
+
+      expect(await store.write('k', 1), isA<Ok<void, AppFailure>>());
+      expect(rows.single['value'], 1);
+    });
   });
 
   group('ClockSchedulerProvider', () {
