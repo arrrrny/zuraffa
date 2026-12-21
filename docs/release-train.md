@@ -92,16 +92,21 @@ Sibling checkouts are read from `--dev-root`, `$DEV_ROOT` or
 `$ZURAFFA_DEV_ROOT`, then `~/Developer`. The manifest's `${VERSION}`,
 `${ENVIRONMENT}` and `${DEV_ROOT}` are expanded by the train.
 
-## The current state (2026-12-20)
+## The current state (2026-12-21)
 
-- **The line is skewed**: pub.dev serves `8.0.0-dev.52` for `zuraffa_core`
-  and `zuraffa_codegen`, and `8.0.0-dev.51` for `zuraffa`,
-  `zuraffa_flutter`, `zuraffa_ui` and `zuraffa_agent`; `pub.zuzu.dev` serves
-  `8.0.0-dev.51` for `zuraffa_browser_core` (its repository is already at
-  `8.0.0-dev.52`, unpublished). At this checkout's `8.0.0-dev.51`,
-  `scripts/lockstep_release_gate.sh --gate parity` therefore fails on
-  `zuraffa_core` and `zuraffa_codegen` (measured 2026-12-20); the next train
-  publish is what re-aligns them.
+- **The line is skewed**: pub.dev serves `8.0.0-dev.57` for `zuraffa_core`,
+  `8.0.0-dev.56` for `zuraffa_codegen`, `8.0.0-dev.51` for `zuraffa`,
+  `zuraffa_flutter`, `zuraffa_ui`, `zuraffa_agent` and `zuraffa_ui_testing`,
+  while `zuraffa_ui` and `zuraffa_flutter` also serve a stable `7.6.1`;
+  `pub.zuzu.dev` serves `8.0.0-dev.51` for `zuraffa_browser_core`. At this
+  checkout's `8.0.0-dev.55`, `scripts/lockstep_release_gate.sh --gate parity`
+  fails on every one of the eight graded packages (measured 2026-12-21); the
+  next train publish is what re-aligns them. This is the publish-time state
+  tracked by arrrrny/zuraffa#2555.
+- **The parity gate grades the whole line (issue #2555)**: `zuraffa_ui_testing`
+  is a federated package published from this repository's sibling
+  `zuraffa_ui` (`packages/zuraffa_ui_testing`), and it now shares that
+  repository's tag namespace in the gate instead of being ungraded.
 - `zuraffa_flutter` remains a manual stop: its own `scripts/publish.sh` does
   not exist yet (`scripts/` holds only `local_ci.sh`; tracked by
   arrrrny/zuraffa_flutter#72), and the `zuraffa` stop's `scripts/publish.sh`

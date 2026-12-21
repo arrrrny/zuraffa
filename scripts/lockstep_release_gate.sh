@@ -15,9 +15,11 @@
 # The gates, in the order a release pays them:
 #
 #   parity    every package of the line — zuraffa, zuraffa_core,
-#             zuraffa_codegen, zuraffa_flutter, zuraffa_ui, zuraffa_agent and
-#             zuraffa_browser_core (served by pub.zuzu.dev) — serves the SAME
-#             version on its registry AND carries tag v<version>. A partial
+#             zuraffa_codegen, zuraffa_flutter, zuraffa_ui, zuraffa_agent,
+#             zuraffa_browser_core (served by pub.zuzu.dev) and the federated
+#             zuraffa_ui_testing (published from the zuraffa_ui repository) —
+#             serves the SAME version on its registry AND carries tag
+#             v<version>. A partial
 #             line is the exact failure mode this gate exists for: a consumer
 #             that resolves `zuraffa: ^8.0.0-dev.N` against a core still on
 #             dev.N-1. The draft zuraffa_browser_agent stop is declared in the
@@ -64,12 +66,26 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # facade leaks them into a consumer's resolve (issue #2332).
 FORBIDDEN_DEPS=(analyzer code_builder dart_style vm_service args)
 
-# The seven packages that move together on the 8.0.0-dev.N line: every
-# PUBLISHED stop of release-train.json, so the train and the gate that
-# certifies it grade the same set. zuraffa_browser_agent is declared in the
-# manifest as a draft and joins this list when it publishes.
+# The eight packages that move together on the 8.0.0-dev.N line: every
+# PUBLISHED stop of release-train.json, plus zuraffa_ui_testing (issue #2555) —
+# a federated package published from the zuraffa_ui repository
+# (`packages/zuraffa_ui_testing`) that the line's acceptance names. Grading
+# only the seven stops let the gate report the line aligned while a package the
+# line names lagged. zuraffa_browser_agent is declared in the manifest as a
+# draft and joins this list when it publishes.
 LINE_PACKAGES=(zuraffa zuraffa_core zuraffa_codegen zuraffa_flutter
-  zuraffa_ui zuraffa_agent zuraffa_browser_core)
+  zuraffa_ui zuraffa_agent zuraffa_browser_core zuraffa_ui_testing)
+
+# The repository that carries a package's tag namespace, when it is not the
+# package's own repository. zuraffa_ui_testing is federated: it has no
+# repository of its own, so its tags are cut in zuraffa_ui's namespace
+# alongside zuraffa_ui's.
+owning_repo_for() {
+  case "$1" in
+    zuraffa_ui_testing) printf 'zuraffa_ui\n' ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
 
 # The registry each package of the line publishes to. zuraffa_browser_core is
 # served by the fleet registry (pub.zuzu.dev); the rest by pub.dev. Mirrors the
@@ -168,9 +184,12 @@ print(versions[-1] if versions else "")
 
 # This repo's tag for <package> at <version>: the tag itself when it exists,
 # else the newest tag on the same line (so a violation names what IS there).
+# The tag is read from the package's owning repository: a federated package
+# (zuraffa_ui_testing) has none of its own.
 repo_tag_for_version() {
-  local package="$1" version="$2" line="$3" tags
-  tags="$(git ls-remote --tags --refs "https://github.com/arrrrny/$package.git" 2>/dev/null \
+  local package="$1" version="$2" line="$3" repo tags
+  repo="$(owning_repo_for "$package")"
+  tags="$(git ls-remote --tags --refs "https://github.com/arrrrny/$repo.git" 2>/dev/null \
     | sed 's:.*refs/tags/::' || true)"
   if printf '%s\n' "$tags" | grep -qx "v$version"; then
     printf 'v%s\n' "$version"
@@ -180,7 +199,7 @@ repo_tag_for_version() {
 }
 
 # `<package> <version> <tag>` for every package of the line — from the fixture
-# when one is given, otherwise from each package's registry and the seven
+# when one is given, otherwise from each package's registry and the line
 # repos' tag namespaces.
 parity_rows() {
   if [ -n "$PARITY_FROM" ]; then
