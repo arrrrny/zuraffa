@@ -48,6 +48,11 @@
 # (the old `lib/src/capabilities/` copies are stale and must be removed) and
 # writes `version: 8.0.0-dev.55`.
 #
+# Raised dev.55 -> dev.56 for the leap-second emission
+# (arrrrny/zuraffa_codegen#1286): the facade remains 8.0.0-dev.55 because it
+# emits from the hosted zuraffa_core 8.0.0-dev.55 kernel, while the generator
+# release advances independently.
+#
 # EXACT, never a caret (arrrrny/zuraffa#2526 base repair): dev.52 was
 # published 2026-12-20T00:30Z while this facade is still the dev.51 emit, and a
 # caret silently resolved it. The dev.52 emitter moves its default output
@@ -79,4 +84,4 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen: 8.0.0-dev.55
+  zuraffa_codegen: 8.0.0-dev.56
