@@ -108,7 +108,7 @@ zuraffa_dashboard_android|zuraffa_dashboard|packages/zuraffa_dashboard_android/p
 zuraffa_dashboard_ios|zuraffa_dashboard|packages/zuraffa_dashboard_ios/pubspec.yaml
 zuraffa_dashboard_macos|zuraffa_dashboard|packages/zuraffa_dashboard_macos/pubspec.yaml
 zuraffa_ffi|zuraffa_ffi|packages/zuraffa_ffi/pubspec.yaml
-zuraffa_ffi_platform|zuraffa_ffi|packages/zuraffa_ffi_platform/pubspec.yaml
+zuraffa_ffi_platform_interface|zuraffa_ffi|packages/zuraffa_ffi_platform_interface/pubspec.yaml
 zuraffa_ffi_android|zuraffa_ffi|packages/zuraffa_ffi_android/pubspec.yaml
 zuraffa_ffi_ios|zuraffa_ffi|packages/zuraffa_ffi_ios/pubspec.yaml
 zuraffa_ffi_macos|zuraffa_ffi|packages/zuraffa_ffi_macos/pubspec.yaml
