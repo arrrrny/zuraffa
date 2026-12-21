@@ -1,3 +1,8 @@
+## 8.0.0-dev.58 - 2026-12-21
+
+### Changed
+- Re-emit from zuraffa_core 8.0.0-dev.58 with zuraffa_codegen 8.0.0-dev.58 (zorphy 3.10.2 union sealed-type/GraphQL codec + lens-cast fixes flow through the kernel).
+
 ## [8.0.0-dev.55] - 2026-12-20
 
 ### Changed
