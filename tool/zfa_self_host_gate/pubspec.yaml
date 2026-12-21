@@ -63,6 +63,19 @@
 # `zfa self-host emit`, regenerate the API golden, re-check coverage), never
 # an automatic resolve.
 #
+#
+# Raised dev.51 -> dev.55 for arrrrny/zuraffa#2519: dev.54 carried the #1197
+# store-adapter fixes (arrrrny/zuraffa_codegen#1222) — ONE shared
+# `persistent_store_adapter.dart` base both persistence mechanisms extend, a
+# `watchQuery` controller registered only inside `onListen`, and a
+# configurable `disposeTimeout` (default 30s) that drains the in-flight
+# mutation chain instead of truncating it at 1s. dev.55 additionally carries
+# the super-formal wrapper constructors (arrrrny/zuraffa_codegen#1281, PR
+# #1284): without it the emitted wrappers trip `use_super_parameters` and
+# `dart analyze --fatal-infos` fails. The committed facade was the dev.51
+# emit, so it still carried the leak and the 1s truncation; this is the
+# deliberate re-emit.
+#
 # Hosted on purpose — never a path override (CI has no sibling checkouts).
 # Never a runtime dependency of anything: it exists so the release gate in
 # `test/release/self_host_byte_determinism_test.dart` has a resolver.
