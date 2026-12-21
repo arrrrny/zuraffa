@@ -1,29 +1,6 @@
 ## 8.0.0-dev.58 - 2026-12-21
 
-### Changed
-- Re-emit from zuraffa_core 8.0.0-dev.58 with zuraffa_codegen 8.0.0-dev.58 (zorphy 3.10.2 union sealed-type/GraphQL codec + lens-cast fixes flow through the kernel).
-
-## [8.0.0-dev.55] - 2026-12-20
-
-### Changed
-- Re-emitted the facade on the `zuraffa_core` 8.0.0-dev.55 kernel: the
-  capability providers move to `lib/src/data/providers/`, and
-  `HttpJsonSyncTransport` re-grades its HTTP answers.
-
-### Breaking
-- Removed `HiveCePersistenceDescriptor` and `$ZfaPersistenceDescriptor.hiveCe`.
-- `ZfaFeatureFlagProvider.boolFlag(String, {bool orElse})` is now
-  `boolFlag(String)` and defaults an absent flag to `false`; use the new
-  `boolFlagOrNull(String)` where absence must be preserved.
-- `ZfaClock` gained `createTimer(Duration, void Function())`: every downstream
-  `ZfaClock` implementation must implement it.
-- `HttpJsonSyncTransport` maps `403` to `PolicyDeniedFailure` and every other
-  `4xx` to a non-retryable client failure (`sync.transport.client`).
-
-### Fixed
-- Re-emitted with `zuraffa_codegen` 8.0.0-dev.56: `Retry-After` now accepts the
-  legal HTTP leap-second timestamp `23:59:60` while rejecting invalid seconds
-  elsewhere (arrrrny/zuraffa_codegen#1286).
+- Mono-version fleet alignment to 8.0.0-dev.58; internal dependencies refreshed; xml override 7.1.0.
 
 ## [8.0.0-dev.51] - 2026-12-19
 

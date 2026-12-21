@@ -889,7 +889,6 @@ package:zuraffa/zuraffa.dart:
     watch (method: ZfaSignal<Object?> Function(String))
     write (method: Future<Result<void, AppFailure>> Function(String, Object?))
   FileWalPersistenceDescriptor (class extends ZfaPersistenceDescriptor implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
-    descriptor (static const getter: ZorphyValueDescriptor<FileWalPersistenceDescriptor>)
     directoryPathPointer (static const getter: String = '/directoryPath')
     lenses (static const getter: FileWalPersistenceDescriptorLenses = FileWalPersistenceDescriptorLenses())
     schemaVersionPointer (static const getter: String = '/schemaVersion')
@@ -1105,7 +1104,6 @@ package:zuraffa/zuraffa.dart:
     run (method: Future<Result<O, AppFailure>> Function<I, O>(I, O Function(I), {ZfaContext? context}))
   InterruptedFailure (class extends AppFailure implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
     codePointer (static const getter: String = '/code')
-    descriptor (static const getter: ZorphyValueDescriptor<InterruptedFailure>)
     isRetryablePointer (static const getter: String = '/isRetryable')
     lenses (static const getter: InterruptedFailureLenses = InterruptedFailureLenses())
     messagePointer (static const getter: String = '/message')
@@ -1668,7 +1666,6 @@ package:zuraffa/zuraffa.dart:
     upsertTask (method: Future<void> Function(ZfaTaskRecord))
   SqlitePersistenceDescriptor (class extends ZfaPersistenceDescriptor implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
     checkpointsTablePointer (static const getter: String = '/checkpointsTable')
-    descriptor (static const getter: ZorphyValueDescriptor<SqlitePersistenceDescriptor>)
     idempotencyTablePointer (static const getter: String = '/idempotencyTable')
     journalTablePointer (static const getter: String = '/journalTable')
     lenses (static const getter: SqlitePersistenceDescriptorLenses = SqlitePersistenceDescriptorLenses())
@@ -1837,7 +1834,6 @@ package:zuraffa/zuraffa.dart:
     intercept (method: Future<Result<O, AppFailure>> Function(I, ZfaContext, Future<Result<O, AppFailure>> Function(I, ZfaContext)))
   TelemetryRecord (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
     attributesPointer (static const getter: String = '/attributes')
-    descriptor (static const getter: ZorphyValueDescriptor<TelemetryRecord>)
     durationMicrosPointer (static const getter: String = '/durationMicros')
     kindPointer (static const getter: String = '/kind')
     lenses (static const getter: TelemetryRecordLenses = TelemetryRecordLenses())
@@ -2068,7 +2064,6 @@ package:zuraffa/zuraffa.dart:
     tornTail (getter: bool)
     toString (method: String Function())
   ZfaAppVersionPolicy (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaAppVersionPolicy>)
     forceUpgradeMessageKeyPointer (static const getter: String = '/forceUpgradeMessageKey')
     latestVersionPointer (static const getter: String = '/latestVersion')
     lenses (static const getter: ZfaAppVersionPolicyLenses = ZfaAppVersionPolicyLenses())
@@ -2409,7 +2404,6 @@ package:zuraffa/zuraffa.dart:
   ZfaFeatureFlag (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
     boolValuePointer (static const getter: String = '/boolValue')
     countriesPointer (static const getter: String = '/countries')
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaFeatureFlag>)
     intValuePointer (static const getter: String = '/intValue')
     keyPointer (static const getter: String = '/key')
     killedPointer (static const getter: String = '/killed')
@@ -2491,7 +2485,6 @@ package:zuraffa/zuraffa.dart:
     sliceFor (method: AsyncSlice<T>? Function(T))
   ZfaFlightRecord (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
     dataPointer (static const getter: String = '/data')
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaFlightRecord>)
     kindPointer (static const getter: String = '/kind')
     lenses (static const getter: ZfaFlightRecordLenses = ZfaFlightRecordLenses())
     namePointer (static const getter: String = '/name')
@@ -2585,7 +2578,6 @@ package:zuraffa/zuraffa.dart:
     exportBundle (method: File Function({required String appVersion, String? bootId, AppFailure? failure}))
   ZfaFxRate (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
     denominatorPointer (static const getter: String = '/denominator')
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaFxRate>)
     lenses (static const getter: ZfaFxRateLenses = ZfaFxRateLenses())
     numeratorPointer (static const getter: String = '/numerator')
     fromJson (static method: ZorphyBoundaryResult<ZfaFxRate> Function(Map<String, dynamic>))
@@ -2617,7 +2609,6 @@ package:zuraffa/zuraffa.dart:
     single (static method: ZfaFxRate Function({int depth = 0, int seed = 0}))
   ZfaIdempotencyRecord (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
     completedAtMillisPointer (static const getter: String = '/completedAtMillis')
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaIdempotencyRecord>)
     leaseExpiresAtMillisPointer (static const getter: String = '/leaseExpiresAtMillis')
     lenses (static const getter: ZfaIdempotencyRecordLenses = ZfaIdempotencyRecordLenses())
     ownerIdPointer (static const getter: String = '/ownerId')
@@ -2669,7 +2660,6 @@ package:zuraffa/zuraffa.dart:
     clockEpochPointer (static const getter: String = '/clockEpoch')
     connectivityPointer (static const getter: String = '/connectivity')
     createdAtPointer (static const getter: String = '/createdAt')
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaIncidentBundle>)
     droppedRecordsPointer (static const getter: String = '/droppedRecords')
     failurePointer (static const getter: String = '/failure')
     lenses (static const getter: ZfaIncidentBundleLenses = ZfaIncidentBundleLenses())
@@ -2756,7 +2746,6 @@ package:zuraffa/zuraffa.dart:
     readUncommitted (method: Future<List<ZfaWalRecord>> Function())
   ZfaLayerSpec (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
     capabilitiesPointer (static const getter: String = '/capabilities')
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaLayerSpec>)
     diContractPointer (static const getter: String = '/diContract')
     flutterBridgePointer (static const getter: String = '/flutterBridge')
     lenses (static const getter: ZfaLayerSpecLenses = ZfaLayerSpecLenses())
@@ -2806,7 +2795,6 @@ package:zuraffa/zuraffa.dart:
     maybeSingle (static method: ZfaLayerSpec? Function({int depth = 0, int seed = 0}))
     single (static method: ZfaLayerSpec Function({int depth = 0, int seed = 0}))
   ZfaLeakReport (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaLeakReport>)
     lenses (static const getter: ZfaLeakReportLenses = ZfaLeakReportLenses())
     retainedPointer (static const getter: String = '/retained')
     watchedCountPointer (static const getter: String = '/watchedCount')
@@ -2844,7 +2832,6 @@ package:zuraffa/zuraffa.dart:
   ZfaMarketContext (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
     countryCodePointer (static const getter: String = '/countryCode')
     currencyCodePointer (static const getter: String = '/currencyCode')
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaMarketContext>)
     isRtlPointer (static const getter: String = '/isRtl')
     languageTagPointer (static const getter: String = '/languageTag')
     lenses (static const getter: ZfaMarketContextLenses = ZfaMarketContextLenses())
@@ -2934,7 +2921,6 @@ package:zuraffa/zuraffa.dart:
   ZfaMoney (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
     amountMinorPointer (static const getter: String = '/amountMinor')
     currencyCodePointer (static const getter: String = '/currencyCode')
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaMoney>)
     lenses (static const getter: ZfaMoneyLenses = ZfaMoneyLenses())
     fromJson (static method: ZorphyBoundaryResult<ZfaMoney> Function(Map<String, dynamic>))
     fromWire (static method: ZorphyBoundaryResult<ZfaMoney> Function(Map<String, Object?>, {int depth = 0, int maxDepth = 64, ZorphyWireMode mode = ZorphyWireMode.tolerant}))
@@ -2995,7 +2981,6 @@ package:zuraffa/zuraffa.dart:
   ZfaOutboxEntry (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
     attemptCountPointer (static const getter: String = '/attemptCount')
     createdAtMillisPointer (static const getter: String = '/createdAtMillis')
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaOutboxEntry>)
     entityKeyWirePointer (static const getter: String = '/entityKeyWire')
     entityTypePointer (static const getter: String = '/entityType')
     entryIdPointer (static const getter: String = '/entryId')
@@ -3103,7 +3088,6 @@ package:zuraffa/zuraffa.dart:
   ZfaPluginContract (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
     capabilitiesPointer (static const getter: String = '/capabilities')
     configKeyPointer (static const getter: String = '/configKey')
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaPluginContract>)
     generatedFileSpecTypePointer (static const getter: String = '/generatedFileSpecType')
     lenses (static const getter: ZfaPluginContractLenses = ZfaPluginContractLenses())
     pluginApiVersionPointer (static const getter: String = '/pluginApiVersion')
@@ -3158,7 +3142,6 @@ package:zuraffa/zuraffa.dart:
   ZfaPoolStats (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
     allocatedPointer (static const getter: String = '/allocated')
     availablePointer (static const getter: String = '/available')
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaPoolStats>)
     lenses (static const getter: ZfaPoolStatsLenses = ZfaPoolStatsLenses())
     maxAllocatedPointer (static const getter: String = '/maxAllocated')
     queuedPointer (static const getter: String = '/queued')
@@ -3180,7 +3163,6 @@ package:zuraffa/zuraffa.dart:
   ZfaPresenter (class<S extends Object, VM extends Object> extends Object, abstract, interface):
     present (method: VM Function(S))
   ZfaPrincipal (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaPrincipal>)
     idPointer (static const getter: String = '/id')
     kindPointer (static const getter: String = '/kind')
     lenses (static const getter: ZfaPrincipalLenses = ZfaPrincipalLenses())
@@ -3328,7 +3310,6 @@ package:zuraffa/zuraffa.dart:
     unsafe (enum constant: ZfaReplayPolicy)
     values (static const getter: List<ZfaReplayPolicy>)
   ZfaRoute (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaRoute>)
     lenses (static const getter: ZfaRouteLenses = ZfaRouteLenses())
     middlewarePointer (static const getter: String = '/middleware')
     namePointer (static const getter: String = '/name')
@@ -3375,7 +3356,6 @@ package:zuraffa/zuraffa.dart:
   ZfaRouteParams (class extends Object, abstract):
     new (const constructor: ZfaRouteParams Function())
   ZfaRouteState (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaRouteState>)
     ingressPointer (static const getter: String = '/ingress')
     lenses (static const getter: ZfaRouteStateLenses = ZfaRouteStateLenses())
     locationPointer (static const getter: String = '/location')
@@ -3452,7 +3432,6 @@ package:zuraffa/zuraffa.dart:
     new (constructor: ZfaSignal<T> Function(Object, T))
     value (getter: T)
     value= (setter: T)
-    dispose (method: void Function())
   ZfaSignalLeakDetector (class extends Object, final):
     new (constructor: ZfaSignalLeakDetector Function())
     watchedCount (getter: int)
@@ -3694,7 +3673,6 @@ package:zuraffa/zuraffa.dart:
     taskId (getter: String)
     version (getter: int)
   ZfaTaskCheckpoint (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaTaskCheckpoint>)
     lenses (static const getter: ZfaTaskCheckpointLenses = ZfaTaskCheckpointLenses())
     phaseIndexPointer (static const getter: String = '/phaseIndex')
     phaseNamePointer (static const getter: String = '/phaseName')
@@ -3741,7 +3719,6 @@ package:zuraffa/zuraffa.dart:
     attemptCountPointer (static const getter: String = '/attemptCount')
     childKeyPointer (static const getter: String = '/childKey')
     createdAtMillisPointer (static const getter: String = '/createdAtMillis')
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaTaskRecord>)
     initialWireInputPointer (static const getter: String = '/initialWireInput')
     lastFailurePointer (static const getter: String = '/lastFailure')
     leaseExpiresAtMillisPointer (static const getter: String = '/leaseExpiresAtMillis')
@@ -3780,7 +3757,6 @@ package:zuraffa/zuraffa.dart:
     toString (method: String Function())
     toWire (method: Map<String, Object?> Function({int depth = 0, int maxDepth = 64}))
   ZfaTaskRecoveryOutcome (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaTaskRecoveryOutcome>)
     durationMillisPointer (static const getter: String = '/durationMillis')
     failureWirePointer (static const getter: String = '/failureWire')
     lenses (static const getter: ZfaTaskRecoveryOutcomeLenses = ZfaTaskRecoveryOutcomeLenses())
@@ -3879,7 +3855,6 @@ package:zuraffa/zuraffa.dart:
     updateTaskStatus (method: Future<bool> Function(String, ZfaTaskStatus, {required String ownerId}))
     upsertTask (method: Future<void> Function(ZfaTaskRecord))
   ZfaTestingContract (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaTestingContract>)
     deterministicClockPointer (static const getter: String = '/deterministicClock')
     injectFakesPointer (static const getter: String = '/injectFakes')
     lenses (static const getter: ZfaTestingContractLenses = ZfaTestingContractLenses())
@@ -3967,7 +3942,6 @@ package:zuraffa/zuraffa.dart:
     remove (method: Future<void> Function(String))
     write (method: Future<String> Function(ZfaReactionDeadLetterEntry))
   ZfaWalRecord (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaWalRecord>)
     intentDigestPointer (static const getter: String = '/intentDigest')
     intentNamePointer (static const getter: String = '/intentName')
     lenses (static const getter: ZfaWalRecordLenses = ZfaWalRecordLenses())
@@ -4739,7 +4713,6 @@ package:zuraffa/zuraffa_testing.dart:
     passed (getter: bool)
     payload (getter: Object?)
   ZfaDiffReport (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaDiffReport>)
     lenses (static const getter: ZfaDiffReportLenses = ZfaDiffReportLenses())
     rowsPointer (static const getter: String = '/rows')
     unrehearsedStormsPointer (static const getter: String = '/unrehearsedStorms')
@@ -4776,7 +4749,6 @@ package:zuraffa/zuraffa_testing.dart:
     single (static method: ZfaDiffReport Function({int depth = 0, int seed = 0}))
   ZfaDiffRow (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
     behaviorPointer (static const getter: String = '/behavior')
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaDiffRow>)
     lenses (static const getter: ZfaDiffRowLenses = ZfaDiffRowLenses())
     outcomePointer (static const getter: String = '/outcome')
     payloadsEqualPointer (static const getter: String = '/payloadsEqual')
@@ -4831,7 +4803,6 @@ package:zuraffa/zuraffa_testing.dart:
   ZfaFuzzCase (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
     categoryPointer (static const getter: String = '/category')
     corpusIndexPointer (static const getter: String = '/corpusIndex')
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaFuzzCase>)
     idPointer (static const getter: String = '/id')
     lenses (static const getter: ZfaFuzzCaseLenses = ZfaFuzzCaseLenses())
     pointerPointer (static const getter: String = '/pointer')
@@ -4873,7 +4844,6 @@ package:zuraffa/zuraffa_testing.dart:
     maybeSingle (static method: ZfaFuzzCase? Function({int depth = 0, int seed = 0}))
     single (static method: ZfaFuzzCase Function({int depth = 0, int seed = 0}))
   ZfaFuzzOutcome (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaFuzzOutcome>)
     lenses (static const getter: ZfaFuzzOutcomeLenses = ZfaFuzzOutcomeLenses())
     probePointer (static const getter: String = '/probe')
     refusedPointer (static const getter: String = '/refused')
@@ -4905,7 +4875,6 @@ package:zuraffa/zuraffa_testing.dart:
     maybeSingle (static method: ZfaFuzzOutcome? Function({int depth = 0, int seed = 0}))
     single (static method: ZfaFuzzOutcome Function({int depth = 0, int seed = 0}))
   ZfaFuzzRejection (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaFuzzRejection>)
     indexPointer (static const getter: String = '/index')
     lenses (static const getter: ZfaFuzzRejectionLenses = ZfaFuzzRejectionLenses())
     reasonPointer (static const getter: String = '/reason')
@@ -4938,7 +4907,6 @@ package:zuraffa/zuraffa_testing.dart:
     single (static method: ZfaFuzzRejection Function({int depth = 0, int seed = 0}))
   ZfaFuzzReport (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
     corpusSizePointer (static const getter: String = '/corpusSize')
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaFuzzReport>)
     lenses (static const getter: ZfaFuzzReportLenses = ZfaFuzzReportLenses())
     rejectedPointer (static const getter: String = '/rejected')
     rowsPointer (static const getter: String = '/rows')
@@ -5006,7 +4974,6 @@ package:zuraffa/zuraffa_testing.dart:
     values (static const getter: List<ZfaJournalStorageOp>)
   ZfaMutantRow (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
     descriptionPointer (static const getter: String = '/description')
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaMutantRow>)
     idPointer (static const getter: String = '/id')
     killedPointer (static const getter: String = '/killed')
     lenses (static const getter: ZfaMutantRowLenses = ZfaMutantRowLenses())
@@ -5084,7 +5051,6 @@ package:zuraffa/zuraffa_testing.dart:
     injectFakes (getter: bool)
     certify (method: ZfaProofSuiteReport Function(List<ZfaProofFlow>))
   ZfaProofReport (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaProofReport>)
     lenses (static const getter: ZfaProofReportLenses = ZfaProofReportLenses())
     mutantsPointer (static const getter: String = '/mutants')
     fromJson (static method: ZorphyBoundaryResult<ZfaProofReport> Function(Map<String, dynamic>))
@@ -5115,7 +5081,6 @@ package:zuraffa/zuraffa_testing.dart:
     new (constructor: ZfaProofSuite Function({required List<ZfaProofFlow> flows}))
     certifyAll (method: ZfaProofSuiteReport Function())
   ZfaProofSuiteReport (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
-    descriptor (static const getter: ZorphyValueDescriptor<ZfaProofSuiteReport>)
     emptyFlowsPointer (static const getter: String = '/emptyFlows')
     flowsPointer (static const getter: String = '/flows')
     lenses (static const getter: ZfaProofSuiteReportLenses = ZfaProofSuiteReportLenses())
@@ -5275,8 +5240,12 @@ package:zorphy_annotation/src/wire_codec_table.dart (^3.10.2):
 package:zorphy_annotation/src/zorphy_entity_descriptor.dart (^3.10.2):
   ZorphyEntityDescriptor (see above)
   ZorphyTypeDescriptor (referenced)
+<<<<<<< HEAD
   ZorphyValueDescriptor (referenced)
 package:zorphy_annotation/src/zorphy_field.dart (^3.10.2):
+=======
+package:zorphy_annotation/src/zorphy_field.dart (^3.9.6):
+>>>>>>> ba058efd7 (chore(fleet): mono-version alignment to 8.0.0-dev.58)
   ZorphyField (referenced)
   ZorphyIndex (referenced)
 package:zorphy_annotation/src/zorphy_query_predicates.dart (^3.10.2):
