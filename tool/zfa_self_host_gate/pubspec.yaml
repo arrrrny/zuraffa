@@ -79,9 +79,18 @@
 # Hosted on purpose — never a path override (CI has no sibling checkouts).
 # Never a runtime dependency of anything: it exists so the release gate in
 # `test/release/self_host_byte_determinism_test.dart` has a resolver.
+#
+# Raised dev.56 -> dev.58 for arrrrny/zuraffa#2548: dev.58 is the release that
+# carries the #1295 self-host lifecycle fixes (arrrrny/zuraffa_codegen#1303):
+# mutable cache references, retryable container disposal, startup teardown,
+# cancellation detachment, stream disposal, initial persistence snapshots,
+# staging cleanup and benign sync headers. It also raises the hosted kernel
+# floor to `zuraffa_core` 8.0.0-dev.58, which this repo already resolves.
+# The committed facade is re-emitted at this pin and byte-locked by
+# `zfa self-host verify --strict`.
 name: zfa_self_host_gate
 publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen: 8.0.0-dev.56
+  zuraffa_codegen: 8.0.0-dev.58
