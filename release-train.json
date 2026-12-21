@@ -24,8 +24,7 @@
       "repo": "zuraffa_flutter",
       "package": "zuraffa_flutter",
       "dir": "${DEV_ROOT}/zuraffa_flutter",
-      "release": null,
-      "manual": "no release script yet (arrrrny/zuraffa_flutter#72); the zuraffa stop's scripts/publish.sh already publishes zuraffa_flutter (step 6)"
+      "release": "./scripts/publish.sh ${VERSION}"
     },
     {
       "repo": "zuraffa_ui",

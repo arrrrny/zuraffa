@@ -107,10 +107,11 @@ Sibling checkouts are read from `--dev-root`, `$DEV_ROOT` or
   is a federated package published from this repository's sibling
   `zuraffa_ui` (`packages/zuraffa_ui_testing`), and it now shares that
   repository's tag namespace in the gate instead of being ungraded.
-- `zuraffa_flutter` remains a manual stop: its own `scripts/publish.sh` does
-  not exist yet (`scripts/` holds only `local_ci.sh`; tracked by
-  arrrrny/zuraffa_flutter#72), and the `zuraffa` stop's `scripts/publish.sh`
-  already publishes Flutter in its step 6.
+- `zuraffa_flutter` releases through its own `scripts/publish.sh`
+  (arrrrny/zuraffa_flutter#72): the release commit and `v<VERSION>` tag are
+  made first, then the full CI gate runs in a pristine clone of that exact
+  commit before `dart pub publish`. The `zuraffa` stop's `scripts/publish.sh`
+  still publishes Flutter in its step 6 for a combined run.
 - `zuraffa_ui` remains a manual stop (tag-triggered workflow,
   arrrrny/zuraffa#2454).
 - `zuraffa_agent` is a stop; its federated packages publish through the
