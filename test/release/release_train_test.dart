@@ -381,7 +381,10 @@ void main() {
       './scripts/publish.sh \${VERSION}',
     );
     expect(byRepo['zuraffa_flutter']!['manual'], isNull);
-    expect(byRepo['zuraffa']!['release'], contains('--skip-flutter'));
+    expect(
+      byRepo['zuraffa']!['release'],
+      './scripts/publish.sh \${VERSION} --skip-flutter',
+    );
   });
 
   // The whole-line gate must certify the line the train released: a stop's

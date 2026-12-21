@@ -405,7 +405,11 @@ PY
     cd "$PACKAGE_DIR"
 fi
 
-echo "✅ Published $VERSION (zuraffa + zuraffa_flutter) successfully!"
+if $SKIP_FLUTTER; then
+    echo "✅ Published $VERSION (zuraffa only; zuraffa_flutter is its own train stop) successfully!"
+else
+    echo "✅ Published $VERSION (zuraffa + zuraffa_flutter) successfully!"
+fi
 echo ""
 echo "Next steps:"
 echo "  ./scripts/release.sh $VERSION   # build binaries + GitHub release"
