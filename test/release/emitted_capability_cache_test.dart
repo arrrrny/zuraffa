@@ -31,9 +31,10 @@ void main() {
 
       final callSites = provider
           .split('\n')
-          .where((line) => line.contains('_bootId()'))
-          .where((line) => !line.contains('static String _bootId()'))
           .map((line) => line.trim())
+          .where((line) => !line.startsWith('//'))
+          .where((line) => line.contains('_bootId('))
+          .where((line) => !line.contains('static String _bootId('))
           .toList();
       expect(callSites, <String>[
         'static final String _cachedBootId = _bootId();',
@@ -52,5 +53,11 @@ void main() {
     // Two resolutions in one isolate must agree, or a lease taken under the
     // first is never recognized under the second.
     expect(provider, contains('static final String _fallbackBootId ='));
+    expect(provider, contains('return _fallbackBootId;'));
+    expect(
+      RegExp(r'DateTime\.now\(\)').allMatches(provider).length,
+      1,
+      reason: 'wall-clock derivation only in the _fallbackBootId initializer',
+    );
   });
 }
