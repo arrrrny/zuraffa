@@ -38,6 +38,18 @@ issue-4 [link] [name]
 -->
 
 - [ ] All github actions are passing.
+- [ ] `zfa tdd verify --branch` verdict recorded below (or the `test-after` waiver line).
+
+## TDD verify verdict
+
+<!--
+  Paste the `zfa tdd verify --branch: PASS (…)` line CI prints, or, when the
+  change is deliberately test-after, one waiver line:
+  `test-after waiver: <why the test could not land first>`
+-->
+
+*
+
 
 ## For reviewers
 

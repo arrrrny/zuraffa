@@ -461,7 +461,7 @@ Two consequences, both deliberate:
   number with tests in `test/`, or with a codegen/core change in those repos.
 
 Not covered, and known: `lib/src/testing/world_differential_gate.dart` and the
-persistence backends (`hive`, `sqlite`, `file_wal`) are below the floor's
+persistence backends (`sqlite`, `file_wal`, `in_memory`) are below the floor's
 average. They are real behaviour that a facade suite has to earn with real
 backends, not doubles that can be delegated to an in-memory store, so they are
 the next tranche — not an exemption.

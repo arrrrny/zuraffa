@@ -118,11 +118,15 @@ void main() {
       expect(await store.write('b', 2), isA<Ok<void, AppFailure>>());
       expect(puts, <String>['key_value_store:b=2']);
       expect(((await store.read('b')) as Ok<Object?, AppFailure>).value, 2);
-      expect(rowReads, 1, reason: 'a write updates the cache in place');
+      expect(
+        rowReads,
+        1,
+        reason: "this instance's write updates the cache in place",
+      );
 
       store.refresh();
       await store.read('a');
-      expect(rowReads, 2);
+      expect(rowReads, 2, reason: 'refresh drops the cache');
 
       final watcher = store.watch('b');
       await Future<void>.delayed(Duration.zero);
@@ -159,6 +163,152 @@ void main() {
         put: (_, _, _) async => throw StateError('boom'),
       );
       expect(await writeFail.write('a', 1), isA<Err<void, AppFailure>>());
+    });
+
+    test(
+      'concurrent writes serialize: disk, cache and watcher agree',
+      () async {
+        final rows = <Map<String, Object?>>[];
+        final commits = <Object?>[];
+        final store = FileKeyValueStoreProvider(
+          rows: (_) async => rows.map(Map<String, Object?>.of).toList(),
+          put: (collection, key, row) async {
+            // Only the first write is slow, keyed by identity rather than
+            // shared state: `commits.isEmpty` is read at entry, so on an
+            // unserialized store both writes would enter before either
+            // commits and both delays would be scheduled. With this guard an
+            // unserialized second write commits first and the disk ends on
+            // the older value.
+            if (row['value'] == 'v1') {
+              await Future<void>.delayed(const Duration(milliseconds: 30));
+            }
+            commits.add(row['value']);
+            rows.removeWhere((existing) => existing['key'] == key);
+            rows.add(Map<String, Object?>.of(row));
+          },
+        );
+        final watcher = store.watch('k');
+
+        final first = store.write('k', 'v1');
+        final second = store.write('k', 'v2');
+        await first;
+        await second;
+
+        expect(commits, <Object?>[
+          'v1',
+          'v2',
+        ], reason: 'writes commit in call order');
+        expect(
+          rows.single['value'],
+          'v2',
+          reason: 'the last write wins on disk',
+        );
+        expect(
+          watcher.value,
+          'v2',
+          reason: 'the watcher sees the same last write',
+        );
+        expect(
+          ((await store.read('k')) as Ok<Object?, AppFailure>).value,
+          'v2',
+          reason: 'the cache agrees with disk',
+        );
+      },
+    );
+
+    test(
+      'a write keeps the cache warm: no rows replay on the next read',
+      () async {
+        var rowReads = 0;
+        final rows = <Map<String, Object?>>[
+          <String, Object?>{'key': 'a', 'value': 1},
+        ];
+        final store = FileKeyValueStoreProvider(
+          rows: (collection) async {
+            rowReads++;
+            return rows.map(Map<String, Object?>.of).toList();
+          },
+          put: (collection, key, row) async {
+            rows.removeWhere((existing) => existing['key'] == key);
+            rows.add(Map<String, Object?>.of(row));
+          },
+        );
+
+        expect(((await store.read('a')) as Ok<Object?, AppFailure>).value, 1);
+        expect(rowReads, 1);
+
+        for (var i = 0; i < 5; i++) {
+          expect(await store.write('k$i', i), isA<Ok<void, AppFailure>>());
+          expect(
+            ((await store.read('k$i')) as Ok<Object?, AppFailure>).value,
+            i,
+          );
+        }
+        expect(
+          rowReads,
+          1,
+          reason: "this instance's writes update the cache in place",
+        );
+      },
+    );
+
+    test('a warm watch seeds synchronously and reads no rows', () async {
+      var rowReads = 0;
+      final store = FileKeyValueStoreProvider(
+        rows: (_) async {
+          rowReads++;
+          return <Map<String, Object?>>[
+            <String, Object?>{'key': 'a', 'value': 7},
+          ];
+        },
+        put: (_, _, _) async {},
+      );
+
+      expect(((await store.read('a')) as Ok<Object?, AppFailure>).value, 7);
+      expect(rowReads, 1);
+
+      final watcher = store.watch('a');
+      expect(
+        watcher.value,
+        7,
+        reason: 'seeded from the cache, before any await',
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(rowReads, 1, reason: 'a warm watch hydrates nothing');
+    });
+
+    test('dispose releases the watchers and fences late updates', () async {
+      final rowsGate = Completer<List<Map<String, Object?>>>();
+      final rows = <Map<String, Object?>>[];
+      final store = FileKeyValueStoreProvider(
+        rows: (_) async {
+          if (!rowsGate.isCompleted) await rowsGate.future;
+          return rows.map(Map<String, Object?>.of).toList();
+        },
+        put: (collection, key, row) async {
+          rows.removeWhere((existing) => existing['key'] == key);
+          rows.add(Map<String, Object?>.of(row));
+        },
+      );
+      final watcher = store.watch('k'); // its hydration is held by the gate
+      final other = store.watch('other');
+
+      store.dispose();
+
+      expect(() => watcher.value, throwsStateError);
+      expect(() => other.value, throwsStateError);
+      expect(() => store.watch('k'), throwsStateError);
+
+      rowsGate.complete(<Map<String, Object?>>[]);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        () => watcher.value,
+        throwsStateError,
+        reason: 'a late hydration never touches a released signal',
+      );
+
+      expect(await store.write('k', 1), isA<Ok<void, AppFailure>>());
+      expect(rows.single['value'], 1);
     });
   });
 
