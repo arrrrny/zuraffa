@@ -3,73 +3,7 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
 
-/// A marker-only entity, enough to parameterize [ZfaStoreAdapter].
-///
-/// `toWire` is not a member of the archetype base (it is deliberately
-/// memberless so a part generated before it keeps compiling, zorphy #1041):
-/// a part that carries a wire form declares `ZorphyBoundedWireEncodable`, and
-/// so does this probe. It carries no field, so its wire form is an empty map.
-final class _ProbeEntity
-    implements ZorphyEntityBase<Object>, ZorphyBoundedWireEncodable {
-  @override
-  Map<String, Object?> toWire({int depth = 0, int maxDepth = 64}) =>
-      const <String, Object?>{};
-}
-
-/// The descriptor stub the container keys a registered adapter by: it reads
-/// only `typeName`, and the probe entity carries no schema of its own.
-final class _ProbeDescriptor implements ZorphyEntityDescriptor<_ProbeEntity> {
-  const _ProbeDescriptor();
-
-  @override
-  String get typeName => 'Probe';
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// A store adapter that records its hydration and disposal into a shared log.
-///
-/// Only [load] and [dispose] are exercised by the bootstrap; every other
-/// member of [ZfaStoreAdapter] is forwarded to [noSuchMethod].
-final class _HydrationAdapter implements ZfaStoreAdapter<_ProbeEntity> {
-  _HydrationAdapter(
-    this._entities,
-    this._log, {
-    this.name = 'adapter',
-    this.disposeError,
-  });
-
-  final List<_ProbeEntity> _entities;
-  final List<String> _log;
-  final String name;
-  final Object? disposeError;
-  int loads = 0;
-  int disposes = 0;
-
-  @override
-  ZorphyEntityDescriptor<_ProbeEntity> get descriptor =>
-      const _ProbeDescriptor();
-
-  @override
-  Future<Result<List<_ProbeEntity>, AppFailure>> load() async {
-    loads++;
-    return Result<List<_ProbeEntity>, AppFailure>.ok(_entities);
-  }
-
-  @override
-  Future<void> dispose() async {
-    disposes++;
-    _log.add('dispose:$name');
-    final error = disposeError;
-    if (error != null) {
-      throw error;
-    }
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
+import 'support/bootstrap_probes.dart';
 
 /// A module whose start/stop outcome is scripted and whose lifecycle is
 /// recorded into a shared log.
@@ -146,7 +80,7 @@ void main() {
     ZfaSyncTransport<ZorphyEntityBase<Object?>, Object?>? sync,
   }) {
     return ZuraffaBootstrap.run(
-      descriptors: const [_ProbeDescriptor()],
+      descriptors: const [ProbeDescriptor()],
       modules: modules,
       persistence: FileWalPersistenceDescriptor(directoryPath: dir.path),
       storeAdapters: storeAdapters,
@@ -200,6 +134,7 @@ void main() {
       final result = await boot(modules: [failing]);
 
       expect(result.isErr, isTrue);
+      expect(result.errorOrNull!.message, contains('bad module config'));
       expect(failing.stops, 1);
       expect(log, ['start:throwing', 'stop:throwing']);
     });
@@ -222,6 +157,7 @@ void main() {
       final result = await boot(modules: [first, failing]);
 
       expect(result.isErr, isTrue);
+      expect(result.errorOrNull!.code, 'probe.module_refused');
       expect(first.stops, 1);
       expect(failing.stops, 1);
     });
@@ -230,8 +166,8 @@ void main() {
   group('startup failures after adapter hydration', () {
     test('every hydrated adapter is disposed before Err, in reverse order, '
         'and the storage lock is released', () async {
-      final first = _HydrationAdapter(const [], log, name: 'first');
-      final second = _HydrationAdapter(const [], log, name: 'second');
+      final first = ProbeHydrationAdapter(const [], log: log, name: 'first');
+      final second = ProbeHydrationAdapter(const [], log: log, name: 'second');
       final failing = _ProbeModule(
         'failing',
         log,
@@ -264,10 +200,10 @@ void main() {
     test(
       'a throwing adapter dispose() does not skip the other adapters',
       () async {
-        final first = _HydrationAdapter(const [], log, name: 'first');
-        final second = _HydrationAdapter(
+        final first = ProbeHydrationAdapter(const [], log: log, name: 'first');
+        final second = ProbeHydrationAdapter(
           const [],
-          log,
+          log: log,
           name: 'second',
           disposeError: Exception('dispose boom'),
         );
@@ -295,14 +231,18 @@ void main() {
   group('ZuraffaBootstrap.dispose()', () {
     test('disposes container-registered adapters, including one registered '
         'after boot, exactly once and idempotently', () async {
-      final hydrated = _HydrationAdapter(const [], log, name: 'hydrated');
+      final hydrated = ProbeHydrationAdapter(
+        const [],
+        log: log,
+        name: 'hydrated',
+      );
       final result = await boot(storeAdapters: [hydrated]);
       expect(result.isOk, isTrue, reason: result.errorOrNull?.message);
       final bootstrap = result.valueOrNull!;
 
       // Registered on the container AFTER the bootstrap composed it: only
       // `_container.dispose()` can reach it.
-      final late = _HydrationAdapter(const [], log, name: 'late');
+      final late = ProbeHydrationAdapter(const [], log: log, name: 'late');
       bootstrap.container.registerStoreAdapter(late);
 
       await bootstrap.dispose();
