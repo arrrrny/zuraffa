@@ -76,6 +76,12 @@
 # emit, so it still carried the leak and the 1s truncation; this is the
 # deliberate re-emit.
 #
+# Raised dev.56 -> dev.58 for arrrrny/zuraffa#2548: dev.57 was version-prepped
+# but never published; dev.58 is the first release carrying the self-host
+# emitter lifecycle fixes (arrrrny/zuraffa_codegen#1295, PR #1303) and raises
+# the hosted kernel floor to zuraffa_core 8.0.0-dev.58. The pin stays EXACT
+# (never a caret): adopting it is this deliberate re-emit.
+#
 # Hosted on purpose — never a path override (CI has no sibling checkouts).
 # Never a runtime dependency of anything: it exists so the release gate in
 # `test/release/self_host_byte_determinism_test.dart` has a resolver.
