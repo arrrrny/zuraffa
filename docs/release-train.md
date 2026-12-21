@@ -94,38 +94,32 @@ Sibling checkouts are read from `--dev-root`, `$DEV_ROOT` or
 
 ## The current state (2026-12-21)
 
-- **The line is skewed**: pub.dev serves `8.0.0-dev.57` for `zuraffa_core`,
-  `8.0.0-dev.56` for `zuraffa_codegen`, `8.0.0-dev.51` for `zuraffa`,
-  `zuraffa_flutter`, `zuraffa_ui`, `zuraffa_agent` and `zuraffa_ui_testing`,
-  while `zuraffa_ui` and `zuraffa_flutter` also serve a stable `7.6.1`;
-  `pub.zuzu.dev` serves `8.0.0-dev.51` for `zuraffa_browser_core`. At this
-  checkout's `8.0.0-dev.55`, `scripts/lockstep_release_gate.sh --gate parity`
-  fails on every one of the eight graded packages (measured 2026-12-21); the
-  next train publish is what re-aligns them. This is the publish-time state
-  tracked by arrrrny/zuraffa#2555.
+- **The line is skewed**: at this checkout's `8.0.0-dev.58`,
+  `scripts/lockstep_release_gate.sh --gate parity --version 8.0.0-dev.58`
+  reports `FAIL (3 of 8 package(s) off the 8.0.0-dev.58 line)`:
+  `zuraffa_ui`, `zuraffa_browser_core` and `zuraffa_ui_testing` still serve
+  `8.0.0-dev.51` on their registries (measured 2026-12-21); the next train
+  publish is what re-aligns them.
 - **The parity gate grades the whole line (issue #2555)**: `zuraffa_ui_testing`
   is a federated package published from this repository's sibling
   `zuraffa_ui` (`packages/zuraffa_ui_testing`), and it now shares that
   repository's tag namespace in the gate instead of being ungraded.
-- `zuraffa_flutter` remains a manual stop: its own `scripts/publish.sh` does
-  not exist yet (`scripts/` holds only `local_ci.sh`; tracked by
-  arrrrny/zuraffa_flutter#72, fix in review at arrrrny/zuraffa_flutter#105).
-  The `zuraffa` stop's `scripts/publish.sh` already publishes Flutter in its
-  step 6, committing the bump and pushing the `v<VERSION>` tag. Do not point
-  this stop at its own script before #105 lands (the train would exit 127
-  after earlier stops published), and once it lands the release must have
-  one owner: step 6 has to stop publishing Flutter (or this stop has to skip
-  when the version is already live) before the manifest line flips.
+- `zuraffa_flutter` owns its publish: `arrrrny/zuraffa_flutter#105` landed
+  `scripts/publish.sh` (closing arrrrny/zuraffa_flutter#72), so the stop's
+  release line is its own script. The `zuraffa` stop runs
+  `./scripts/publish.sh ${VERSION} --skip-flutter`, so one package has one
+  publisher; step 6 stays for a standalone facade release, and the flutter
+  script's `v<VERSION>` tag guard is never raced by it.
 - `zuraffa_ui` remains a manual stop (tag-triggered workflow,
   arrrrny/zuraffa#2454).
 - `zuraffa_agent` is a stop; its federated packages publish through the
   tag-triggered workflow, and no release script exists yet. Its workspace
   lockstep finding is closed (arrrrny/zuraffa_agent#335, 2026-12-20): every
-  workspace member is `8.0.0-dev.51`.
-- `zuraffa_browser_core` is a stop on `pub.zuzu.dev`. It still pins
-  `zuraffa_ui ^8.0.0-dev.49` because `pub.zuzu.dev` serves `zuraffa_ui` only
-  through `8.0.0-dev.49` (measured 2026-12-20); that pin and the re-gate are
-  tracked by arrrrny/zuraffa_browser_core#97.
+  workspace member is `8.0.0-dev.58` (measured 2026-12-21).
+- `zuraffa_browser_core` is a stop on `pub.zuzu.dev`. It pins
+  `zuraffa_ui: ^8.0.0-dev.58` (measured 2026-12-21): the `8.0.0-dev.49` ui
+  pin is gone. Its release is still the tag-triggered workflow; the
+  remainder is tracked by arrrrny/zuraffa_browser_core#107.
 - `zuraffa_browser_agent` is the last stop and a DRAFT: it composes
   `zuraffa_agent` and `zuraffa_browser_core`, so both must be live before it
   releases, and its package has no pubspec in the fleet checkout yet
@@ -135,7 +129,7 @@ Sibling checkouts are read from `--dev-root`, `$DEV_ROOT` or
   have to be published before `zik_zak` and `zuraffa_browser` resolve with zero
   `dependency_overrides`.
 
-The parity gate grades the train's published seven packages, each against the
+The parity gate grades the line's eight graded packages, each against the
 registry it publishes to (`zuraffa_browser_core` on `pub.zuzu.dev`, the rest on
 pub.dev), so a published stop cannot drift outside the gate that certifies the
 line. The draft `zuraffa_browser_agent` stop joins the gate when it publishes.

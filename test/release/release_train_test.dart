@@ -363,6 +363,30 @@ void main() {
     ]);
   });
 
+  // Issue #2567: zuraffa_flutter owns its publish now that its own
+  // scripts/publish.sh exists (arrrrny/zuraffa_flutter#105), so the facade
+  // stop must not publish it too — the flutter script hard-fails when the
+  // v<VERSION> tag already exists from the facade's step 6.
+  test('the shipped manifest gives zuraffa_flutter one owner', () {
+    final manifest = jsonDecode(
+      File('release-train.json').readAsStringSync(),
+    ) as Map<String, Object?>;
+    final byRepo = {
+      for (final stop in manifest['stops'] as List)
+        ((stop as Map<String, Object?>)['repo'] as String): stop,
+    };
+
+    expect(
+      byRepo['zuraffa_flutter']!['release'],
+      './scripts/publish.sh \${VERSION}',
+    );
+    expect(byRepo['zuraffa_flutter']!['manual'], isNull);
+    expect(
+      byRepo['zuraffa']!['release'],
+      './scripts/publish.sh \${VERSION} --skip-flutter',
+    );
+  });
+
   // The whole-line gate must certify the line the train released: a stop's
   // release command can move its checkout's pubspec, and re-reading that file
   // at the end would grade a version nobody released. ${VERSION} is expanded
