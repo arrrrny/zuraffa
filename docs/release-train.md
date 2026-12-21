@@ -109,8 +109,13 @@ Sibling checkouts are read from `--dev-root`, `$DEV_ROOT` or
   repository's tag namespace in the gate instead of being ungraded.
 - `zuraffa_flutter` remains a manual stop: its own `scripts/publish.sh` does
   not exist yet (`scripts/` holds only `local_ci.sh`; tracked by
-  arrrrny/zuraffa_flutter#72), and the `zuraffa` stop's `scripts/publish.sh`
-  already publishes Flutter in its step 6.
+  arrrrny/zuraffa_flutter#72, fix in review at arrrrny/zuraffa_flutter#105).
+  The `zuraffa` stop's `scripts/publish.sh` already publishes Flutter in its
+  step 6, committing the bump and pushing the `v<VERSION>` tag. Do not point
+  this stop at its own script before #105 lands (the train would exit 127
+  after earlier stops published), and once it lands the release must have
+  one owner: step 6 has to stop publishing Flutter (or this stop has to skip
+  when the version is already live) before the manifest line flips.
 - `zuraffa_ui` remains a manual stop (tag-triggered workflow,
   arrrrny/zuraffa#2454).
 - `zuraffa_agent` is a stop; its federated packages publish through the
