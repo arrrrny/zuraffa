@@ -980,8 +980,16 @@ for repo in "${FLEET_REPOS[@]}"; do
     for ex in "$pkg_dir"/example/pubspec.yaml "$pkg_dir"/examples/*/pubspec.yaml; do
       [ -f "$ex" ] || continue
       collect_siblings "$ex" "$repo" || true
+      # A workspace member must never carry its own xml override: the
+      # workspace root already governs the resolution, and a member override
+      # for the same package makes `dart pub get` fail with "overridden in
+      # both". The member loop above skips them; this one has to as well.
+      EX_OVERRIDE_ARGS=(--xml "$XML_OVERRIDE")
+      if is_workspace_member "$ex" "$repo_root"; then
+        EX_OVERRIDE_ARGS=()
+      fi
       python3 "$SCRIPT_DIR/fleet_pubspec_tool.py" "$ex" \
-        --version "$VERSION" --xml "$XML_OVERRIDE" \
+        --version "$VERSION" ${EX_OVERRIDE_ARGS[@]+"${EX_OVERRIDE_ARGS[@]}"} \
         ${SIBLINGS[@]+"${SIBLINGS[@]}"} \
         --constraint "${FLEET_PKG_NAMES[@]}" \
         || { echo -e "${RED}pubspec tool failed for $ex${NC}"; FAILURES=$((FAILURES+1)); repo_failed=1; }
