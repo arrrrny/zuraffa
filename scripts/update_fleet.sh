@@ -943,7 +943,17 @@ for repo in "${FLEET_REPOS[@]}"; do
   while IFS= read -r rel; do
     file="$repo_root/$rel"
     name=$(pkg_name "$file")
-    old=$(pkg_version "$file")
+    old=$(pkg_version "$file" || true)
+    # A workspace root is virtual: it carries no version, and stamping one
+    # there would invent a package the workspace does not publish. Its
+    # constraint and override rewrites still apply. (A versionless root used
+    # to abort the whole run here under `set -e`, leaving every repo after it
+    # unaligned.)
+    VERSION_ARGS=(--version "$VERSION")
+    if [ -z "$old" ]; then
+      VERSION_ARGS=()
+      echo -e "  ${YELLOW}$name: no version (workspace root) — left versionless${NC}"
+    fi
     OVERRIDE_ARGS=(--xml "$XML_OVERRIDE")
     if is_workspace_member "$file" "$repo_root"; then
       OVERRIDE_ARGS=()
@@ -958,11 +968,13 @@ for repo in "${FLEET_REPOS[@]}"; do
       OVERRIDE_ARGS+=( ${SIBLINGS[@]+"${SIBLINGS[@]}"} )
     fi
     python3 "$SCRIPT_DIR/fleet_pubspec_tool.py" "$file" \
-      --version "$VERSION" \
+      ${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"} \
       ${OVERRIDE_ARGS[@]+"${OVERRIDE_ARGS[@]}"} \
       --constraint "${FLEET_PKG_NAMES[@]}" \
       || { echo -e "${RED}pubspec tool failed for $file${NC}"; FAILURES=$((FAILURES+1)); repo_failed=1; continue; }
-    echo -e "  ${GREEN}$name: $old -> $VERSION${NC}"
+    if [ -n "$old" ]; then
+      echo -e "  ${GREEN}$name: $old -> $VERSION${NC}"
+    fi
     # README install guides and pana README hygiene at the same depth as the pubspec
     pkg_dir=$(dirname "$file")
     for readme in "$pkg_dir/README.md"; do
@@ -980,17 +992,20 @@ for repo in "${FLEET_REPOS[@]}"; do
     for ex in "$pkg_dir"/example/pubspec.yaml "$pkg_dir"/examples/*/pubspec.yaml; do
       [ -f "$ex" ] || continue
       collect_siblings "$ex" "$repo" || true
-      # A workspace member must never carry its own xml override: the
-      # workspace root already governs the resolution, and a member override
-      # for the same package makes `dart pub get` fail with "overridden in
-      # both". The member loop above skips them; this one has to as well.
+      # A workspace member must never carry its own xml override or sibling
+      # path overrides: the workspace root already governs the resolution, and
+      # a member override for the same package makes `dart pub get` fail with
+      # "overridden in both". The member loop above skips them; this one has
+      # to as well.
       EX_OVERRIDE_ARGS=(--xml "$XML_OVERRIDE")
+      EX_SIBLING_ARGS=( ${SIBLINGS[@]+"${SIBLINGS[@]}"} )
       if is_workspace_member "$ex" "$repo_root"; then
         EX_OVERRIDE_ARGS=()
+        EX_SIBLING_ARGS=()
       fi
       python3 "$SCRIPT_DIR/fleet_pubspec_tool.py" "$ex" \
         --version "$VERSION" ${EX_OVERRIDE_ARGS[@]+"${EX_OVERRIDE_ARGS[@]}"} \
-        ${SIBLINGS[@]+"${SIBLINGS[@]}"} \
+        ${EX_SIBLING_ARGS[@]+"${EX_SIBLING_ARGS[@]}"} \
         --constraint "${FLEET_PKG_NAMES[@]}" \
         || { echo -e "${RED}pubspec tool failed for $ex${NC}"; FAILURES=$((FAILURES+1)); repo_failed=1; }
     done

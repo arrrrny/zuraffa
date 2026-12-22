@@ -68,7 +68,10 @@ def insert_entry(lines, start, end, key, body_lines):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('pubspec')
-    ap.add_argument('--version', required=True)
+    # Optional: a workspace root pubspec is virtual and carries no version,
+    # and stamping one there would invent a package the workspace does not
+    # publish. Its constraint and override rewrites still apply.
+    ap.add_argument('--version', default=None)
     ap.add_argument('--constraint', nargs='+', action='extend', default=[])
     ap.add_argument('--xml', default=None)
     ap.add_argument('--sibling', action='append', default=[],
@@ -80,10 +83,11 @@ def main():
         lines = f.read().split('\n')
 
     # 1. version
-    for i, line in enumerate(lines):
-        if re.match(r'^version:', line):
-            lines[i] = f'version: {args.version}'
-            break
+    if args.version is not None:
+        for i, line in enumerate(lines):
+            if re.match(r'^version:', line):
+                lines[i] = f'version: {args.version}'
+                break
 
     # 2. fleet constraints (single-line forms only). The version pattern is
     # read from lib/semver.sh, the ONE grammar the shell tools also use, so
@@ -96,7 +100,7 @@ def main():
     if not m:
         raise SystemExit(f'cannot read SEMVER from {semver_sh}')
     semver = m.group(1)
-    for pkg in args.constraint:
+    for pkg in args.constraint if args.version is not None else []:
         pat = re.compile(
             r'^([ \t]*' + re.escape(pkg) + r':[ \t]*)\^?' + semver
             + r'[ \t]*(?P<comment>#.*)?$')
