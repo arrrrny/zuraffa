@@ -464,13 +464,29 @@ EOF2
 
 wait_resolvable() {
   local pkg="$1" ver="${2:-$VERSION}" i
-  for i in $(seq 1 300); do
+  # Two seconds per attempt. A tolerant run shortens the loop explicitly
+  # instead of paying ten minutes per dependency it is going to tolerate.
+  for i in $(seq 1 "${PUBLISH_WAIT_ATTEMPTS:-300}"); do
     if pub_has_version "$pkg" "$ver" && pub_resolvable "$pkg" "$ver"; then
       return 0
     fi
     sleep 2
   done
   echo -e "${RED}TIMEOUT waiting for $pkg $ver to be resolvable on pub.dev${NC}"
+  return 1
+}
+
+# wait_or_tolerate PKG VER -> 0 when the package resolves, and also 0 when it
+# did not but PUBLISH_TOLERATE_UNRESOLVED=1 was explicit: a whole-family
+# dev-line publish uploads every package in one pass, so a dependency the
+# hardcoded graph missed is published later in the same run and resolves at
+# the end. The default stays strict: an unresolved package fails the run.
+wait_or_tolerate() {
+  wait_resolvable "$1" "$2" && return 0
+  if [ "${PUBLISH_TOLERATE_UNRESOLVED:-0}" = "1" ]; then
+    echo -e "  ${YELLOW}unresolved $1 $2 tolerated (PUBLISH_TOLERATE_UNRESOLVED=1)${NC}"
+    return 0
+  fi
   return 1
 }
 
@@ -664,7 +680,7 @@ PY
             dep_ver=$(printf '%s' "$dep_constraint" | sed -n 's/^\^[[:space:]]*//p')
             [ -n "$dep_ver" ] || dep_ver="$PKG_VERSION"
           fi
-          wait_resolvable "$d" "$dep_ver" || { FAILED=1; break 2; }
+          wait_or_tolerate "$d" "$dep_ver" || { FAILED=1; break 2; }
         done
       fi
     fi
@@ -719,7 +735,7 @@ PY
       DEFERRED_PUBLISHED+=("$pkg@$PKG_VERSION")
     else
       echo -e "  ${YELLOW}waiting for $pkg $PKG_VERSION to be resolvable...${NC}"
-      wait_resolvable "$pkg" "$PKG_VERSION" || { FAILED=1; break; }
+      wait_or_tolerate "$pkg" "$PKG_VERSION" || { FAILED=1; break; }
       echo -e "  ${GREEN}resolvable${NC}"
     fi
   fi
@@ -732,7 +748,7 @@ if [ "$DRY_ONLY" != "1" ] && [ ${#DEFERRED_PUBLISHED[@]} -gt 0 ]; then
   for entry in "${DEFERRED_PUBLISHED[@]}"; do
     pkg="${entry%@*}"; ver="${entry##*@}"
     echo -e "  ${YELLOW}waiting for $pkg $ver (deferred)...${NC}"
-    wait_resolvable "$pkg" "$ver" || { FAILED=1; break; }
+    wait_or_tolerate "$pkg" "$ver" || { FAILED=1; break; }
     echo -e "  ${GREEN}resolvable: $pkg${NC}"
   done
 fi
