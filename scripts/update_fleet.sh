@@ -570,7 +570,7 @@ check_pubspec() {
     return $ok
   fi
   if grep -q '^dependency_overrides:' "$file"; then
-    python3 - "$file" <<'PY' || ok=1
+    python3 - "$file" "$XML_OVERRIDE" <<'PY' || ok=1
 import re, sys
 text = open(sys.argv[1]).read()
 m = re.search(r'^dependency_overrides:\s*$', text, re.M)
@@ -581,7 +581,8 @@ if m:
             break
         body_lines.append(line)
 body = '\n'.join(body_lines)
-assert re.search(r'^\s*xml\s*:\s*7\.1\.0\s*$', body, re.M), 'xml override missing/incorrect'
+pin = re.escape(sys.argv[2])
+assert re.search(r'^\s*xml\s*:\s*' + pin + r'\s*$', body, re.M), 'xml override missing/incorrect'
 PY
   else
     echo -e "  ${RED}no dependency_overrides section (xml policy) in $name${NC}"; ok=1
