@@ -304,6 +304,7 @@ final class ZuraffaBootstrap {
             effectiveContext,
           );
           if (scheduled.isErr) {
+            await scheduler.cancelAll(effectiveContext);
             throw scheduled.errorOrNull!;
           }
         }
