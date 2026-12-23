@@ -678,15 +678,11 @@ final class ZuraffaBootstrap {
           // the container or the storage lock.
         }
       }
-      final taskDrain = await taskRunner.drainAndClose(drainTimeout);
-      final supervisorDrain = await supervisor.drainAndClose(drainTimeout);
       final reactionDrain = await _container.reactionBus.drainAndClose(
         drainTimeout,
       );
-      drainTimedOut =
-          taskDrain == ZfaDrainOutcome.timedOut ||
-          supervisorDrain == ZfaDrainOutcome.timedOut ||
-          reactionDrain == ZfaDrainOutcome.timedOut;
+      final supervisorDrain = await supervisor.drainAndClose(drainTimeout);
+      final taskDrain = await taskRunner.drainAndClose(drainTimeout);
       Object? containerError;
       StackTrace? containerStack;
       try {
