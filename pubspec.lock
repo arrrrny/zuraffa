@@ -341,10 +341,10 @@ packages:
     dependency: "direct main"
     description:
       name: sqlite3
-      sha256: "8efa54b108f59226dbbadde218c7949e87ebccbe29eb9fa69d3dede486cb1e7d"
+      sha256: "6739b101e64a0e7c882e64aae4bbba985a655a59cbb0fac7d67765e29ae35e24"
       url: "https://pub.dev"
     source: hosted
-    version: "3.9.3"
+    version: "3.9.4"
   stack_trace:
     dependency: transitive
     description:
@@ -477,17 +477,17 @@ packages:
     dependency: "direct main"
     description:
       name: zorphy_annotation
-      sha256: "97ff959c32e10cd35158d3effc2abaf0598176df66635f7bf826d4736d9c1406"
+      sha256: ed47e43094b0fe5502e2ced6cf53c3ba8850f3510d26f6eb89b328b813492b7a
       url: "https://pub.dev"
     source: hosted
-    version: "3.11.1"
+    version: "3.11.2"
   zuraffa_core:
     dependency: "direct main"
     description:
       name: zuraffa_core
-      sha256: abe0944032567f3363dcf8e6c0e79ebbb8021758fd8b2069246e689415e326c8
+      sha256: "0f30b76ff0829df0612c431a32878104cde6f5cdaa231e608e208f635800b260"
       url: "https://pub.dev"
     source: hosted
-    version: "8.0.0-dev.61"
+    version: "8.0.0-dev.62"
 sdks:
   dart: ">=3.14.0 <4.0.0"

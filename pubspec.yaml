@@ -9,7 +9,7 @@ dependencies:
   http: ^1.2.0
   sqlite3: ^3.0.0
   uuid: ^4.0.0
-  zorphy_annotation: ^3.11.1
+  zorphy_annotation: ^3.11.2
   zuraffa_core: '>=8.0.0-dev.61 <9.0.0'
 dev_dependencies:
   lints: ^6.1.0

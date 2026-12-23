@@ -3076,6 +3076,7 @@ package:zuraffa/zuraffa.dart:
     idempotencyKey (method: String Function([String?]))
     memoize (method: Future<T> Function<T>({required Future<T> Function() compute, required T Function(Map<String, Object?>) fromWire, required String key, required Map<String, Object?> Function(T) toWire}))
     renewLease (method: Future<bool> Function())
+    withLeaseRenewal (method: Future<Result<R, AppFailure>> Function<R>(Future<Result<R, AppFailure>> Function(), {Duration? interval}))
   ZfaPiiRedactionPolicy (class extends Object, final, immutable):
     new (const constructor: ZfaPiiRedactionPolicy Function({Map<String, Set<String>> redactedFieldsByType = {}, Set<String> sensitiveKeyFragments = {'authorization', 'cookie', 'credential', 'password', 'passwd', 'secret', 'token', 'apikey', 'privatekey', 'session', 'email', 'phone', 'iban', 'cardnumber', 'ssn', 'passport'}}))
     redactedFieldsByType (getter: Map<String, Set<String>>)
@@ -3853,7 +3854,9 @@ package:zuraffa/zuraffa.dart:
     maxDelay (getter: Duration?)
     delayFor (method: Duration Function({required int attempt, Duration? retryAfter, required String taskId}))
   ZfaTaskRunner (class extends Object, final):
+    minLeaseRenewalInterval (static const getter: Duration = Duration(milliseconds: 10), visible for testing)
     childLeaseRenewalInterval (static method: Duration Function(Duration), visible for testing)
+    phaseLeaseRenewalInterval (static method: Duration Function(Duration), visible for testing)
     new (constructor: ZfaTaskRunner Function({ZfaConnectivityService? connectivity, Duration leaseDuration = Duration(seconds: 30), int maxPausedFlushes = 1024, required String ownerId, ZfaTaskRegistry? registry, ZfaTaskRetryPolicy retryPolicy = ZfaTaskRetryPolicy.noRetry(), required ZfaTaskStorage storage, TelemetryInstrumentation? telemetry}))
     inFlightTaskCount (getter: int, visible for testing)
     leaseDuration (getter: Duration)
@@ -4069,9 +4072,10 @@ package:zuraffa/zuraffa.dart:
     or (method: ZorphyFilter<T> Function(ZorphyFilter<T>))
     toWire (method: Map<String, Object?> Function())
   ZorphyIntent (class extends Object, final):
-    new (const constructor: ZorphyIntent Function({String discriminator = 'kind', List<Type> explicitSubTypes = [], String? name, required bool replaySafe}))
+    new (const constructor: ZorphyIntent Function({String discriminator = 'kind', List<Type> explicitSubTypes = [], List<Symbol>? identity, String? name, required bool replaySafe}))
     discriminator (getter: String)
     explicitSubTypes (getter: List<Type>)
+    identity (getter: List<Symbol>?)
     name (getter: String?)
     replaySafe (getter: bool)
   ZorphyIntentBase (class extends Object implements ZorphyPolymorphicBase, abstract, interface)
@@ -4107,7 +4111,7 @@ package:zuraffa/zuraffa.dart:
     base64Of (static method: String? Function(List<int>?))
     describe (static method: String Function(Object?))
     entityTypeOf (static method: String? Function(Map<String, Object?>))
-    enumByName (static method: E? Function<E extends Enum>(List<E>, Object?, String, List<FieldViolation>))
+    enumByName (static method: E? Function<E extends Enum>(List<E>, Object?, String, List<FieldViolation>, {ZorphyWireMode mode = ZorphyWireMode.tolerant, E? unknownValue}))
     fieldValue (static method: Object? Function(Object?, String, List<FieldViolation>))
     listDelta (static method: ListPatchDelta<E>? Function<E>(Object?, String, List<FieldViolation>, E? Function(Object?, String, List<FieldViolation>)))
     listValue (static method: List<E>? Function<E>(Object?, String, List<FieldViolation>, E? Function(Object?, String, List<FieldViolation>)))
@@ -5260,7 +5264,7 @@ package:http/src/client.dart (^1.2.0):
   Client (referenced)
 package:sqlite3/src/ffi/api.dart (^3.0.0):
   Database (referenced)
-package:zorphy_annotation/src/archetype_bases.dart (^3.11.1):
+package:zorphy_annotation/src/archetype_bases.dart (^3.11.2):
   ZorphyBoundedWireEncodable (see above)
   ZorphyEntityBase (see above)
   ZorphyIntentBase (see above)
@@ -5269,39 +5273,39 @@ package:zorphy_annotation/src/archetype_bases.dart (^3.11.1):
   ZorphyUnionBase (referenced)
   ZorphyValueBase (referenced)
   ZorphyWireEncodable (referenced)
-package:zorphy_annotation/src/archetypes.dart (^3.11.1):
+package:zorphy_annotation/src/archetypes.dart (^3.11.2):
   ZorphyEntity (see above)
   ZorphyIntent (see above)
   ZorphyState (see above)
-package:zorphy_annotation/src/boundary.dart (^3.11.1):
+package:zorphy_annotation/src/boundary.dart (^3.11.2):
   BoundaryErr (see above)
   BoundaryOk (see above)
   FieldViolation (see above)
   ZorphyBoundaryResult (see above)
-package:zorphy_annotation/src/lens.dart (^3.11.1):
+package:zorphy_annotation/src/lens.dart (^3.11.2):
   ZorphyLens (see above)
-package:zorphy_annotation/src/patch.dart (^3.11.1):
+package:zorphy_annotation/src/patch.dart (^3.11.2):
   ListPatchDelta (referenced)
   MapPatchDelta (referenced)
   PatchValue (see above)
   ZorphyPatch (see above)
-package:zorphy_annotation/src/patch_wire.dart (^3.11.1):
+package:zorphy_annotation/src/patch_wire.dart (^3.11.2):
   ZorphyPatchWire (see above)
-package:zorphy_annotation/src/query/field.dart (^3.11.1):
+package:zorphy_annotation/src/query/field.dart (^3.11.2):
   Field (referenced)
-package:zorphy_annotation/src/wire_codec_table.dart (^3.11.1):
+package:zorphy_annotation/src/wire_codec_table.dart (^3.11.2):
   ZorphyWireCodecTable (referenced)
-package:zorphy_annotation/src/zorphy_entity_descriptor.dart (^3.11.1):
+package:zorphy_annotation/src/zorphy_entity_descriptor.dart (^3.11.2):
   ZorphyEntityDescriptor (see above)
   ZorphyTypeDescriptor (referenced)
   ZorphyValueDescriptor (referenced)
-package:zorphy_annotation/src/zorphy_field.dart (^3.11.1):
+package:zorphy_annotation/src/zorphy_field.dart (^3.11.2):
   ZorphyField (referenced)
   ZorphyIndex (referenced)
-package:zorphy_annotation/src/zorphy_query_predicates.dart (^3.11.1):
+package:zorphy_annotation/src/zorphy_query_predicates.dart (^3.11.2):
   ZorphyFilter (see above)
   ZorphySort (referenced)
-package:zorphy_annotation/src/zorphy_wire_mode.dart (^3.11.1):
+package:zorphy_annotation/src/zorphy_wire_mode.dart (^3.11.2):
   ZorphyWireMode (see above)
 package:zuraffa_core/src/durable/background/in_memory_background_scheduler.dart (^8.0.0-dev.61):
   InMemoryBackgroundScheduler (see above)
