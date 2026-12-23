@@ -1,3 +1,8 @@
+## [8.0.0-dev.63] - 2026-12-23
+
+### Change
+- Release 8.0.0-dev.63
+
 ## 8.0.0-dev.63 - 2026-12-23
 
 dev.63 release: zorphy 3.11.2, zuraffa_ci 1.5.7, mutation_test 2.0.5, mutation_gate 0.18.7
