@@ -481,14 +481,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.11.1"
-  zuraffa_ci:
-    dependency: "direct dev"
-    description:
-      name: zuraffa_ci
-      sha256: b73d2142df1a57358579e57f0cb6db7e5765a96f776148fbd8428934f82c9769
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.5.5"
   zuraffa_core:
     dependency: "direct main"
     description:
