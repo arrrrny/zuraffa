@@ -21,8 +21,9 @@
 
 ## Integrations
 
-- [VM Service API Bridge](integrations/vm-service-api-bridge.md) - Auto-generated debug RPC bridge for all UseCases via `dart:developer.registerExtension`
-- [API Plugin Development & Testing](integrations/api-plugin-testing.md) - How to develop, test, and debug the VM Service API plugin across platforms
+- [VM Service API Bridge (retired)](integrations/vm-service-api-bridge.md) - Retired v7 debug RPC bridge for UseCases via `dart:developer.registerExtension`
+- [X-Ray E2E Testing](integrations/xray-e2e-testing.md) - v8 probe surface, in-process `flutter test` and live VM Service transports, and the X-Ray matchers
+- [API Plugin Development & Testing (retired)](integrations/api-plugin-testing.md) - Deprecated v7 guide; points at the v8 X-Ray E2E testing guide
 
 ---
 

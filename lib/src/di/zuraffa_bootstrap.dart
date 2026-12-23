@@ -37,6 +37,7 @@ final class ZuraffaBootstrap {
     required this.startupReport,
     required this.syncTransport,
     required this.cachePolicy,
+    required this.drainTimeout,
     required this.failureClassifier,
     required this.backgroundScheduler,
   }) : _container = container,
@@ -82,6 +83,12 @@ final class ZuraffaBootstrap {
 
   bool _disposing = false;
 
+  /// Whether the last [dispose] hit [drainTimeout] with durable
+  /// work still in flight. The storage close proceeds either
+  /// way, so a host reads this to tell a clean shutdown from a
+  /// bounded one.
+  bool drainTimedOut = false;
+
   final List<ZfaTaskResumeOutcome> startupTaskRecoveryResults;
 
   final ZfaStartupReport startupReport;
@@ -89,6 +96,8 @@ final class ZuraffaBootstrap {
   final ZfaSyncTransport<ZorphyEntityBase<Object?>, Object?>? syncTransport;
 
   final CachePolicy? cachePolicy;
+
+  final Duration drainTimeout;
 
   final ZfaFailureClassifier<AppFailure>? failureClassifier;
 
@@ -114,6 +123,8 @@ final class ZuraffaBootstrap {
     ZfaPool? recoveryPool,
     int resumeConcurrency = 4,
     Duration perTaskDeadline = const Duration(minutes: 5),
+    Duration leaseDuration = const Duration(seconds: 30),
+    Duration drainTimeout = const Duration(seconds: 10),
     ZfaContext Function()? context,
     ZfaSyncTransport<ZorphyEntityBase<Object?>, Object?>? sync,
     Future<void> Function()? closeSyncTransport,
@@ -218,6 +229,7 @@ final class ZuraffaBootstrap {
         storage: taskStorage,
         registry: taskRegistry,
         ownerId: processOwnerId,
+        leaseDuration: leaseDuration,
         connectivity: connectivity,
         telemetry: telemetry,
         retryPolicy: retryPolicy,
@@ -279,6 +291,22 @@ final class ZuraffaBootstrap {
             closeStorage,
           );
           return Err<ZuraffaBootstrap, AppFailure>(failure);
+        }
+      }
+      for (final registrar in moduleBuilder.taskRegistrars) {
+        registrar(taskRegistry, taskRunner);
+      }
+      final scheduler = backgroundScheduler;
+      if (scheduler != null) {
+        for (final schedule in moduleBuilder.backgroundSchedules) {
+          final scheduled = await scheduler.schedulePeriodic(
+            schedule,
+            effectiveContext,
+          );
+          if (scheduled.isErr) {
+            await scheduler.cancelAll(effectiveContext);
+            throw scheduled.errorOrNull!;
+          }
         }
       }
       registerTasks?.call(
@@ -432,6 +460,7 @@ final class ZuraffaBootstrap {
           startupReport: startupReport,
           syncTransport: sync,
           cachePolicy: cache,
+          drainTimeout: drainTimeout,
           failureClassifier: failureClassifier,
           backgroundScheduler: backgroundScheduler,
         ),
@@ -650,6 +679,11 @@ final class ZuraffaBootstrap {
           // the container or the storage lock.
         }
       }
+      final reactionDrain = await _container.reactionBus.drainAndClose(
+        drainTimeout,
+      );
+      final supervisorDrain = await supervisor.drainAndClose(drainTimeout);
+      final taskDrain = await taskRunner.drainAndClose(drainTimeout);
       Object? containerError;
       StackTrace? containerStack;
       try {
