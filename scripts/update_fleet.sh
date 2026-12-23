@@ -550,8 +550,12 @@ check_version_const() {
 check_pubspec() {
   local file="$1" repo_root="$2" name ver ok=0
   name=$(pkg_name "$file")
-  ver=$(pkg_version "$file")
-  [ "$ver" == "$VERSION" ] || { echo -e "  ${RED}version drift: $name $ver != $VERSION${NC}"; ok=1; }
+  # A workspace root is virtual: it carries no version, and the apply path
+  # leaves it versionless on purpose. Only a real package can drift.
+  ver=$(pkg_version "$file" || true)
+  if [ -n "$ver" ]; then
+    [ "$ver" == "$VERSION" ] || { echo -e "  ${RED}version drift: $name $ver != $VERSION${NC}"; ok=1; }
+  fi
   if grep -qE "^[[:space:]]*zuraffa:[[:space:]]*\^?${SEMVER}" "$file"; then
     grep -qE "^[[:space:]]*zuraffa:[[:space:]]*\^$(ere_escape "$VERSION")([[:space:]]|$)" "$file" || { echo -e "  ${RED}zuraffa constraint drift in $name${NC}"; ok=1; }
   fi
@@ -712,20 +716,23 @@ PY
 # governed by the root; a member must not carry its own dependency_overrides
 # (pub rejects the duplicate). Version/constraint bumps still apply.
 is_workspace_member() {
-  local file="$1" repo_root="$2" rel dir ws
-  rel="${file#"$repo_root"/}"
-  dir=$(dirname "$rel")
+  local file="$1" repo_root="$2" ws
   while IFS= read -r ws; do
+    # The member path is resolved against the WORKSPACE FILE's directory: a
+    # workspace may live below the repo root (zuraffa_agent's is at
+    # packages/), and its entries are spelled relative to it, so comparing
+    # them against a repo-root-relative path never matches.
     if python3 -c '
-import re, sys
+import os, re, sys
 text = open(sys.argv[1]).read()
 m = re.search(r"^workspace:\s*\n((?:[ \t-][^\n]*\n|[ \t]*\n)+)", text, re.M)
 if not m:
     raise SystemExit(1)
-member = sys.argv[2]
+member = os.path.relpath(os.path.dirname(os.path.abspath(sys.argv[2])),
+                         os.path.dirname(os.path.abspath(sys.argv[1])))
 entries = re.findall(r"^\s*-\s*(\S+)", m.group(1), re.M)
 raise SystemExit(0 if member in entries else 1)
-' "$ws" "$dir" 2>/dev/null; then
+' "$ws" "$file" 2>/dev/null; then
       return 0
     fi
   done < <(find "$repo_root" -maxdepth 2 -name pubspec.yaml -not -path '*/.dart_tool/*')
