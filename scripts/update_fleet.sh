@@ -893,6 +893,7 @@ refresh_committed_locks() {
 update_api_goldens() {
   local repo_root="$1" pkg_dir run_dir rel_pkg zci_path failed=0
   local -a zci_cmd
+  local golden backup old_lines new_lines
   while IFS= read -r pkg_dir; do
     if ! run_dir=$(api_golden_run_dir "$pkg_dir" "$repo_root"); then
       echo -e "${RED}  no api_summary/zci resolver for $pkg_dir/api.txt${NC}" >&2
@@ -906,10 +907,27 @@ update_api_goldens() {
     fi
     rel_pkg=$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$pkg_dir" "$run_dir")
     echo -e "  ${BLUE}api golden: ${pkg_dir#"$repo_root"/} (zci from $run_dir)${NC}"
+    golden="$pkg_dir/api.txt"
+    backup=$(mktemp)
+    cp "$golden" "$backup" 2>/dev/null || true
+    old_lines=$(wc -l < "$golden" 2>/dev/null | tr -d ' ' || true)
     if ! ( cd "$run_dir" && "${zci_cmd[@]}" api-golden write --package-path "$rel_pkg" ); then
       echo -e "${RED}  api golden regeneration failed for $rel_pkg${NC}" >&2
       failed=1
+    else
+      new_lines=$(wc -l < "$golden" 2>/dev/null | tr -d ' ' || true)
+      # A version bump never removes half a golden. That shape is a
+      # resolution accident (a stale or incomplete graph wrote a stub - the
+      # dev.60 alignment cut zuraffa_flutter's 5600-line golden to 3), and
+      # committing it reds the repo's own facade gate. A deliberate API
+      # removal is committed by hand.
+      if [ "${old_lines:-0}" -gt 20 ] && [ "${new_lines:-0}" -lt "$((old_lines / 2))" ]; then
+        cp "$backup" "$golden"
+        echo -e "${RED}  api golden shrank ${old_lines} -> ${new_lines} lines for $rel_pkg; restored and failing the repo${NC}" >&2
+        failed=1
+      fi
     fi
+    rm -f "$backup"
   done < <(api_golden_packages "$repo_root")
   return "$failed"
 }
