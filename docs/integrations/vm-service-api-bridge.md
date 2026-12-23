@@ -1,4 +1,9 @@
-# VM Service API Bridge (`ZuraffaApiBridge`)
+# VM Service API Bridge (`ZuraffaApiBridge`, retired)
+
+> **Deprecated in v8.** The `ZuraffaApiBridge`, its `GetIt` lookups and the
+> `zfa api` plugin belong to v7 and are no longer the supported way to drive a
+> running app from a test. Use [X-Ray E2E Testing](xray-e2e-testing.md)
+> instead. This page is preserved for reference.
 
 Auto-generates VM Service extensions for every registered UseCase, making them callable via WebSocket JSON-RPC at runtime. The bridge introspects GetIt registrations and exposes each UseCase as `ext.zuraffa.<domain>.<usecase>`.
 

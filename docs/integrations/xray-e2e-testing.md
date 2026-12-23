@@ -14,7 +14,6 @@ This guide replaces the retired v7 `api_plugin` workflow. See
 > | --- | --- |
 > | Probe seam `ZfaXraySeam` / `ZfaXrayProbe`, tree + diff capture (`zuraffa_ui`) | shipped |
 > | Matchers `expectXrayCoherent`, `matchesXrayUiTree` (`package:zuraffa/zuraffa_testing.dart`) | shipped |
-> | `ZuraffaAppRunner.xrayRegistrar` debug/profile attach point (`zuraffa_flutter`) | shipped |
 > | `ext.zuraffa.ui.*` action probes, `ext.zuraffa.store.seed`, `ext.zuraffa.task.waitIdle` | **pending** `arrrrny/zuraffa_flutter#110`, `arrrrny/zuraffa_codegen#1361` |
 > | Unified `ZfaE2eDriver` at `package:zuraffa_flutter/zuraffa_flutter_testing.dart` | **pending** `arrrrny/zuraffa_flutter#111`, emitted by `arrrrny/zuraffa_codegen#1431` |
 
@@ -25,8 +24,8 @@ test drove it through a Python `call_api.sh` script that opened a WebSocket and
 slept between calls.
 
 In v8 the app exposes one small probe surface, named `ext.zuraffa.<suffix>` and
-registered only in debug/profile builds. A test talks to that surface over one
-of two interchangeable transports:
+registered only in debug builds (the generated registration is assert-gated).
+A test talks to that surface over one of two interchangeable transports:
 
 - **in-process** (headless, inside `flutter test`) — read the probe seam
   directly; no VM Service is involved.
@@ -62,19 +61,21 @@ xrayExtensionOf('tree', probeToExtension);      // 'ext.zuraffa.<suffix>'
 
 ### Release safety
 
-Probes exist only in debug and profile builds. `ZfaXrayProbe` is refused by
-`ZfaXraySeam.install` in a release build, and `ZuraffaAppRunner` calls the
-registrar's `attach` / `detach` inside `!kReleaseMode`, so a release build
-folds the whole surface away.
+`ZfaXrayProbe` is debug/profile-only: `ZfaXraySeam.install` refuses it in a
+release build, so a release build folds the capture surface away. The VM
+Service extensions are narrower still: the generated `zfa_xray.dart`
+registers every `ext.zuraffa.*` handler inside an `assert`, and asserts are
+enabled only in debug builds, so the probes answer on the VM Service in debug
+builds only today.
 
 ### Answers
 
 | Probe | Answer |
 | --- | --- |
-| `ext.zuraffa.describe` | `route`, `path`, `storeTypes`, `intents`, `streams`, `ui` (bool) |
-| `ext.zuraffa.tree` | `{tree: {...}}`, or `{failure: {...}}`; only answered when `ui` is true |
+| `ext.zuraffa.describe` | `route`, `path`, `storeTypes`, `intents`, `streams`, `ui` (bool), `lastDispatchFailure` |
+| `ext.zuraffa.tree` | `{tree: <snapshot JSON>}`, or `{failure: {...}}`; the snapshot is `{enabled, root}`; only answered when `ui` is true |
 | `ext.zuraffa.query` / `dispatch` / `navigate` / `stream.*` | probe-specific JSON |
-| `ext.zuraffa.diff` | `{enabled, added, removed, changed, moved}` |
+| `ext.zuraffa.diff` | `{diff: <diff JSON>}`; the diff carries `enabled`, `added`, `removed`, `changed`, `moved`, `before`, `after` |
 | `ext.zuraffa.ui.act` / `ui.query` / `store.seed` / `task.waitIdle` | **pending** (`zuraffa_flutter#110`, `zuraffa_codegen#1361`) |
 
 ### Matchers
@@ -83,12 +84,22 @@ folds the whole surface away.
 relies on:
 
 ```dart
+import 'dart:convert';
+
 import 'package:zuraffa/zuraffa_testing.dart';
 
-expectXrayCoherent(describe, tree: tree);
+// `describe` is the decoded ext.zuraffa.describe answer and `tree` the
+// decoded ext.zuraffa.tree answer: {tree: <snapshot JSON>} or {failure: …}.
+final snapshot =
+    jsonDecode(tree['tree'] as String) as Map<String, Object?>;
+expectXrayCoherent(describe, tree: {'tree': snapshot});
 
+// Match the snapshot's root node: every expected key must exist at the
+// same level, and a node's type is `name`, not `type`.
 expect(
-  matchesXrayUiTree(tree['tree'], {'type': 'ZfaApp'}),
+  matchesXrayUiTree(snapshot, {
+    'root': {'name': 'CheckoutScreen'}, // your root node's node type
+  }),
   isTrue,
 );
 ```
@@ -102,8 +113,9 @@ incoherent answer fails with the typed `AppFailure` code
 ## Headless: in-process `flutter test`
 
 A mounted surface installs a `ZfaXrayProbe` into the process-wide
-`ZfaXraySeam`; the app's generated `zfa_xray.dart` hook implements
-`ZfaXrayHook` and forwards the winning probe's providers to
+`ZfaXraySeam`. The app's generated `zfa_xray.dart` registers a
+`ZfaXrayUiHook` through `zfaXrayRegisterUiHook`; `zuraffa_ui` supplies the
+implementation that forwards the winning probe's providers to
 `ext.zuraffa.tree` / `ext.zuraffa.diff`. A widget test can read the same seam
 without any VM Service:
 
@@ -113,6 +125,9 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zuraffa/zuraffa_testing.dart';
 import 'package:zuraffa_ui/dynamic_ui.dart';
+
+// The app's generated bridge (path is app-specific).
+import 'package:my_app/zfa_xray.dart';
 
 void main() {
   testWidgets('the mounted screen answers a coherent X-Ray tree',
@@ -124,19 +139,19 @@ void main() {
     final probe = ZfaXraySeam.activeProbe;
     expect(probe, isNotNull);
 
-    final tree = jsonDecode(probe!.treeJson()!) as Map<String, Object?>;
-    expect(tree['tree'], isA<Map>());
+    // probe.treeJson() is the snapshot itself: {enabled, root}.
+    final snapshot =
+        jsonDecode(probe!.treeJson()!) as Map<String, Object?>;
+    expect(snapshot['enabled'], isTrue);
+    expect(snapshot['root'], isA<Map>());
 
-    // The app's generated describe answer, e.g. from its zfa_xray.dart hook.
-    final describe = <String, Object?>{
-      'route': '/',
-      'path': '/',
-      'storeTypes': <String>[],
-      'intents': <String>[],
-      'streams': <String>[],
-      'ui': true,
-    };
-    expectXrayCoherent(describe, tree: tree);
+    // The app's generated describe answer (zfa_xray.dart).
+    final describe =
+        jsonDecode(zfaXrayDescribeJson()) as Map<String, Object?>;
+
+    // expectXrayCoherent reads the extension answer shape, which wraps
+    // the snapshot under `tree`.
+    expectXrayCoherent(describe, tree: {'tree': snapshot});
   });
 }
 ```
@@ -145,9 +160,11 @@ void main() {
 
 ## Live device: VM Service over WebSocket
 
-Start the app in debug or profile mode, keep the VM Service URI it prints, and
-call the probes as JSON-RPC service extensions. The main Flutter isolate is the
-one with `isSystemIsolate == false`.
+Start the app in debug mode, keep the VM Service URI it prints, and call the
+probes as JSON-RPC service extensions. `isSystemIsolate` only marks isolates
+that are *likely* system code and the isolate list order is unspecified, so
+select the isolate that actually answers `ext.zuraffa.describe` rather than the
+first non-system one.
 
 ```bash
 flutter run -d macos
@@ -161,6 +178,7 @@ package, not of this runtime facade):
 ```dart
 import 'dart:convert';
 
+import 'package:vm_service/vm_service.dart';
 import 'package:vm_service/vm_service_io.dart';
 
 Future<void> main(List<String> args) async {
@@ -173,14 +191,31 @@ Future<void> main(List<String> args) async {
   final service = await vmServiceConnectUri(ws.toString());
   try {
     final vm = await service.getVM();
-    final isolate = vm.isolates!.firstWhere(
-      (isolate) => isolate.isSystemIsolate != true,
-    );
+    // The probes live on the Flutter main isolate, but isSystemIsolate is
+    // only a hint and the list order is unspecified: keep the first
+    // non-system isolate that answers ext.zuraffa.describe.
+    String? isolateId;
+    for (final isolate in vm.isolates!) {
+      if (isolate.isSystemIsolate == true) continue;
+      try {
+        await service.callServiceExtension(
+          'ext.zuraffa.describe',
+          isolateId: isolate.id,
+        );
+        isolateId = isolate.id;
+        break;
+      } on RPCError {
+        continue;
+      }
+    }
+    if (isolateId == null) {
+      throw StateError('No isolate answers ext.zuraffa.describe');
+    }
 
     for (final probe in ['describe', 'tree', 'diff']) {
       final answer = await service.callServiceExtension(
         'ext.zuraffa.$probe',
-        isolateId: isolate.id,
+        isolateId: isolateId,
       );
       // ignore: avoid_print
       print(jsonEncode(answer.json));
@@ -204,7 +239,7 @@ import asyncio, json, websockets
 
 async def main():
     uri = 'ws://127.0.0.1:57363/nK4du51zEKA=/ws'
-    iso = 'isolates/7671355826297799'  # from getVM
+    iso = 'isolates/7671355826297799'  # the isolate answering ext.zuraffa.describe
     async with websockets.connect(uri) as ws:
         await ws.send(json.dumps({
             'jsonrpc': '2.0',
@@ -257,7 +292,8 @@ diagnostics from the probe answers, not from an opaque `TimeoutException`.
 ### `Method not found` even though the extension is registered
 
 The VM Service needs `isolateId` in every custom-extension call, and it must be
-the main isolate (not a system isolate). HTTP GET does not work for custom
+the isolate that answers `ext.zuraffa.describe` (never a system isolate; see
+the live recipe for how to find it). HTTP GET does not work for custom
 extensions; use the WebSocket JSON-RPC transport.
 
 ### The tree probe answers `null`
@@ -270,4 +306,4 @@ returns `false` (instead of retaining the probe) in a release build.
 
 Those are v7 symptoms. The v8 surface has no `GetIt` or `Hive` dependency; if
 you are still seeing them, the app is running the retired `api_plugin` bridge.
-Remove it and attach the X-Ray registrar instead.
+Remove it and install the v8 seam with `zfaXrayInstall` instead.

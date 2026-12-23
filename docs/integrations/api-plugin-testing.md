@@ -18,10 +18,11 @@
 | --- | --- |
 | `zfa api <Entity>` + generated `<entity>_api_bridge.dart` | `ext.zuraffa.*` probes fed by the X-Ray seam |
 | `ZuraffaApiBridge` + `GetIt` lookups | probe registry `ZfaXraySeam` |
-| `Hive` setup in tests | `ext.zuraffa.store.seed` (tracked by `arrrrny/zuraffa_flutter#110`) |
+| `Hive` setup in tests | `ext.zuraffa.store.seed` (**pending**, tracked by `arrrrny/zuraffa_flutter#110`) |
 | Python `call_api.sh` + `websockets` | `package:vm_service` over the VM Service WebSocket |
-| `Future.delayed` between calls | deterministic waits `ui.waitIdle`, `task.waitIdle` (tracked by `arrrrny/zuraffa_flutter#110`) |
-| ad-hoc `isolateId` discovery | `ZfaVmServiceE2eDriver.connect` (tracked by `arrrrny/zuraffa_flutter#111`) |
+| `Future.delayed` between calls | deterministic waits `ui.waitIdle`, `task.waitIdle` (**pending**, tracked by `arrrrny/zuraffa_flutter#110`) |
+| ad-hoc `isolateId` discovery | `ZfaVmServiceE2eDriver.connect` (**pending**, tracked by `arrrrny/zuraffa_flutter#111`) |
 
-The still-supported UseCase RPC bridge is documented separately in
-[vm-service-api-bridge.md](vm-service-api-bridge.md).
+The UseCase RPC bridge in [vm-service-api-bridge.md](vm-service-api-bridge.md)
+belongs to the same retired v7 surface and is preserved for reference; the
+supported v8 workflow is the X-Ray guide above.
