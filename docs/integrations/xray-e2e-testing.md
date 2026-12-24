@@ -152,6 +152,9 @@ void main() {
     expect(found, hasLength(2));
     await driver.dispatch('RefreshCheckout');
     await driver.navigate('/confirm');
+    // /confirm keeps the checkout controls (checkout.submit) in the example app;
+    // if a route replaces them, target a control that still exists or navigate
+    // after the checkout interactions.
     await driver.waitForTaskIdle(taskName: 'saveOrder');
 
     // UI plane — the extended ext.zuraffa.ui.* / store.seed / task.waitIdle
@@ -189,6 +192,7 @@ The same driver speaks the live protocol over the VM Service WebSocket.
 run. The driver owns the process for `launch` — `close()` kills it.
 
 ```dart
+import 'package:flutter_test/flutter_test.dart';
 import 'package:zuraffa_flutter/zuraffa_flutter_testing.dart';
 
 Future<void> main() async {
@@ -218,7 +222,11 @@ final driver = await ZfaVmServiceE2eDriver.connect(
 );
 ```
 
-A custom `timeout:` (default 30s) bounds the connect and each wait.
+`connect(timeout:)` (default 30s) bounds only the connection to the VM
+Service, not the waits that follow. `ui.waitFor` / `ui.waitIdle` and
+`waitForTaskIdle` carry their own per-call `timeout` (or the driver default),
+and `launch` defaults to two minutes rather than 30 seconds — configure the
+budget for the operation you intend to change.
 
 ## The unified `ZfaE2eDriver` API
 
