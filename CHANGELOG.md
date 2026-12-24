@@ -1,3 +1,8 @@
+## [8.0.0-dev.65] - 2026-12-25
+
+### Change
+- Release 8.0.0-dev.65: re-emit the facade with zuraffa_codegen 8.0.0-dev.65 against zuraffa_core 8.0.0-dev.65 (dev.65 train carrying the #1709 emitters).
+
 ## [8.0.0-dev.64] - 2026-12-24
 
 ### Change
