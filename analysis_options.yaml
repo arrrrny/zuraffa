@@ -35,7 +35,6 @@ linter:
   rules:
     avoid_dynamic_calls: true
     avoid_empty_else: true
-    avoid_null_checks_in_equality_operators: true
     avoid_relative_lib_imports: true
     avoid_renaming_method_parameters: true
     avoid_return_types_on_setters: false
