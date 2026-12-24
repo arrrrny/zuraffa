@@ -94,9 +94,18 @@
 # floor to `zuraffa_core` 8.0.0-dev.58, which this repo already resolves.
 # The committed facade is re-emitted at this pin and byte-locked by
 # `zfa self-host verify --strict`.
+# Raised dev.58 -> dev.63 for arrrrny/zuraffa#2577: dev.63 is the first
+# published release carrying zuraffa_codegen#1364 (leaseDuration forwarded to
+# ZfaTaskRunner, drainTimeout + drain/close in dispose(), module-contributed
+# task registrars and background schedules). PR #2574 re-emitted the facade
+# against that fix, but this gate still pinned dev.58, so `self-host verify
+# --strict` reported drift in lib/src/di/zuraffa_bootstrap.dart. dev.62 was
+# version-prepped but never published; dev.63 is the release that carries the
+# fix, so the pin moves to it. The committed facade is re-emitted at this pin
+# and byte-locked by `zfa self-host verify --strict`.
 name: zfa_self_host_gate
 publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen: 8.0.0-dev.58
+  zuraffa_codegen: 8.0.0-dev.63
