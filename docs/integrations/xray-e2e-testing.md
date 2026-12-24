@@ -7,15 +7,23 @@ Simulator, Android Emulator or macOS app over the VM Service.
 This guide replaces the retired v7 `api_plugin` workflow. See
 [api-plugin-testing.md](api-plugin-testing.md) for the deprecation pointer.
 
-> **Status (2026-12-23).** The v8 X-Ray stack is landing in stages. Everything
-> marked **pending** below is tracked upstream and is not runnable yet.
+> **Status (2026-12-24).** The v8 X-Ray stack is complete for E2E:
+> the unified `ZfaE2eDriver` is shipped in `package:zuraffa_flutter`
+> (`zuraffa_flutter_testing.dart`, emitted by `zuraffa_codegen#1431` with the
+> `ui.*` / `store.seed` / `task.waitIdle` probes from
+> `zuraffa_flutter#110` + `zuraffa_codegen#1361`). The facade
+> `package:zuraffa/zuraffa_testing.dart` keeps the base matchers
+> (`expectXrayCoherent`, `matchesXrayUiTree`); the extended `ext.zuraffa.*`
+> contract is validated by the `ZfaE2eDriver`, which is the supported way to
+> drive a real app. The low-level raw transports below are still available for
+> tools that want the JSON-RPC surface directly.
 >
 > | Surface | State |
 > | --- | --- |
 > | Probe seam `ZfaXraySeam` / `ZfaXrayProbe`, tree + diff capture (`zuraffa_ui`) | shipped |
-> | Matchers `expectXrayCoherent`, `matchesXrayUiTree` (`package:zuraffa/zuraffa_testing.dart`) | shipped |
-> | `ext.zuraffa.ui.*` action probes, `ext.zuraffa.store.seed`, `ext.zuraffa.task.waitIdle` | **pending** `arrrrny/zuraffa_flutter#110`, `arrrrny/zuraffa_codegen#1361` |
-> | Unified `ZfaE2eDriver` at `package:zuraffa_flutter/zuraffa_flutter_testing.dart` | **pending** `arrrrny/zuraffa_flutter#111`, emitted by `arrrrny/zuraffa_codegen#1431` |
+> | Base matchers `expectXrayCoherent`, `matchesXrayUiTree` (`package:zuraffa/zuraffa_testing.dart`) | shipped |
+> | `ext.zuraffa.ui.*` action probes, `ext.zuraffa.store.seed`, `ext.zuraffa.task.waitIdle` | shipped — driven by `ZfaE2eDriver` (`zuraffa_flutter#110`, `zuraffa_codegen#1361`) |
+> | Unified `ZfaE2eDriver` at `package:zuraffa_flutter/zuraffa_flutter_testing.dart` | shipped — emitted by `zuraffa_codegen#1431` (`zuraffa_flutter#111`) |
 
 ## The v8 model
 
@@ -33,15 +41,15 @@ A test talks to that surface over one of two interchangeable transports:
   Service WebSocket.
 
 The extension names and answer shapes are the contract; the transport is a
-detail that the unified driver will hide.
+detail that the unified driver hides.
 
 | v7 | v8 |
 | --- | --- |
 | `zfa api <Entity>` + `<entity>_api_bridge.dart` | `ext.zuraffa.*` probes fed by the X-Ray seam |
 | `ZuraffaApiBridge` + `GetIt` lookups | probe registry `ZfaXraySeam` |
-| `Hive` setup in the test | `ext.zuraffa.store.seed` (**pending**) |
-| Python `call_api.sh` + `websockets` | `package:vm_service` (or any JSON-RPC client) |
-| `Future.delayed` between calls | deterministic waits `ui.waitIdle`, `task.waitIdle` (**pending**) |
+| `Hive` setup in the test | `ext.zuraffa.store.seed` via `ZfaE2eDriver.seedStore` |
+| Python `call_api.sh` + `websockets` | `ZfaE2eDriver` (or `package:vm_service` directly) |
+| `Future.delayed` between calls | deterministic waits `ui.waitIdle` / `waitForTaskIdle` via `ZfaE2eDriver` |
 
 ## The probe contract
 
@@ -66,7 +74,7 @@ release build, so a release build folds the capture surface away. The VM
 Service extensions are narrower still: the generated `zfa_xray.dart`
 registers every `ext.zuraffa.*` handler inside an `assert`, and asserts are
 enabled only in debug builds, so the probes answer on the VM Service in debug
-builds only today.
+builds only.
 
 ### Answers
 
@@ -76,12 +84,12 @@ builds only today.
 | `ext.zuraffa.tree` | `{tree: <snapshot JSON>}`, or `{failure: {...}}`; the snapshot is `{enabled, root}`; only answered when `ui` is true |
 | `ext.zuraffa.query` / `dispatch` / `navigate` / `stream.*` | probe-specific JSON |
 | `ext.zuraffa.diff` | `{diff: <diff JSON>}`; the diff carries `enabled`, `added`, `removed`, `changed`, `moved`, `before`, `after` |
-| `ext.zuraffa.ui.act` / `ui.query` / `store.seed` / `task.waitIdle` | **pending** (`zuraffa_flutter#110`, `zuraffa_codegen#1361`) |
+| `ext.zuraffa.ui.act` / `ui.query` / `store.seed` / `task.waitIdle` | driven by `ZfaE2eDriver.ui` / `ZfaE2eDriver.seedStore` / `waitForTaskIdle` (shipped) |
 
 ### Matchers
 
-`package:zuraffa/zuraffa_testing.dart` ships the assertions every E2E test
-relies on:
+`package:zuraffa/zuraffa_testing.dart` ships the base assertions the E2E tests
+rely on. They validate the facade-level `describe` / `tree` contract:
 
 ```dart
 import 'dart:convert';
@@ -110,70 +118,163 @@ expect(
 incoherent answer fails with the typed `AppFailure` code
 `xray.describe.incoherent`, never a raw exception.
 
-## Headless: in-process `flutter test`
+The **extended** contract — the `ui.*` action probes, `store.seed` and
+`task.waitIdle` — is not in the facade matchers (they are Flutter-only and
+live in the driver, below). Use `ZfaE2eDriver` for those; use the base matchers
+when you already hold raw `describe` / `tree` answers.
 
-A mounted surface installs a `ZfaXrayProbe` into the process-wide
-`ZfaXraySeam`. The app's generated `zfa_xray.dart` registers a
-`ZfaXrayUiHook` through `zfaXrayRegisterUiHook`; `zuraffa_ui` supplies the
-implementation that forwards the winning probe's providers to
-`ext.zuraffa.tree` / `ext.zuraffa.diff`. A widget test can read the same seam
-without any VM Service:
+## Headless: in-process `flutter test` (the PR gate)
+
+The unified driver runs the same test body against an in-process backend.
+`ZfaWidgetE2eDriver` drives a mounted widget test through the app's in-process
+X-Ray seam (`probes`), so no VM Service is involved and the test runs fast in
+`flutter test`:
 
 ```dart
-import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:zuraffa/zuraffa_testing.dart';
-import 'package:zuraffa_ui/dynamic_ui.dart';
-
-// The app's generated bridge (path is app-specific).
-import 'package:my_app/zfa_xray.dart';
+import 'package:zuraffa_flutter/zuraffa_flutter_testing.dart';
 
 void main() {
-  testWidgets('the mounted screen answers a coherent X-Ray tree',
+  testWidgets('the checkout screen drives end to end in-process',
       (tester) async {
     await tester.pumpWidget(const MyApp());
     await tester.pumpAndSettle();
 
-    // The screen mounted its own probe while building; read the winner.
-    final probe = ZfaXraySeam.activeProbe;
-    expect(probe, isNotNull);
+    // `app.call` is the app's in-process seam:
+    // (String extension, [Map request]) => Future<Map<String, Object?>>.
+    final driver = ZfaWidgetE2eDriver(tester, probes: app.call);
 
-    // probe.treeJson() is the snapshot itself: {enabled, root}.
-    final snapshot =
-        jsonDecode(probe!.treeJson()!) as Map<String, Object?>;
-    expect(snapshot['enabled'], isTrue);
-    expect(snapshot['root'], isA<Map>());
+    // State/domain plane.
+    final described = await driver.describe();
+    expect(described['route'], '/checkout');
+    await driver.seedStore(products, const [aProduct, bProduct]);
+    final found = await driver.queryStore(products);
+    expect(found, hasLength(2));
+    await driver.dispatch('RefreshCheckout');
+    await driver.navigate('/confirm');
+    await driver.waitForTaskIdle(taskName: 'saveOrder');
 
-    // The app's generated describe answer (zfa_xray.dart).
-    final describe =
-        jsonDecode(zfaXrayDescribeJson()) as Map<String, Object?>;
+    // UI plane — the extended ext.zuraffa.ui.* / store.seed / task.waitIdle
+    // contract, one call per action.
+    await driver.ui.waitFor('checkout.submit');
+    expect(await driver.ui.readText('checkout.total'), isNotEmpty);
+    await driver.ui.tap('checkout.submit');
+    await driver.ui.enterText('checkout.email', 'a@b.c');
+    await driver.ui.toggle('checkout.gift');
+    await driver.ui.select('checkout.currency', 'USD');
+    await driver.ui.scrollTo('checkout.submit');
 
-    // expectXrayCoherent reads the extension answer shape, which wraps
-    // the snapshot under `tree`.
-    expectXrayCoherent(describe, tree: {'tree': snapshot});
+    final before = await driver.ui.tree();
+    await driver.ui.tap('checkout.submit');
+    final diff = await driver.ui.diff(before: before);
+    expect(diff.added, isNotEmpty); // diff carries added/removed/changed/moved
+    await driver.ui.waitIdle();
+
+    await driver.close();
   });
 }
 ```
 
-`ZfaXraySeam.reset()` in a `tearDown` clears probes between tests.
+`ZfaWidgetE2eDriver(tester, {probes, timeout})` — `probes` is the app's
+in-process seam and is required (the driver throws `ZfaE2eUnavailable` when it
+is absent). The default UI wait budget is 10s; pass `timeout:` to raise it.
+`ZfaXraySeam.reset()` in a `tearDown` clears probes between tests when you drive
+the seam directly.
 
-## Live device: VM Service over WebSocket
+## Live device: VM Service (iOS / Android / macOS)
 
-Start the app in debug mode, keep the VM Service URI it prints, and call the
-probes as JSON-RPC service extensions. `isSystemIsolate` only marks isolates
-that are *likely* system code and the isolate list order is unspecified, so
-select the isolate that actually answers `ext.zuraffa.describe` rather than the
-first non-system one.
+The same driver speaks the live protocol over the VM Service WebSocket.
+`ZfaVmServiceE2eDriver.connect` attaches to a running debug app; `launch` starts
+`flutter run`, parses the VM Service URI and attaches for a zero-setup local
+run. The driver owns the process for `launch` — `close()` kills it.
+
+```dart
+import 'package:zuraffa_flutter/zuraffa_flutter_testing.dart';
+
+Future<void> main() async {
+  // Zero-setup: starts the app and attaches.
+  final driver = await ZfaVmServiceE2eDriver.launch(
+    device: 'macos', // or 'simulator' / 'emulator'
+    onOutput: print,
+  );
+  try {
+    expect((await driver.describe())['route'], '/');
+    await driver.ui.tap('home.tap-me');
+    await driver.ui.waitIdle();
+    await driver.waitForTaskIdle();
+  } finally {
+    await driver.close(); // kills the `flutter run` it started
+  }
+}
+```
+
+To attach to an already-running debug app instead, pass the VM Service URI (the
+`http://…/token=/` printed by `flutter run`); the driver normalizes it to the
+`ws://…/ws` endpoint and auto-discovers the main Flutter isolate:
+
+```dart
+final driver = await ZfaVmServiceE2eDriver.connect(
+  Uri.parse('http://127.0.0.1:57363/nK4du51zEKA=/'),
+);
+```
+
+A custom `timeout:` (default 30s) bounds the connect and each wait.
+
+## The unified `ZfaE2eDriver` API
+
+`package:zuraffa_flutter/zuraffa_flutter_testing.dart` re-exports the driver
+and its transports. One test body runs against both backends; only the driver
+construction differs:
+
+- `ZfaWidgetE2eDriver(tester, {probes, timeout})` — in-process, for `flutter
+  test` / the PR gate.
+- `ZfaVmServiceE2eDriver.connect(uri, {timeout})` — live, to a running app.
+- `ZfaVmServiceE2eDriver.launch(...)` — live, zero-setup `flutter run`.
+
+State/domain plane (`ZfaE2eDriver`):
+
+- `describe()` — the current `ext.zuraffa.describe` answer.
+- `seedStore<T>(ZfaE2eStore<T> descriptor, Iterable<T> entities)` —
+  `ext.zuraffa.store.seed`; upserts and answers the record count.
+- `queryStore<T>(descriptor, {where, orderBy, limit, offset})` —
+  `ext.zuraffa.query` over the store.
+- `dispatch(intent, {arguments})` / `navigate(route, {pathParameters,
+  queryParameters})` — the `dispatch` / `navigate` probes.
+- `waitForTaskIdle({taskName, timeout})` — `ext.zuraffa.task.waitIdle`;
+  awaits durable quiescence instead of `Future.delayed`.
+- `close()` — releases the backend.
+
+UI plane (`ZfaE2eUi`, the `ext.zuraffa.ui.*` probes):
+
+- `tree()`, `diff({before})`, `waitFor(contractId)`, `readText(contractId)`.
+- `tap(contractId)`, `enterText(contractId, text)`, `toggle(contractId)`,
+  `select(contractId, option)`, `scrollTo(contractId)`, `waitIdle()`.
+
+A store descriptor encodes/decodes one entity type:
+
+```dart
+final ZfaE2eStore<Product> products = ZfaE2eStore<Product>(
+  name: 'Product',
+  encode: (product) => product.toWire(),
+  decode: Product.fromWire,
+);
+```
+
+## Low-level transports (JSON-RPC directly)
+
+When a tool wants the raw surface rather than the driver, call the probes as
+JSON-RPC service extensions. `isSystemIsolate` only marks isolates that are
+*likely* system code and the isolate list order is unspecified, so select the
+isolate that actually answers `ext.zuraffa.describe` rather than the first
+non-system one.
+
+Start the app in debug mode and keep the VM Service URI it prints:
 
 ```bash
 flutter run -d macos
 # A Dart VM Service on macOS is available at:
 #   http://127.0.0.1:57363/nK4du51zEKA=/
 ```
-
-A complete Dart client (`package:vm_service`, a dev dependency of the test
-package, not of this runtime facade):
 
 ```dart
 import 'dart:convert';
@@ -191,9 +292,6 @@ Future<void> main(List<String> args) async {
   final service = await vmServiceConnectUri(ws.toString());
   try {
     final vm = await service.getVM();
-    // The probes live on the Flutter main isolate, but isSystemIsolate is
-    // only a hint and the list order is unspecified: keep the first
-    // non-system isolate that answers ext.zuraffa.describe.
     String? isolateId;
     for (final isolate in vm.isolates!) {
       if (isolate.isSystemIsolate == true) continue;
@@ -226,8 +324,6 @@ Future<void> main(List<String> args) async {
 }
 ```
 
-Run it while the app is up:
-
 ```bash
 dart run tool/xray_probe.dart 'http://127.0.0.1:57363/nK4du51zEKA=/'
 ```
@@ -252,40 +348,9 @@ async def main():
 asyncio.run(main())
 ```
 
-## The unified `ZfaE2eDriver` (pending)
-
-`arrrrny/zuraffa_flutter#111` replaces the two transports above with one test
-API, emitted by `arrrrny/zuraffa_codegen#1431` into
-`package:zuraffa_flutter/zuraffa_flutter_testing.dart`. The design contract:
-
-```dart
-// The same test body runs against both backends.
-Future<void> checkoutE2e(ZfaE2eDriver driver) async {
-  await driver.seedStore(TodoDescriptor, [todo]);
-  await driver.navigate('/todos');
-  await driver.ui.waitFor('todo-list');
-  await driver.ui.tap('todo-add');
-  await driver.ui.enterText('todo-title', 'Buy milk');
-  await driver.waitForTaskIdle(taskName: 'saveTodo');
-  await driver.ui.waitIdle();
-}
-```
-
-- `ZfaWidgetE2eDriver(WidgetTester tester, ...)` — in-process, for the PR gate.
-- `ZfaVmServiceE2eDriver.connect(Uri vmServiceUri)` — live, auto-discovering the
-  main Flutter isolate from either an `http://.../` or a `ws://.../ws` URI.
-- `ZfaVmServiceE2eDriver.launch(...)` parses the VM Service URI out of
-  `flutter run -d <device>` for a zero-setup local run.
-- State/domain plane: `describe()`, `seedStore<T>(descriptor, entities)`,
-  `queryStore<T>(...)`, `dispatch(intent)`, `navigate(route)`,
-  `waitForTaskIdle({taskName, timeout})`.
-- UI plane: `ui.tree()`, `ui.diff()`, `ui.waitFor(contractId)`,
-  `ui.readText(contractId)`, `ui.tap(contractId)`, `ui.enterText(contractId,
-  text)`, `ui.toggle(contractId)`, `ui.select(contractId, option)`,
-  `ui.scrollTo(contractId)`, `ui.waitIdle()`.
-
-Until that lands, use the two transports above and expect structured
-diagnostics from the probe answers, not from an opaque `TimeoutException`.
+Expect structured diagnostics from the probe answers (typed
+`ZfaE2eUnavailable` / `ZfaE2eProtocolError` / `ZfaE2eFailure`), not from an
+opaque `TimeoutException`.
 
 ## Troubleshooting
 
@@ -294,7 +359,9 @@ diagnostics from the probe answers, not from an opaque `TimeoutException`.
 The VM Service needs `isolateId` in every custom-extension call, and it must be
 the isolate that answers `ext.zuraffa.describe` (never a system isolate; see
 the live recipe for how to find it). HTTP GET does not work for custom
-extensions; use the WebSocket JSON-RPC transport.
+extensions; use the WebSocket JSON-RPC transport. With the driver, a
+`ZfaE2eUnavailable` means the app did not answer the extension — check the probe
+is registered and the app is a debug build.
 
 ### The tree probe answers `null`
 
