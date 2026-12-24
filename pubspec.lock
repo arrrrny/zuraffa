@@ -477,10 +477,10 @@ packages:
     dependency: "direct main"
     description:
       name: zorphy_annotation
-      sha256: ed47e43094b0fe5502e2ced6cf53c3ba8850f3510d26f6eb89b328b813492b7a
+      sha256: c0abf96d0b358c27a634aefb90ba2b09cfbe6782c61467532aa18a11c884c28f
       url: "https://pub.dev"
     source: hosted
-    version: "3.11.2"
+    version: "3.11.3"
   zuraffa_core:
     dependency: "direct main"
     description:
