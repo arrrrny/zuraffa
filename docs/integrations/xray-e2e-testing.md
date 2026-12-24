@@ -140,8 +140,13 @@ void main() {
     await tester.pumpWidget(const MyApp());
     await tester.pumpAndSettle();
 
-    // `app.call` is the app's in-process seam:
+    // `app` is the application under test; `app.call` is its in-process
+    // X-Ray probe seam callback — the seam the app exposes (the
+    // `ZfaXraySeam`/`ZfaXrayProbe` it installs, answering `ext.zuraffa.*`
+    // probes) — with signature
     // (String extension, [Map request]) => Future<Map<String, Object?>>.
+    // Supply your app's probe seam as `probes`; the driver throws
+    // `ZfaE2eUnavailable` when it is absent.
     final driver = ZfaWidgetE2eDriver(tester, probes: app.call);
 
     // State/domain plane.
