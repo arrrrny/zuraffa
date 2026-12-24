@@ -307,3 +307,30 @@ returns `false` (instead of retaining the probe) in a release build.
 Those are v7 symptoms. The v8 surface has no `GetIt` or `Hive` dependency; if
 you are still seeing them, the app is running the retired `api_plugin` bridge.
 Remove it and install the v8 seam with `zfaXrayInstall` instead.
+
+---
+
+## Appendix — decision record: facade base-only narrowing (#2580)
+
+Recorded 2026-12-24 as the follow-up to PR #2578 (which carries the recipe
+rewrite and the status-table correction; in flight). This section records the
+acceptance narrowing itself; the two are complementary and this section is
+additive.
+
+- **`xray_matchers.dart` is base-only by design.** The facade matcher file is
+  generated (`zuraffa_codegen` emits only `xrayExtensionPrefix`,
+  `isXrayExtension`, `xrayExtensionOf`, `xrayExtensions`, `expectXrayCoherent`
+  and `matchesXrayUiTree`, plus a private helper) and is never hand-edited.
+  Acceptance item 1 of #2575 is accepted as **base-only matchers in the
+  facade**: the facade validates the base `ext.zuraffa.describe` /
+  `ext.zuraffa.tree` / `ext.zuraffa.ui-tree` contract, not the full extended
+  surface.
+- **The extended contract is tracked in `zuraffa_flutter`.** The extended
+  `ext.zuraffa.ui.*` action probes, `ext.zuraffa.store.seed` and
+  `ext.zuraffa.task.waitIdle` are Flutter-only and are shipped and validated
+  by `ZfaE2eDriver` (`arrrrny/zuraffa_flutter#110` and `#111`, both shipped).
+- **Facade-level extended matchers need the codegen emitter first.** If the
+  facade is ever to carry extended matchers, the `zuraffa_codegen` emitter must
+  support `ext.zuraffa.ui.*` / `store.seed` / `task.waitIdle`
+  (`arrrrny/zuraffa_codegen#1361`) before `xray_matchers.dart` is regenerated.
+- Item 2 of #2575 (docs recipes) is covered by PR #2578.
