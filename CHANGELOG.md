@@ -1,3 +1,8 @@
+## [8.0.0-dev.66] - 2026-12-25
+
+### Change
+- 8.0.0-dev.66: re-emit facade with zuraffa_codegen 8.0.0-dev.66 against zuraffa_core 8.0.0-dev.66; dev.66 train (fixes #2588/#2590/#2591, README/api.txt format, zorphy_annotation 3.11.4).
+
 ## [8.0.0-dev.65] - 2026-12-25
 
 ### Change
