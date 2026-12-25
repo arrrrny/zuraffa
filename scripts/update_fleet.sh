@@ -215,7 +215,10 @@ update_readme() {
 
 update_readme_pkg() {
   local readme="$1" pkg="$2"
-  sed_inplace "$readme" "s/^\s*${pkg}:[[:space:]]*\^${SEMVER}/${pkg}: ^$VERSION/"
+  # `[[:space:]]`, not GNU `\s`: BSD sed reads `\s` as a literal `s`, so an
+  # indented install line never matched on macOS (issue #2589). Keep the
+  # leading indentation so the YAML install snippet stays valid.
+  sed_inplace "$readme" "s/^([[:space:]]*)${pkg}:[[:space:]]*\^${SEMVER}/\1${pkg}: ^$VERSION/"
   # prose mentions like `resolving zuraffa_session 1.2.1` in install guides
   sed_inplace "$readme" "s/(${pkg})[[:space:]]+${SEMVER}([[:space:]]*$|['\`])/\1 $VERSION\2/g" 2>/dev/null || true
 }
