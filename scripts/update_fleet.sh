@@ -25,10 +25,12 @@
 #      member repo (sibling checkouts are a dev-only surface — #2097).
 #
 # Per repo it also:
-#   - regenerates every committed api.txt golden (zci api-golden write) after
-#     the version/constraint rewrite and before the commit, so the bump commit
-#     carries the goldens the new version implies; a golden that cannot be
-#     regenerated fails the repo and nothing is committed for it,
+#   - regenerates every committed api.txt golden after the version/constraint
+#     rewrite and before the commit, so the bump commit carries the goldens the
+#     new version implies: api_summary dumps through `zci api-golden write`, a
+#     repo-owned writer (tool/extract_api.dart) through its own stdout format;
+#     a golden that cannot be regenerated fails the repo and nothing is
+#     committed for it,
 #   - ensures PUBLISH.md documents the mono-version + README install-guide
 #     policy,
 #   - and (unless --no-commit) commits the result on the current branch.
@@ -806,9 +808,15 @@ collect_siblings() {
 # data: the `environment:`/`dependencies:` blocks api_summary opens it with and
 # every ` (^x.y.z)` annotation on a cross-package type. Left stale, every
 # consumer's `api` job reds on the next run. `zci api-golden` is the supported
-# writer (zuraffa_ci#70): it regenerates through api_summary and grades the API
-# contract after normalizing those lines away, so a bump-only golden is
-# distinguishable from a real API change.
+# writer for an api_summary golden (zuraffa_ci#70): it regenerates through
+# api_summary and grades the API contract after normalizing those lines away,
+# so a bump-only golden is distinguishable from a real API change.
+#
+# A repo that owns its golden writer (zuraffa_vendure's tool/extract_api.dart)
+# keeps its own format instead (issue #2588): its committed api.txt is not an
+# api_summary dump, so a `zci api-golden write` would replace it wholesale with
+# a foreign format and red the repo's own `dart run tool/extract_api.dart
+# --check` gate.
 
 declares_dep() { # DIR DEP
   grep -qE "^[[:space:]]*$2:" "$1/pubspec.yaml" 2>/dev/null \
@@ -834,6 +842,43 @@ api_golden_packages() { # REPO_ROOT -> package dirs carrying a TRACKED api.txt
     git -C "$repo_root" ls-files --error-unmatch -- "$dir/api.txt" >/dev/null 2>&1 \
       && printf '%s\n' "$repo_root/$dir"
   done < <(find_pkg_pubspecs "$repo_root" | sort -u)
+}
+
+# api_golden_is_api_summary GOLDEN -> 0 when the committed golden is an
+# api_summary dump. api_summary opens with the package's `environment:` block
+# (see the section comment above); a repo-owned golden (zuraffa_vendure's
+# tool/extract_api.dart) opens with a declaration line instead.
+api_golden_is_api_summary() {
+  [ "$(head -n 1 "$1" 2>/dev/null || true)" == "environment:" ]
+}
+
+# api_golden_repo_writer PKG_DIR -> the repo-owned golden writer, relative to
+# the package directory, when the package carries one. Its documented write
+# contract prints the surface to stdout (`dart run tool/extract_api.dart >
+# api.txt`), so the caller captures stdout into a temp file and installs it
+# only after the sanity guards pass.
+api_golden_repo_writer() {
+  local pkg_dir="$1"
+  [ -f "$pkg_dir/tool/extract_api.dart" ] || return 1
+  printf '%s\n' "tool/extract_api.dart"
+}
+
+# api_golden_accept CANDIDATE OLD_LINES -> 0 when CANDIDATE may replace the
+# committed golden. A version bump never removes half a golden: that shape is
+# a resolution accident (a stale or incomplete graph wrote a stub - the
+# dev.60 alignment cut zuraffa_flutter's 5600-line golden to 3), and
+# committing it reds the repo's own facade gate. A deliberate API removal is
+# committed by hand. An empty candidate never replaces a non-empty golden.
+api_golden_accept() {
+  local candidate="$1" old_lines="$2" new_lines
+  new_lines=$(wc -l < "$candidate" 2>/dev/null | tr -d ' ' || true)
+  if [ "${old_lines:-0}" -gt 0 ] && [ "${new_lines:-0}" -eq 0 ]; then
+    return 1
+  fi
+  if [ "${old_lines:-0}" -gt 20 ] && [ "${new_lines:-0}" -lt "$((old_lines / 2))" ]; then
+    return 1
+  fi
+  return 0
 }
 
 # api_golden_run_dir PKG_DIR REPO_ROOT -> the directory `zci api-golden` runs
@@ -893,11 +938,45 @@ refresh_committed_locks() {
 update_api_goldens() {
   local repo_root="$1" pkg_dir run_dir rel_pkg zci_path failed=0
   local -a zci_cmd
-  local golden backup old_lines new_lines
+  local golden backup candidate old_lines new_lines writer rel_dir
   while IFS= read -r pkg_dir; do
+    golden="$pkg_dir/api.txt"
+    rel_dir=$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$pkg_dir" "$repo_root")
+    backup=$(mktemp)
+    cp "$golden" "$backup" 2>/dev/null || true
+    old_lines=$(wc -l < "$golden" 2>/dev/null | tr -d ' ' || true)
+
+    # A repo that owns its golden writer keeps its own format: `zci
+    # api-golden write` emits an api_summary dump, which replaced
+    # zuraffa_vendure's extract_api golden wholesale (issue #2588). The writer
+    # prints the surface to stdout; capture it and install only a sane golden.
+    if ! api_golden_is_api_summary "$golden"; then
+      if writer=$(api_golden_repo_writer "$pkg_dir"); then
+        echo -e "  ${BLUE}api golden: $rel_dir (repo writer $writer)${NC}"
+        candidate=$(mktemp)
+        if ! ( cd "$pkg_dir" && dart run "$writer" ) > "$candidate"; then
+          echo -e "${RED}  api golden regeneration failed for $rel_dir${NC}" >&2
+          failed=1
+        elif api_golden_accept "$candidate" "$old_lines"; then
+          mv "$candidate" "$golden" || failed=1
+        else
+          new_lines=$(wc -l < "$candidate" 2>/dev/null | tr -d ' ' || true)
+          echo -e "${RED}  api golden shrank ${old_lines} -> ${new_lines} lines for $rel_dir; restored and failing the repo${NC}" >&2
+          failed=1
+        fi
+        rm -f "$candidate" "$backup"
+        continue
+      fi
+      echo -e "${RED}  api golden for $rel_dir is not api_summary format and the repo has no tool/extract_api.dart writer; refusing to overwrite it${NC}" >&2
+      failed=1
+      rm -f "$backup"
+      continue
+    fi
+
     if ! run_dir=$(api_golden_run_dir "$pkg_dir" "$repo_root"); then
       echo -e "${RED}  no api_summary/zci resolver for $pkg_dir/api.txt${NC}" >&2
       failed=1
+      rm -f "$backup"
       continue
     fi
     if zci_path=$(zci_bin); then
@@ -907,25 +986,14 @@ update_api_goldens() {
     fi
     rel_pkg=$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$pkg_dir" "$run_dir")
     echo -e "  ${BLUE}api golden: ${pkg_dir#"$repo_root"/} (zci from $run_dir)${NC}"
-    golden="$pkg_dir/api.txt"
-    backup=$(mktemp)
-    cp "$golden" "$backup" 2>/dev/null || true
-    old_lines=$(wc -l < "$golden" 2>/dev/null | tr -d ' ' || true)
     if ! ( cd "$run_dir" && "${zci_cmd[@]}" api-golden write --package-path "$rel_pkg" ); then
       echo -e "${RED}  api golden regeneration failed for $rel_pkg${NC}" >&2
       failed=1
-    else
+    elif ! api_golden_accept "$golden" "$old_lines"; then
       new_lines=$(wc -l < "$golden" 2>/dev/null | tr -d ' ' || true)
-      # A version bump never removes half a golden. That shape is a
-      # resolution accident (a stale or incomplete graph wrote a stub - the
-      # dev.60 alignment cut zuraffa_flutter's 5600-line golden to 3), and
-      # committing it reds the repo's own facade gate. A deliberate API
-      # removal is committed by hand.
-      if [ "${old_lines:-0}" -gt 20 ] && [ "${new_lines:-0}" -lt "$((old_lines / 2))" ]; then
-        cp "$backup" "$golden"
-        echo -e "${RED}  api golden shrank ${old_lines} -> ${new_lines} lines for $rel_pkg; restored and failing the repo${NC}" >&2
-        failed=1
-      fi
+      cp "$backup" "$golden"
+      echo -e "${RED}  api golden shrank ${old_lines} -> ${new_lines} lines for $rel_pkg; restored and failing the repo${NC}" >&2
+      failed=1
     fi
     rm -f "$backup"
   done < <(api_golden_packages "$repo_root")
