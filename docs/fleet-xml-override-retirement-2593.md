@@ -8,12 +8,17 @@ needed and none is re-injected here.
 
 ## Result (all 23 repos, default branch, every pubspec.yaml incl. workspace sub-packages/examples)
 
-- **17 repos fixed** (override removed, xml 7.2.0 resolves transitively,
-  `dart analyze --fatal-infos` clean, `zci manifest-check` shows no override
-  violation), fast-forward pushed to `master` per the fleet convention
-  (commits come from `scripts/update_fleet.sh`, which commits locally and asks
-  the operator to run tests and push each repository — it does not push
-  directly; the pushes recorded above for this retirement were made directly):
+- **17 repos fixed** (xml 7.2.0 override removed, xml 7.2.0 resolves
+  transitively, `dart analyze --fatal-infos` clean), fast-forward pushed to
+  `master` per the fleet convention. The removals were made by hand (surgical
+  manual edits, as the PR description says): neither
+  `scripts/update_fleet.sh` nor `scripts/fleet_pubspec_tool.py` removes an
+  override — they only write xml at their default version on mono-version
+  alignment — and `zuraffa_browser` is outside `FLEET_REPOS`, so no script
+  produced these commits; each was pushed directly rather than by that script.
+  On `zci manifest-check`: all 17 are free of the xml override, but
+  zuraffa_browser still reports its pre-existing non-xml kernel violations
+  (see below; app-exempt under `--profile app`, out of scope):
   ui 0bb35c7b, storage fb145c5, graphql ee421c2, agent 1e76ae3,
   code_editor f16a988, purchase 9bad6b3, subscriptions 33e5f52,
   notifications 0c37d05, file_picker b3e47e2, intents f9172b5,
@@ -43,8 +48,9 @@ rule):
 - zuraffa_session: 1 violation — `lib/src/v8/session_failure.dart`: banned
   symbol 'UnauthorizedFailure'.
 - zuraffa_browser: 5 violations — the committed `dependency_overrides` block
-  and the `zuzu-override-of-pubdev-package` registry rule (both app-exempt
-  under `--profile app`, and not the xml override), plus banned
+  (its non-xml `apple_translation` path pin, kept per the issue's separate
+  "plus"; app-exempt under `--profile app`, and not the xml override) and the
+  `zuzu-override-of-pubdev-package` registry rule, plus banned
   `package:get_it` symbols in `lib/src/subscription/purchase_store_wiring.dart`,
   `lib/src/app/bootstrap.dart` and `test/subscription/purchase_store_wiring_test.dart`.
 
