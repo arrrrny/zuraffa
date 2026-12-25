@@ -6,13 +6,14 @@ abandoned `minio` (xml 6.4.2 floor); the fleet's maintained fork `zuraffa_minio`
 (allows xml ^7) is what lets xml resolve to 7.2.0 naturally, so no override is
 needed and none is re-injected here.
 
-## Result (all 23 repos, default branch, every pubspec.yaml including workspace
-## sub-packages/examples)
+## Result (all 23 repos, default branch, every pubspec.yaml incl. workspace sub-packages/examples)
 
 - **17 repos fixed** (override removed, xml 7.2.0 resolves transitively,
   `dart analyze --fatal-infos` clean, `zci manifest-check` shows no override
   violation), fast-forward pushed to `master` per the fleet convention
-  (`scripts/update_fleet.sh` direct-pushes for fleet pubspec alignment):
+  (commits come from `scripts/update_fleet.sh`, which commits locally and asks
+  the operator to run tests and push each repository — it does not push
+  directly; the pushes recorded above for this retirement were made directly):
   ui 0bb35c7b, storage fb145c5, graphql ee421c2, agent 1e76ae3,
   code_editor f16a988, purchase 9bad6b3, subscriptions 33e5f52,
   notifications 0c37d05, file_picker b3e47e2, intents f9172b5,
@@ -25,15 +26,27 @@ needed and none is re-injected here.
 Definitive check: `grep` across every `pubspec.yaml` (root + sub) on `master`
 for all 23 repos returns **0** `xml: 7.2.0` override entries.
 
-## manifest-check (kernel) — zero override violations on all 23
-- 18 repos: fully clean.
-- zuraffa_ui, zuraffa_session: 1 *pre-existing, non-override* violation each
-  (flutter_test-in-production / playground lockstep) — unrelated to the xml
-  override, out of scope, not fixed (per the "do not fix unrelated code" rule).
-- zuraffa_browser: the non-xml `apple_translation` path override remains —
-  the issue explicitly lists it as a separate "plus" (kept; needed for the
-  vendored plugin; browser is an app, exempt under the `app` profile). Not the
-  xml override.
+## manifest-check (kernel) — the retired xml override is gone on all 23
+Ran `zci manifest-check --profile kernel` on every one of the 23 repos on
+2026-12-25. The committed `xml: 7.2.0` override is gone from all 23; this
+section records the real per-repo kernel result, covering all 23. 20 repos are
+fully clean: zuraffa_graphql, zuraffa_vendure, zuraffa_agent, zuraffa_auth,
+zuraffa_permissions, zuraffa_purchase, zuraffa_subscriptions,
+zuraffa_notifications, zuraffa_file_picker, zuraffa_intents, zuraffa_minio,
+zuraffa_storage, zuraffa_observability, zuraffa_dashboard, zuraffa_ffi,
+zuraffa_wasm, zuraffa_ocr, zuraffa_markdown, zuraffa_code_editor, zuraffa_tui.
+The other 3 carry pre-existing, non-xml kernel violations — unrelated to the
+xml override, out of scope, not fixed (per the "do not fix unrelated code"
+rule):
+- zuraffa_ui: 1 violation — `playground/pubspec.yaml`: workspace member
+  'playground' at '1.0.0+1' out of lockstep with '8.0.0-dev.63'.
+- zuraffa_session: 1 violation — `lib/src/v8/session_failure.dart`: banned
+  symbol 'UnauthorizedFailure'.
+- zuraffa_browser: 5 violations — the committed `dependency_overrides` block
+  and the `zuzu-override-of-pubdev-package` registry rule (both app-exempt
+  under `--profile app`, and not the xml override), plus banned
+  `package:get_it` symbols in `lib/src/subscription/purchase_store_wiring.dart`,
+  `lib/src/app/bootstrap.dart` and `test/subscription/purchase_store_wiring_test.dart`.
 
 ## Follow-up (out of scope for this issue — recommended, not done here)
 `scripts/update_fleet.sh` / `scripts/fleet_pubspec_tool.py` still inject
