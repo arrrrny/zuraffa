@@ -28,7 +28,8 @@
 #   - regenerates every committed api.txt golden after the version/constraint
 #     rewrite and before the commit, so the bump commit carries the goldens the
 #     new version implies: api_summary dumps through `zci api-golden write`, a
-#     repo-owned writer (tool/extract_api.dart) through its own stdout format;
+#     repo-owned writer (tool/extract_api.dart, scripts/api_snapshot.dart)
+#     through its own stdout format;
 #     a golden that cannot be regenerated fails the repo and nothing is
 #     committed for it,
 #   - ensures PUBLISH.md documents the mono-version + README install-guide
@@ -812,11 +813,11 @@ collect_siblings() {
 # api_summary and grades the API contract after normalizing those lines away,
 # so a bump-only golden is distinguishable from a real API change.
 #
-# A repo that owns its golden writer (zuraffa_vendure's tool/extract_api.dart)
-# keeps its own format instead (issue #2588): its committed api.txt is not an
-# api_summary dump, so a `zci api-golden write` would replace it wholesale with
-# a foreign format and red the repo's own `dart run tool/extract_api.dart
-# --check` gate.
+# A repo that owns its golden writer (zuraffa_vendure's tool/extract_api.dart,
+# zuraffa_markdown's scripts/api_snapshot.dart) keeps its own format instead
+# (issue #2588): its committed api.txt is not an api_summary dump, so a `zci
+# api-golden write` would replace it wholesale with a foreign format and red
+# the repo's own `dart run <writer> --check` gate.
 
 declares_dep() { # DIR DEP
   grep -qE "^[[:space:]]*$2:" "$1/pubspec.yaml" 2>/dev/null \
@@ -847,20 +848,27 @@ api_golden_packages() { # REPO_ROOT -> package dirs carrying a TRACKED api.txt
 # api_golden_is_api_summary GOLDEN -> 0 when the committed golden is an
 # api_summary dump. api_summary opens with the package's `environment:` block
 # (see the section comment above); a repo-owned golden (zuraffa_vendure's
-# tool/extract_api.dart) opens with a declaration line instead.
+# tool/extract_api.dart, zuraffa_markdown's scripts/api_snapshot.dart) opens
+# with a declaration line or a banner instead.
 api_golden_is_api_summary() {
   [ "$(head -n 1 "$1" 2>/dev/null || true)" == "environment:" ]
 }
 
 # api_golden_repo_writer PKG_DIR -> the repo-owned golden writer, relative to
 # the package directory, when the package carries one. Its documented write
-# contract prints the surface to stdout (`dart run tool/extract_api.dart >
-# api.txt`), so the caller captures stdout into a temp file and installs it
-# only after the sanity guards pass.
+# contract prints the surface to stdout (`dart run <writer> > api.txt`), so
+# the caller captures stdout into a temp file and installs it only after the
+# sanity guards pass. The fleet's writers: zuraffa_vendure's
+# tool/extract_api.dart and zuraffa_markdown's scripts/api_snapshot.dart.
 api_golden_repo_writer() {
-  local pkg_dir="$1"
-  [ -f "$pkg_dir/tool/extract_api.dart" ] || return 1
-  printf '%s\n' "tool/extract_api.dart"
+  local pkg_dir="$1" w
+  for w in tool/extract_api.dart scripts/api_snapshot.dart; do
+    if [ -f "$pkg_dir/$w" ]; then
+      printf '%s\n' "$w"
+      return 0
+    fi
+  done
+  return 1
 }
 
 # api_golden_accept CANDIDATE OLD_LINES -> 0 when CANDIDATE may replace the
@@ -961,13 +969,13 @@ update_api_goldens() {
           mv "$candidate" "$golden" || failed=1
         else
           new_lines=$(wc -l < "$candidate" 2>/dev/null | tr -d ' ' || true)
-          echo -e "${RED}  api golden shrank ${old_lines} -> ${new_lines} lines for $rel_dir; restored and failing the repo${NC}" >&2
+          echo -e "${RED}  api golden shrank ${old_lines} -> ${new_lines} lines for $rel_dir; kept the committed golden and failing the repo${NC}" >&2
           failed=1
         fi
         rm -f "$candidate" "$backup"
         continue
       fi
-      echo -e "${RED}  api golden for $rel_dir is not api_summary format and the repo has no tool/extract_api.dart writer; refusing to overwrite it${NC}" >&2
+      echo -e "${RED}  api golden for $rel_dir is not api_summary format and the repo has no tool/extract_api.dart or scripts/api_snapshot.dart writer; refusing to overwrite it${NC}" >&2
       failed=1
       rm -f "$backup"
       continue
