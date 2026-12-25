@@ -51,7 +51,10 @@ void main() {
     }.entries) {
       final stub = File('${bin.path}/${entry.key}')
         ..writeAsStringSync(entry.value);
-      Process.runSync('chmod', ['+x', stub.path]);
+      final chmod = Process.runSync('chmod', ['+x', stub.path]);
+      if (chmod.exitCode != 0) {
+        throw StateError('chmod +x failed for ${stub.path}: ${chmod.stderr}');
+      }
     }
   });
 
@@ -90,7 +93,7 @@ void main() {
     final readme = File('${repo.path}/README.md').readAsStringSync();
     expect(
       readme,
-      contains('  vendure: ^8.0.0-dev.64\n'),
+      contains('\n  vendure: ^8.0.0-dev.64\n'),
       reason: 'the install guide must move with the bump: $output',
     );
     expect(readme, isNot(contains('8.0.0-dev.1')), reason: output);
