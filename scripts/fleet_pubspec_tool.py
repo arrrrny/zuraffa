@@ -4,7 +4,6 @@
 Usage:
   fleet_pubspec_tool.py <pubspec.yaml> --version 7.2.0 \
       --constraint <pkgname> [...pkgname...] \
-      --xml 7.1.0 \
       [--sibling <dep>=<relpath> ...]
 
 Operations (all inside this one file, preserving comments and key order):
@@ -12,11 +11,15 @@ Operations (all inside this one file, preserving comments and key order):
   2. every single-line `<pkg>: ^<semver>` constraint for the named fleet
      packages -> `^--version` (path blocks `pkg:` + `path:` are untouched;
      semver includes the `8.0.0-dev.N` prerelease line, issue #2471)
-  3. ensure `xml: <value>` inside dependency_overrides (creating the
-     section at EOF when the pubspec has none)
-  4. ensure `dep: path: relpath` for each --sibling, INSIDE the overrides
+  3. ensure `dep: path: relpath` for each --sibling, INSIDE the overrides
      section — never appended at EOF, where the lines would parse as part
      of whatever top-level mapping follows the section.
+
+   The `dependency_overrides` section is created only for --sibling (dev-mode
+   sibling checkouts) and is stripped before any commit (issue #2097). The
+   tooling deliberately does NOT write a committed `xml` override: #2593
+   retired it (xml now resolves through zuraffa_minio), and re-adding it
+   (#2604) reds the base. See scripts/update_fleet.sh.
 
 Idempotent: running twice produces a byte-identical file.
 """
@@ -52,14 +55,6 @@ def section_keys(lines, start, end):
     return keys
 
 
-def update_xml(lines, start, end, value):
-    for i in range(start + 1, end):
-        if re.match(r'^  xml\s*:.*$', lines[i]):
-            lines[i] = f'  xml: {value}'
-            return
-    lines.insert(end, f'  xml: {value}')
-
-
 def insert_entry(lines, start, end, key, body_lines):
     """Insert `key:` + body_lines at the end of the overrides section."""
     lines[end:end] = [f'  {key}:'] + body_lines
@@ -73,7 +68,6 @@ def main():
     # publish. Its constraint and override rewrites still apply.
     ap.add_argument('--version', default=None)
     ap.add_argument('--constraint', nargs='+', action='extend', default=[])
-    ap.add_argument('--xml', default=None)
     ap.add_argument('--sibling', action='append', default=[],
                     help='dep=relative/path/to/dep/checkout')
     args = ap.parse_args()
@@ -112,21 +106,21 @@ def main():
 
     start, end = section_span(lines)
 
-    # 3+4. overrides section
-    needs_section = args.xml is not None or args.sibling
+    # 3. overrides section — only for --sibling (dev-mode sibling checkouts).
+    #    The section is stripped before any commit (issue #2097); no committed
+    #    xml override is ever written here (issue #2604 — #2593 retired it).
+    needs_section = bool(args.sibling)
     if start is None and needs_section:
         while lines and lines[-1] == '':
             lines.pop()
         lines += ['',
-                  '# Fleet dev policy: xml pinned to the latest release; sibling fleet',
-                  '# checkouts resolve not-yet-published constraints locally.',
-                  '# dependency_overrides are stripped on publish.',
+                  '# Fleet dev policy: sibling fleet checkouts resolve',
+                  '# not-yet-published constraints locally (dev mode;',
+                  '# stripped on publish).',
                   'dependency_overrides:']
         start, end = len(lines) - 1, len(lines)
 
     if start is not None:
-        if args.xml is not None:
-            update_xml(lines, start, end, args.xml)
         existing = section_keys(lines, start, end)
         for sib in args.sibling:
             dep, _, rel = sib.partition('=')
