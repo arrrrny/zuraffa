@@ -38,14 +38,17 @@
     <file>lib/src/link/in_process_zfa_link.dart</file>
     <file>lib/src/link/isolate_zfa_link.dart</file>
     <file>lib/src/link/socket_zfa_link.dart</file>
+    <file>lib/src/persistence/persistent_store_adapter/store_internals.dart</file>
   </files>
   <commands>
     <!--
       The transports are event-driven (loopback, isolate ports, loopback
-      socket), so the sweep runs the three 1:1 suites. `-j 1` keeps one suite
-      on the shared host at a time (forklift#176).
+      socket), so the sweep runs the three 1:1 suites. The #2598 split adds
+      the shared persistence internals part; its 1:1 suite is the store-bound
+      repository proof. `-j 1` keeps one suite on the shared host at a time
+      (forklift#176).
     -->
-    <command group="test" expected-return="0" timeout="180">dart test -j 1 test/link</command>
+    <command group="test" expected-return="0" timeout="300">dart test -j 1 test/link test/repository/store_bound_repository_proof_test.dart</command>
   </commands>
   <!-- failure="100": the tool itself fails the run below a 100% kill rate. -->
   <threshold failure="100">
