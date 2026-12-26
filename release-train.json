@@ -6,13 +6,17 @@
       "repo": "zuraffa_core",
       "package": "zuraffa_core",
       "dir": "${DEV_ROOT}/zuraffa_core",
-      "release": "./scripts/publish.sh ${VERSION}"
+      "release": "./scripts/publish.sh ${VERSION}",
+      "mirror_publish": "PUB_HOSTED_URL=https://pub.zuzu.dev dart pub publish --force",
+      "mirror_api": "https://pub.zuzu.dev/api/packages"
     },
     {
       "repo": "zuraffa_codegen",
       "package": "zuraffa_codegen",
       "dir": "${DEV_ROOT}/zuraffa_codegen",
-      "release": "./scripts/release.sh ${ENVIRONMENT}"
+      "release": "./scripts/release.sh ${ENVIRONMENT}",
+      "mirror_publish": "PUB_HOSTED_URL=https://pub.zuzu.dev dart pub publish --force",
+      "mirror_api": "https://pub.zuzu.dev/api/packages"
     },
     {
       "repo": "zuraffa",

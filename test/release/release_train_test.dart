@@ -340,6 +340,98 @@ void main() {
     expect(result.stdout, contains('is live'));
   });
 
+  // arrrrny/zuraffa#2607: a stop with a mirror publishes to it after the
+  // primary registry is live and waits there, before the train advances.
+  test(
+    'a stop with a mirror publishes to it after the primary and waits there',
+    () async {
+      final primaryApi = Directory('${root.path}/primary-api')..createSync();
+      final mirrorApi = Directory('${root.path}/mirror-api')..createSync();
+      for (final api in [primaryApi, mirrorApi]) {
+        File('${api.path}/zuraffa_core').writeAsStringSync(
+          jsonEncode({
+            'versions': [
+              {'version': version},
+            ],
+          }),
+        );
+      }
+      writeManifest([
+        {
+          'repo': 'zuraffa_core',
+          'package': 'zuraffa_core',
+          'dir': '\${DEV_ROOT}/zuraffa_core',
+          'release': 'printf "pubdev\\n" >> "\$TRAIN_LOG"',
+          'pub_api': 'file://${primaryApi.path}/',
+          'mirror_publish': 'printf "mirror\\n" >> "\$TRAIN_LOG"',
+          'mirror_api': 'file://${mirrorApi.path}/',
+        },
+      ]);
+
+      final result = await train(['--version', version, '--wait-seconds', '1']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(ran(), [
+        'pubdev',
+        'mirror',
+      ], reason: 'the mirror publish must follow the primary');
+      expect(result.stdout, contains('published (mirror)'));
+    },
+  );
+
+  test('a mirror publish failure halts the train after the primary', () async {
+    final mirrorApi = Directory('${root.path}/mirror-api')..createSync();
+    File('${mirrorApi.path}/zuraffa_core').writeAsStringSync(
+      jsonEncode({
+        'versions': [
+          {'version': version},
+        ],
+      }),
+    );
+    writeManifest([
+      {
+        'repo': 'zuraffa_core',
+        'package': 'zuraffa_core',
+        'dir': '\${DEV_ROOT}/zuraffa_core',
+        'release': 'printf "pubdev\\n" >> "\$TRAIN_LOG"',
+        'pub_api': 'file://${mirrorApi.path}/',
+        'mirror_publish': 'exit 7',
+        'mirror_api': 'file://${mirrorApi.path}/',
+      },
+    ]);
+
+    final result = await train(['--version', version, '--wait-seconds', '1']);
+
+    expect(result.exitCode, 1);
+    expect(ran(), [
+      'pubdev',
+    ], reason: 'the primary published, the mirror failed');
+    expect(result.stderr, contains('mirror publish exited non-zero'));
+  });
+
+  // arrrrny/zuraffa#2607: the shipped train mirrors zuraffa_core and
+  // zuraffa_codegen to pub.zuzu.dev, so the fleet registry never goes stale
+  // for the browser lane's resolution.
+  test('the shipped manifest mirrors zuraffa_core and zuraffa_codegen to pub.zuzu.dev', () {
+    final manifest = jsonDecode(
+      File('release-train.json').readAsStringSync(),
+    ) as Map<String, Object?>;
+    final byRepo = {
+      for (final stop in manifest['stops'] as List)
+        ((stop as Map<String, Object?>)['repo'] as String): stop,
+    };
+    for (final repo in ['zuraffa_core', 'zuraffa_codegen']) {
+      final stop = byRepo[repo]!;
+      expect(
+        stop['mirror_publish'],
+        isA<String>(),
+        reason: '$repo needs a mirror_publish',
+      );
+      expect(stop['mirror_publish'], contains('pub.zuzu.dev'));
+      expect(stop['mirror_api'], 'https://pub.zuzu.dev/api/packages');
+    }
+  });
+
   // Issue #2511: the manifest is the train's authority, so its shipped stop
   // order is pinned here, not only the per-stop behavior above.
   test('the shipped manifest keeps the extended train order', () {

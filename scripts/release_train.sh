@@ -183,12 +183,21 @@ for stop in stops:
     release = expand(stop.get("release"))
     manual = expand(stop.get("manual"))
     pub_api = expand(stop.get("pub_api"))
+    # Optional secondary registry (arrrrny/zuraffa#2607): a stop that also
+    # ships to a mirror publishes to it after the primary registry is live and
+    # waits there. Absent for the pub.dev-only stops, so their behavior is
+    # unchanged.
+    mirror_publish = expand(stop.get("mirror_publish"))
+    mirror_api = expand(stop.get("mirror_api"))
     if not repo or not package or not directory:
         raise SystemExit(f"release_train: stop {stop!r} needs repo, package and dir")
     if repo in seen:
         raise SystemExit(f"release_train: duplicate stop: {repo}")
     seen.add(repo)
-    for field in (repo, package, directory, release, manual, pub_api):
+    for field in (
+        repo, package, directory, release, manual, pub_api,
+        mirror_publish, mirror_api,
+    ):
         if "\0" in field or "\n" in field:
             raise SystemExit("release_train: stop fields cannot contain NUL or newline")
         out.write(field.encode() + b"\0")
@@ -202,15 +211,19 @@ PY
 FINAL_GATE="$(cat "$GATE_FILE")"
 
 REPOS=(); PACKAGES=(); DIRS=(); RELEASES=(); MANUALS=(); PUB_APIS=()
+MIRROR_PUBLISHES=(); MIRROR_APIS=()
 while IFS= read -r -d '' repo \
   && IFS= read -r -d '' package \
   && IFS= read -r -d '' dir \
   && IFS= read -r -d '' release \
   && IFS= read -r -d '' manual_field \
-  && IFS= read -r -d '' pub_api_field; do
+  && IFS= read -r -d '' pub_api_field \
+  && IFS= read -r -d '' mirror_publish_field \
+  && IFS= read -r -d '' mirror_api_field; do
   REPOS+=("$repo"); PACKAGES+=("$package"); DIRS+=("$dir")
   RELEASES+=("$release"); MANUALS+=("$manual_field")
   PUB_APIS+=("$pub_api_field")
+  MIRROR_PUBLISHES+=("$mirror_publish_field"); MIRROR_APIS+=("$mirror_api_field")
 done < "$STOPS_FILE"
 
 index_of() {
@@ -303,6 +316,9 @@ for i in "${SELECTED[@]}"; do
   if [ "$DRY_RUN" -eq 1 ]; then
     [ -n "$release" ] || manual=$((manual + 1))
     echo "    would run: ${release:-manual: ${manual_note:-no release command declared}}"
+    if [ -n "${MIRROR_PUBLISHES[$i]:-}" ]; then
+      echo "    would run (mirror): ${MIRROR_PUBLISHES[$i]}"
+    fi
     continue
   fi
 
@@ -349,6 +365,21 @@ for i in "${SELECTED[@]}"; do
     echo "    waiting for $package $VERSION on $stop_api"
     wait_for_publish "$package" "$VERSION" "$stop_api" || exit 1
     echo "    published: $package $VERSION is live"
+  fi
+
+  # Secondary registry mirror (arrrrny/zuraffa#2607): after the primary
+  # registry is live, publish the stop to its mirror and wait there. The
+  # pub.dev-only stops leave both fields empty, so their behavior is
+  # unchanged. The mirror publish runs even under --no-wait (it is a publish,
+  # not a wait); only the mirror poll is skipped under --no-wait.
+  if [ -n "${MIRROR_PUBLISHES[$i]:-}" ]; then
+    echo "    mirror: $package $VERSION via ${MIRROR_APIS[$i]:-the configured mirror}"
+    ( cd "$dir" && bash -c "${MIRROR_PUBLISHES[$i]}" ) \
+      || { echo "release_train: FAIL — $repo mirror publish exited non-zero" >&2; exit 1; }
+    if [ "$NO_WAIT" -eq 0 ] && [ -n "${MIRROR_APIS[$i]:-}" ]; then
+      wait_for_publish "$package" "$VERSION" "${MIRROR_APIS[$i]%/}" || exit 1
+      echo "    published (mirror): $package $VERSION is live"
+    fi
   fi
 done
 
