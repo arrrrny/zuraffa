@@ -380,6 +380,43 @@ void main() {
         expect(remaining, hasLength(1));
         expect(remaining.single.sku, 'sku-1');
       });
+
+      test('a persistent adapter batch flushes an upsert and a delete to durable rows', () async {
+        final adapter = FileWalStoreDataSource<Listing>(
+          newStore(),
+          Listing.descriptor,
+          rows: FileWalRows(directoryPath: dir.path),
+        );
+        addTearDown(adapter.dispose);
+
+        final seeded = listing('acme', 'sku-seed');
+        expect((await adapter.upsert(seeded)).isOk, isTrue);
+        final seedKey = Listing.descriptor.zfaPrincipalKeyOf(seeded);
+
+        // One persistent batch: upsert a new Listing and delete the seeded
+        // one. This exercises the persistent _flush path — the proof suite's
+        // only batch call so far targeted the in-memory store, so _flush
+        // mutants survived.
+        final applied = await adapter.batch((b) {
+          b.upsert<Listing>(Listing.descriptor, listing('acme', 'sku-new'));
+          b.delete<Listing>(Listing.descriptor, seedKey);
+        });
+        expect(applied.isOk, isTrue, reason: 'batch should commit and flush');
+
+        // Reload from durable rows through a fresh adapter over the same
+        // rows and assert both writes landed: the upsert present, the
+        // delete gone.
+        final reopened = FileWalStoreDataSource<Listing>(
+          newStore(),
+          Listing.descriptor,
+          rows: FileWalRows(directoryPath: dir.path),
+        );
+        addTearDown(reopened.dispose);
+        final loaded = (await reopened.load()).valueOrNull!;
+        expect(loaded, hasLength(1));
+        expect(loaded.single.sku, 'sku-new');
+        expect(loaded.map((e) => e.sku), isNot(contains('sku-seed')));
+      });
     });
   });
 
