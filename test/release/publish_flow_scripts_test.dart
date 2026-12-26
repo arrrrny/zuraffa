@@ -381,11 +381,8 @@ void main() {
               'zuraffa is exempt from the fleet xml override policy: '
               'its pubspec.yaml is generator output',
         );
-        expect(
-          File('${devRoot.path}/zuraffa_ui/pubspec.yaml').readAsStringSync(),
-          contains('xml: 7.1.0'),
-          reason: 'every other fleet package keeps the xml override',
-        );
+        // Note: the zuraffa_ui override assertion moved to the #2604 group
+        // below — alignment must not re-add a committed override to it.
         // Assert the WHOLE line: `contains('zuraffa: ^8.0.0-dev.44')` is also
         // true for the truncated `zuraffa: ^8.0.0-dev.44-dev.40`.
         final readme = File('${devRoot.path}/zuraffa/README.md')
@@ -396,13 +393,14 @@ void main() {
     );
   });
 
-  group('scripts/update_fleet.sh xml policy exemptions', () {
-    test(
-      'alignment writes no xml override into zuraffa_flutter, others keep it',
-      () async {
-        // Issue #2490: a normal alignment run must not re-add the xml override
-        // to zuraffa_flutter (its zero-override smoke gate refuses it), while
-        // every other fleet package keeps the xml policy.
+  group(
+    'scripts/update_fleet.sh does not write a committed override (#2604)',
+    () {
+      test('alignment leaves every fleet package override-free', () async {
+        // Issue #2604: a normal alignment run must not re-add the xml override
+        // to zuraffa_flutter (its zero-override smoke gate refuses it, #2490)
+        // NOR to any other package (#2593 retired the xml override). No
+        // package may carry a committed dependency_overrides afterwards.
         final devRoot = emptyDevRoot();
         File('${devRoot.path}/zuraffa/pubspec.yaml')
           ..createSync(recursive: true)
@@ -413,11 +411,13 @@ void main() {
             'name: zuraffa_flutter\nversion: 8.0.0-dev.44\n'
             'dependencies:\n  zuraffa: ^8.0.0-dev.44\n',
           );
+        // No fleet cross-dep on zuraffa_ui, so no sibling path override is
+        // generated — the assertion is about the xml policy, not stripping.
         File('${devRoot.path}/zuraffa_ui/pubspec.yaml')
           ..createSync(recursive: true)
           ..writeAsStringSync(
             'name: zuraffa_ui\nversion: 8.0.0-dev.44\n'
-            'dependencies:\n  zuraffa: ^8.0.0-dev.44\n',
+            'dependencies:\n  http: ^1.0.0\n',
           );
 
         final result = await Process.run(
@@ -438,10 +438,157 @@ void main() {
           isNot(matches(RegExp(r'^dependency_overrides:', multiLine: true))),
           reason: 'zuraffa_flutter must stay override-free (#2490): $output',
         );
+        final ui = File('${devRoot.path}/zuraffa_ui/pubspec.yaml')
+            .readAsStringSync();
         expect(
-          File('${devRoot.path}/zuraffa_ui/pubspec.yaml').readAsStringSync(),
-          contains('xml: 7.1.0'),
-          reason: 'every other fleet package keeps the xml override: $output',
+          ui,
+          isNot(contains('dependency_overrides')),
+          reason:
+              'alignment must not re-add a committed dependency_overrides '
+              'to any package (#2604): $output',
+        );
+      });
+    },
+  );
+
+  group(
+    'scripts/update_fleet.sh does not re-add a committed override (#2604)',
+    () {
+      test(
+        'alignment leaves a clean package free of dependency_overrides',
+        () async {
+          // Issue #2604: the mono-version refresh re-added the committed
+          // `dependency_overrides: xml: 7.2.0` entry that #2593 removed, and
+          // left an empty block in the example. A clean package (post-#2593
+          // state) must stay clean — the tooling must not re-add a committed
+          // override. zuraffa_ui has no fleet cross-deps, so no sibling path
+          // override is generated; only the xml policy could add a section.
+          final devRoot = emptyDevRoot();
+          // The tool requires the core zuraffa checkout to exist under the dev
+          // root; it is exempt from the override policy. zuraffa_ui is the
+          // non-exempt package under test and has no fleet cross-deps, so no
+          // sibling path override is generated — only the xml policy could add
+          // a dependency_overrides section.
+          File('${devRoot.path}/zuraffa/pubspec.yaml')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('name: zuraffa\nversion: 8.0.0-dev.40\n');
+          File('${devRoot.path}/zuraffa_ui/pubspec.yaml')
+            ..createSync(recursive: true)
+            ..writeAsStringSync(
+              'name: zuraffa_ui\nversion: 8.0.0-dev.40\n'
+              'dependencies:\n  http: ^1.0.0\n',
+            );
+
+          final result = await Process.run(
+            'bash',
+            ['scripts/update_fleet.sh', '8.0.0-dev.44', '--no-commit'],
+            workingDirectory: Directory.current.path,
+            environment: childEnv(devRoot: devRoot.path),
+          );
+          final output = '${result.stdout}${result.stderr}';
+          expect(result.exitCode, 0, reason: output);
+
+          final pubspec = File('${devRoot.path}/zuraffa_ui/pubspec.yaml')
+              .readAsStringSync();
+          expect(
+            pubspec,
+            isNot(contains('dependency_overrides')),
+            reason:
+                'alignment must not re-add a committed dependency_overrides '
+                '(#2604): $output',
+          );
+          expect(
+            pubspec,
+            isNot(contains('xml:')),
+            reason:
+                'the xml override is the #2593 removal; the tooling must not '
+                're-add it (#2604): $output',
+          );
+        },
+      );
+    },
+  );
+
+  group('update_fleet.sh commit gate (#2604)', () {
+    test(
+      'refuses to commit a repo with a surviving dependency_overrides',
+      () async {
+        // Issue #2604: the strip removes sibling path overrides but not a
+        // pre-existing xml override, so the commit gate must refuse to commit
+        // that repo instead of landing a red base.
+        final devRoot = emptyDevRoot();
+
+        void gitInitCommit(String path) {
+          Process.runSync('git', ['init', '-q'], workingDirectory: path);
+          // Persist the identity locally so the tool's own commit works (the
+          // tool does not pass -c, and an unset identity aborts its commit).
+          Process.runSync('git', [
+            'config',
+            'user.name',
+            't',
+          ], workingDirectory: path);
+          Process.runSync('git', [
+            'config',
+            'user.email',
+            't@t',
+          ], workingDirectory: path);
+          Process.runSync('git', ['add', '-A'], workingDirectory: path);
+          Process.runSync('git', [
+            'commit',
+            '-qm',
+            'base',
+          ], workingDirectory: path);
+        }
+
+        File('${devRoot.path}/zuraffa/pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('name: zuraffa\nversion: 8.0.0-dev.40\n');
+        File('${devRoot.path}/zuraffa_ui/pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            'name: zuraffa_ui\nversion: 8.0.0-dev.40\n'
+            'dependencies:\n  zuraffa: ^8.0.0-dev.40\n'
+            'dependency_overrides:\n  xml: 7.1.0\n',
+          );
+        gitInitCommit('${devRoot.path}/zuraffa');
+        gitInitCommit('${devRoot.path}/zuraffa_ui');
+
+        final result = await Process.run(
+          'bash',
+          ['scripts/update_fleet.sh', '8.0.0-dev.44'],
+          workingDirectory: Directory.current.path,
+          environment: childEnv(devRoot: devRoot.path),
+        );
+        final output = '${result.stdout}${result.stderr}';
+
+        // zuraffa_ui's xml override is not a sibling path, so it survives the
+        // strip; the gate must refuse its commit (no new commit beyond base).
+        // Inline async Process.run, stdout interpolated to a String before
+        // counting — this file's analyzer reads a chained Process result as
+        // dynamic, so keep it to the pattern the rest of the file uses clean.
+        final uiLog = await Process.run('git', [
+          'log',
+          '--oneline',
+        ], workingDirectory: '${devRoot.path}/zuraffa_ui');
+        final uiLogOut = '${uiLog.stdout}';
+        expect(
+          uiLogOut.trim().split('\n').length,
+          1,
+          reason:
+              'zuraffa_ui must not be committed with a surviving '
+              'dependency_overrides (#2604 gate): $output',
+        );
+        expect(output, contains('#2604'), reason: output);
+        // The gate is not over-blocking: the clean zuraffa repo still commits.
+        final coreLog = await Process.run('git', [
+          'log',
+          '--oneline',
+        ], workingDirectory: '${devRoot.path}/zuraffa');
+        final coreLogOut = '${coreLog.stdout}';
+        expect(
+          coreLogOut.trim().split('\n').length,
+          greaterThan(1),
+          reason: 'zuraffa (clean) should still commit: $output',
         );
       },
     );
@@ -455,13 +602,15 @@ void main() {
     Directory repo(String name) =>
         Directory('${devRoot.path}/$name')..createSync(recursive: true);
 
+    // A clean pubspec carries NO dependency_overrides — #2593 retired the
+    // xml override and #2604 forbids re-adding it, so "clean" means
+    // override-free (a committed section is drift under the new policy).
     File cleanPubspec(String path, {String? constraint}) =>
         File('$path/pubspec.yaml')
           ..createSync(recursive: true)
           ..writeAsStringSync(
             'name: zuraffa\nversion: 8.0.0-dev.44\n'
-            'dependencies:\n  zuraffa: ${constraint ?? '^8.0.0-dev.44'}\n'
-            'dependency_overrides:\n  xml: 7.1.0\n',
+            'dependencies:\n  zuraffa: ${constraint ?? '^8.0.0-dev.44'}\n',
           );
 
     Future<ProcessResult> runCheck() => Process.run(
@@ -525,7 +674,7 @@ void main() {
       expect(output, contains('zuraffa constraint drift'), reason: output);
     });
 
-    test('exempts zuraffa itself from the xml override policy', () async {
+    test('exempts zuraffa itself from the committed-override ban', () async {
       final root = repo('zuraffa');
       File('${root.path}/pubspec.yaml')
         ..createSync(recursive: true)
@@ -540,11 +689,10 @@ void main() {
       expect(output, contains('check clean'), reason: output);
     });
 
-    test('exempts zuraffa_flutter from the xml override policy', () async {
+    test('exempts zuraffa_flutter from the committed-override ban', () async {
       // Issue #2490: zuraffa_flutter's zero-override consumer smoke gate
       // (tools/flutter_smoke_gate.sh) refuses ANY dependency_overrides in the
-      // repo pubspec, so the fleet alignment must not demand the xml policy
-      // override there.
+      // repo pubspec, so the fleet alignment must not require one there.
       final root = repo('zuraffa_flutter');
       File('${root.path}/pubspec.yaml')
         ..createSync(recursive: true)
@@ -559,7 +707,27 @@ void main() {
       expect(output, contains('check clean'), reason: output);
     });
 
-    test('still requires the xml override on other fleet packages', () async {
+    test('rejects a re-added xml override on other fleet packages', () async {
+      final root = repo('zuraffa_ui');
+      File('${root.path}/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          'name: zuraffa_ui\nversion: 8.0.0-dev.44\n'
+          'dependencies:\n  zuraffa: ^8.0.0-dev.44\n'
+          'dependency_overrides:\n  xml: 7.1.0\n',
+        );
+
+      final result = await runCheck();
+      final output = '${result.stdout}${result.stderr}';
+      expect(result.exitCode, isNot(0), reason: output);
+      expect(
+        output,
+        contains('committed dependency_overrides'),
+        reason: output,
+      );
+    });
+
+    test('accepts a clean non-exempt package with no overrides', () async {
       final root = repo('zuraffa_ui');
       File('${root.path}/pubspec.yaml')
         ..createSync(recursive: true)
@@ -570,12 +738,8 @@ void main() {
 
       final result = await runCheck();
       final output = '${result.stdout}${result.stderr}';
-      expect(result.exitCode, isNot(0), reason: output);
-      expect(
-        output,
-        contains('no dependency_overrides section (xml policy)'),
-        reason: output,
-      );
+      expect(result.exitCode, 0, reason: output);
+      expect(output, contains('check clean'), reason: output);
     });
   });
 }

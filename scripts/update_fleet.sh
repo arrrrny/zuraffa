@@ -13,11 +13,14 @@
 #   1. sets `version:` to the target,
 #   2. rewrites any single-line `zuraffa: ^x.y.z` dependency to ^target
 #      (path blocks `zuraffa:\n    path:` are dev-mode and left alone),
-#   3. ensures `dependency_overrides: xml: 7.1.0` (fleet-wide xml policy) —
-#      except on zuraffa itself, whose pubspec.yaml is GENERATOR OUTPUT and
-#      whose xml override is drift `zfa self-host verify --strict` reports,
-#      and on zuraffa_flutter, whose zero-override consumer smoke gate
-#      (tools/flutter_smoke_gate.sh) refuses any dependency_overrides,
+#   3. does NOT write a committed `dependency_overrides` entry — #2593
+#      retired the `xml` override (xml resolves through zuraffa_minio) and
+#      #2604 forbids re-adding it; sibling `path:` overrides are dev-only and
+#      stripped before commit (issue #2097). Exceptions: zuraffa itself,
+#      whose pubspec.yaml is GENERATOR OUTPUT and whose override is drift
+#      `zfa self-host verify --strict` reports, and zuraffa_flutter, whose
+#      zero-override consumer smoke gate (tools/flutter_smoke_gate.sh)
+#      refuses any dependency_overrides,
 #   4. rewrites stale version constraints in README.md install guides
 #      (`zuraffa: ^old` and `<package>: ^old` install lines),
 #   5. prepends a CHANGELOG.md entry for the target version,
@@ -54,7 +57,6 @@ GREEN='\033[0;32m'; BLUE='\033[0;34m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC
 
 DEV_ROOT="${ZURAFFA_DEV_ROOT:-$HOME/Developer}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-XML_OVERRIDE="${ZURAFFA_XML_OVERRIDE:-7.1.0}"
 
 # Semver as pub accepts it, defined once in lib/semver.sh and shared with
 # release.sh and fleet_pubspec_tool.py. The v8 line is `8.0.0-dev.N`, so an
@@ -238,7 +240,7 @@ ensure_changelog() {
       if [ -n "$msg" ]; then
         printf '## %s - %s\n\n%s\n\n' "$VERSION" "$CURRENT_DATE" "$msg"
       else
-        printf '## %s - %s\n\n- Mono-version fleet alignment to %s; internal dependencies refreshed; xml override %s.\n\n' "$VERSION" "$CURRENT_DATE" "$VERSION" "$XML_OVERRIDE"
+        printf '## %s - %s\n\n- Mono-version fleet alignment to %s; internal dependencies refreshed.\n\n' "$VERSION" "$CURRENT_DATE" "$VERSION"
       fi
       cat "$file"
     } > "$tmp"
@@ -572,32 +574,38 @@ check_pubspec() {
   # still drift. Check mode used to be blind here — it `continue`d before
   # the strip and `check_pubspec` only asserted the `xml:` line.
   check_outside_overrides "$file" "$repo_root" || ok=1
-  # xml override presence — workspace MEMBERS are exempt: a pub workspace
-  # shares one resolution governed by the root, and pub rejects a member
-  # that overrides the same package its root overrides. zuraffa itself and
-  # zuraffa_flutter are exempt too (see xml_policy_exempt).
+  # No committed dependency_overrides — #2593 retired the xml override and
+  # #2604 made re-adding it (or leaving any block) a defect; the manifest
+  # check bans the key and the dashboard blueprint test asserts it. The
+  # tooling writes no xml override and strips sibling paths before commit,
+  # so a committed section here is drift. workspace MEMBERS are exempt: a
+  # pub workspace shares one resolution governed by the root, and pub rejects
+  # a member that overrides the same package its root overrides. zuraffa
+  # itself and zuraffa_flutter are exempt too (see xml_policy_exempt).
   if xml_policy_exempt "$name" || is_workspace_member "$file" "$repo_root"; then
     return $ok
   fi
   if grep -q '^dependency_overrides:' "$file"; then
-    python3 - "$file" "$XML_OVERRIDE" <<'PY' || ok=1
-import re, sys
-text = open(sys.argv[1]).read()
-m = re.search(r'^dependency_overrides:\s*$', text, re.M)
-body_lines = []
-if m:
-    for line in text[m.end():].split('\n'):
-        if line and not line.startswith((' ', '\t', '#')):
-            break
-        body_lines.append(line)
-body = '\n'.join(body_lines)
-pin = re.escape(sys.argv[2])
-assert re.search(r'^\s*xml\s*:\s*' + pin + r'\s*$', body, re.M), 'xml override missing/incorrect'
-PY
-  else
-    echo -e "  ${RED}no dependency_overrides section (xml policy) in $name${NC}"; ok=1
+    echo -e "  ${RED}committed dependency_overrides in $name — overrides are banned (#2593/#2604); remove it${NC}"; ok=1
   fi
   return $ok
+}
+
+# check_no_committed_overrides FILE — the #2604 commit gate (apply mode).
+# After the sibling-path strip, a committed manifest must not carry a
+# dependency_overrides entry at all: #2593 retired the xml override and
+# #2604 forbids re-adding it, and the manifest check bans the key. The
+# tooling writes no xml override and strips outside-repo paths, so any
+# survivor here (an xml override or an in-repo path override) is a defect
+# — fail the repo instead of committing a red base.
+check_no_committed_overrides() {
+  # BRE grep has no `?` quantifier — match the key plainly (the strip has
+  # already dropped empty sections, so any key here has a real entry).
+  grep -q '^dependency_overrides:' "$1" && {
+    echo -e "${RED}  $1: committed dependency_overrides must not survive the strip (#2604)${NC}" >&2
+    return 1
+  }
+  return 0
 }
 
 check_readme() {
@@ -625,7 +633,7 @@ check_readme() {
 
 # --- main ---------------------------------------------------------------------
 
-echo -e "${BLUE}=== zuraffa fleet update: target $VERSION (xml override $XML_OVERRIDE) ===${NC}"
+echo -e "${BLUE}=== zuraffa fleet update: target $VERSION (no committed overrides) ===${NC}"
 
 [ "$MODE" == "check" ] || [ -d "$DEV_ROOT/zuraffa" ] || { echo -e "${RED}$DEV_ROOT/zuraffa not found${NC}"; exit 1; }
 
@@ -1059,16 +1067,13 @@ for repo in "${FLEET_REPOS[@]}"; do
       VERSION_ARGS=()
       echo -e "  ${YELLOW}$name: no version (workspace root) — left versionless${NC}"
     fi
-    OVERRIDE_ARGS=(--xml "$XML_OVERRIDE")
-    if is_workspace_member "$file" "$repo_root"; then
-      OVERRIDE_ARGS=()
-    else
-      # zuraffa/pubspec.yaml is GENERATOR OUTPUT (AGENTS.md) and
-      # zuraffa_flutter's smoke gate refuses overrides: neither gets the xml
-      # policy (check mode skips them the same way via xml_policy_exempt).
-      if xml_policy_exempt "$name"; then
-        OVERRIDE_ARGS=()
-      fi
+    # No committed xml override is ever written (#2604 — #2593 retired it);
+    # only dev-mode sibling path overrides are passed, and the strip + gate
+    # below remove them before commit. Workspace members and the exempt
+    # packages (zuraffa generator output, zuraffa_flutter smoke gate) get
+    # none — check mode skips them the same way via xml_policy_exempt.
+    OVERRIDE_ARGS=()
+    if ! is_workspace_member "$file" "$repo_root" && ! xml_policy_exempt "$name"; then
       collect_siblings "$file" "$repo" || true
       OVERRIDE_ARGS+=( ${SIBLINGS[@]+"${SIBLINGS[@]}"} )
     fi
@@ -1102,11 +1107,14 @@ for repo in "${FLEET_REPOS[@]}"; do
       # a member override for the same package makes `dart pub get` fail with
       # "overridden in both". The member loop above skips them; this one has
       # to as well.
-      EX_OVERRIDE_ARGS=(--xml "$XML_OVERRIDE")
-      EX_SIBLING_ARGS=( ${SIBLINGS[@]+"${SIBLINGS[@]}"} )
-      if is_workspace_member "$ex" "$repo_root"; then
-        EX_OVERRIDE_ARGS=()
-        EX_SIBLING_ARGS=()
+      # No committed xml override (#2604); sibling paths are dev-only and
+      # stripped before commit. A workspace member gets none (the root
+      # governs the resolution; a member override for the same package makes
+      # `dart pub get` fail with "overridden in both").
+      EX_OVERRIDE_ARGS=()
+      EX_SIBLING_ARGS=()
+      if ! is_workspace_member "$ex" "$repo_root"; then
+        EX_SIBLING_ARGS=( ${SIBLINGS[@]+"${SIBLINGS[@]}"} )
       fi
       python3 "$SCRIPT_DIR/fleet_pubspec_tool.py" "$ex" \
         --version "$VERSION" ${EX_OVERRIDE_ARGS[@]+"${EX_OVERRIDE_ARGS[@]}"} \
@@ -1163,7 +1171,10 @@ for repo in "${FLEET_REPOS[@]}"; do
   # — strip them from every manifest this pass wrote (fleet packages AND
   # their example/examples apps) before anything is committed, or the
   # member's first `flutter pub get` reds and blocks every later PR
-  # (issue #2097). The xml policy override and in-repo path deps stay.
+  # (issue #2097). The tooling writes no committed xml override (#2604),
+  # but anything that survives the strip — an xml override or an in-repo
+  # path override — is still a committed dependency_overrides entry, which
+  # the manifest check bans (#2593): fail the repo instead of committing it.
   while IFS= read -r rel; do
     strip_outside_overrides "$repo_root/$rel" "$repo_root" || {
       echo -e "${RED}  could not strip out-of-repo overrides from $rel${NC}" >&2
@@ -1174,6 +1185,12 @@ for repo in "${FLEET_REPOS[@]}"; do
     # old single call could not do this — it handed a DIRECTORY to a
     # file-only helper, whose grep/python failure it never checked.
     check_outside_overrides "$repo_root/$rel" "$repo_root" || repo_failed=1
+    # #2604 commit gate: no committed dependency_overrides may survive the
+    # strip (xml re-add or in-repo path). A survivor fails the repo.
+    check_no_committed_overrides "$repo_root/$rel" || {
+      echo -e "${RED}  $rel: committed dependency_overrides survived the strip — refusing to commit (#2604)${NC}" >&2
+      repo_failed=1; continue
+    }
   done < <(find_fleet_pubspecs "$repo_root")
 
   if [ "$repo_failed" == "1" ]; then
@@ -1203,7 +1220,7 @@ for repo in "${FLEET_REPOS[@]}"; do
         git add -u
         git add CHANGELOG.md PUBLISH.md 2>/dev/null || true
         git commit -m "chore(fleet): mono-version alignment to $VERSION" \
-                   -m "Versions, zuraffa constraint ^$VERSION, xml override $XML_OVERRIDE, README install guides and CHANGELOG refreshed by scripts/update_fleet.sh." \
+                   -m "Versions, zuraffa constraint ^$VERSION, README install guides and CHANGELOG refreshed by scripts/update_fleet.sh." \
                    >/dev/null && echo -e "  ${GREEN}committed${NC}"
       else
         echo -e "  ${YELLOW}nothing to commit${NC}"
@@ -1217,7 +1234,7 @@ if [ "$MODE" == "check" ]; then
     echo -e "${RED}=== check failed: $FAILURES drift finding(s) ===${NC}"
     exit 1
   fi
-  echo -e "${GREEN}=== check clean: whole fleet at $VERSION, xml $XML_OVERRIDE, READMEs aligned ===${NC}"
+  echo -e "${GREEN}=== check clean: whole fleet at $VERSION, no committed overrides, READMEs aligned ===${NC}"
 else
   echo -e "${GREEN}=== fleet updated to $VERSION ===${NC}"
   echo -e "Next: run tests, then push to master per repo. No PRs needed."
