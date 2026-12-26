@@ -582,7 +582,8 @@ void main() {
         expect(
           result.exitCode,
           isNot(0),
-          reason: 'apply must fail when the commit gate refuses a repo '
+          reason:
+              'apply must fail when the commit gate refuses a repo '
               '(#2605): $output',
         );
         // The gate is not over-blocking: the clean zuraffa repo still commits.
@@ -609,13 +610,22 @@ void main() {
 
         void gitInitCommit(String path) {
           Process.runSync('git', ['init', '-q'], workingDirectory: path);
-          Process.runSync('git', ['config', 'user.name', 't'],
-              workingDirectory: path);
-          Process.runSync('git', ['config', 'user.email', 't@t'],
-              workingDirectory: path);
+          Process.runSync('git', [
+            'config',
+            'user.name',
+            't',
+          ], workingDirectory: path);
+          Process.runSync('git', [
+            'config',
+            'user.email',
+            't@t',
+          ], workingDirectory: path);
           Process.runSync('git', ['add', '-A'], workingDirectory: path);
-          Process.runSync('git', ['commit', '-qm', 'base'],
-              workingDirectory: path);
+          Process.runSync('git', [
+            'commit',
+            '-qm',
+            'base',
+          ], workingDirectory: path);
         }
 
         File('${devRoot.path}/zuraffa/pubspec.yaml')
@@ -641,24 +651,30 @@ void main() {
 
         // The odd spelling survived the tool+strip (both plain-spelling
         // only) and the YAML-aware gate refused the commit.
-        final uiLog = await Process.run('git', ['log', '--oneline'],
-            workingDirectory: '${devRoot.path}/zuraffa_ui');
+        final uiLog = await Process.run('git', [
+          'log',
+          '--oneline',
+        ], workingDirectory: '${devRoot.path}/zuraffa_ui');
         expect(
           '${uiLog.stdout}'.trim().split('\n').length,
           1,
-          reason: 'zuraffa_ui must not be committed with a surviving '
+          reason:
+              'zuraffa_ui must not be committed with a surviving '
               'dependency_overrides (#2605 gate): $output',
         );
         expect(output, contains('#2604'), reason: output);
         expect(
           result.exitCode,
           isNot(0),
-          reason: 'apply must fail when the commit gate refuses a repo '
+          reason:
+              'apply must fail when the commit gate refuses a repo '
               '(#2605): $output',
         );
         // The gate is not over-blocking: the clean zuraffa repo still commits.
-        final coreLog = await Process.run('git', ['log', '--oneline'],
-            workingDirectory: '${devRoot.path}/zuraffa');
+        final coreLog = await Process.run('git', [
+          'log',
+          '--oneline',
+        ], workingDirectory: '${devRoot.path}/zuraffa');
         expect(
           '${coreLog.stdout}'.trim().split('\n').length,
           greaterThan(1),
@@ -802,35 +818,36 @@ void main() {
     });
 
     test('rejects a committed override in an example manifest', () async {
-        // #2605: the example loop only ran check_outside_overrides, so an
-        // example carrying a committed override reported clean while apply's
-        // commit gate refused the same manifest.
-        final root = repo('zuraffa_ui');
-        File('${root.path}/pubspec.yaml')
-          ..createSync(recursive: true)
-          ..writeAsStringSync(
-            'name: zuraffa_ui\nversion: 8.0.0-dev.44\n'
-            'dependencies:\n  zuraffa: ^8.0.0-dev.44\n',
-          );
-        File('${root.path}/example/pubspec.yaml')
-          ..createSync(recursive: true)
-          ..writeAsStringSync(
-            'name: example\nversion: 0.1.0\n'
-            'dependency_overrides:\n  xml: 7.1.0\n',
-          );
-
-        final result = await runCheck();
-        final output = '${result.stdout}${result.stderr}';
-        expect(result.exitCode, isNot(0), reason: output);
-        expect(
-          output,
-          contains('committed dependency_overrides'),
-          reason: output,
+      // #2605: the example loop only ran check_outside_overrides, so an
+      // example carrying a committed override reported clean while apply's
+      // commit gate refused the same manifest.
+      final root = repo('zuraffa_ui');
+      File('${root.path}/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          'name: zuraffa_ui\nversion: 8.0.0-dev.44\n'
+          'dependencies:\n  zuraffa: ^8.0.0-dev.44\n',
         );
-      });
+      File('${root.path}/example/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          'name: example\nversion: 0.1.0\n'
+          'dependency_overrides:\n  xml: 7.1.0\n',
+        );
 
-      test('rejects a committed override in a workspace member manifest',
-          () async {
+      final result = await runCheck();
+      final output = '${result.stdout}${result.stderr}';
+      expect(result.exitCode, isNot(0), reason: output);
+      expect(
+        output,
+        contains('committed dependency_overrides'),
+        reason: output,
+      );
+    });
+
+    test(
+      'rejects a committed override in a workspace member manifest',
+      () async {
         // #2605: check exempted workspace members from the ban, so a member
         // carrying a committed override reported clean while apply's commit
         // gate refused the same manifest. Members live under packages/ (the
@@ -858,32 +875,33 @@ void main() {
           contains('committed dependency_overrides'),
           reason: output,
         );
-      });
+      },
+    );
 
-      test('rejects a committed override spelled with a space before the '
-          'colon', () async {
-        // #2605: a literal `^dependency_overrides:` grep misses valid YAML
-        // `dependency_overrides :`, so the ban slipped past check mode.
-        final root = repo('zuraffa_ui');
-        File('${root.path}/pubspec.yaml')
-          ..createSync(recursive: true)
-          ..writeAsStringSync(
-            'name: zuraffa_ui\nversion: 8.0.0-dev.44\n'
-            'dependencies:\n  zuraffa: ^8.0.0-dev.44\n'
-            'dependency_overrides :\n  xml: 7.1.0\n',
-          );
-
-        final result = await runCheck();
-        final output = '${result.stdout}${result.stderr}';
-        expect(result.exitCode, isNot(0), reason: output);
-        expect(
-          output,
-          contains('committed dependency_overrides'),
-          reason: output,
+    test('rejects a committed override spelled with a space before the '
+        'colon', () async {
+      // #2605: a literal `^dependency_overrides:` grep misses valid YAML
+      // `dependency_overrides :`, so the ban slipped past check mode.
+      final root = repo('zuraffa_ui');
+      File('${root.path}/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          'name: zuraffa_ui\nversion: 8.0.0-dev.44\n'
+          'dependencies:\n  zuraffa: ^8.0.0-dev.44\n'
+          'dependency_overrides :\n  xml: 7.1.0\n',
         );
-      });
 
-      test('accepts a clean non-exempt package with no overrides', () async {
+      final result = await runCheck();
+      final output = '${result.stdout}${result.stderr}';
+      expect(result.exitCode, isNot(0), reason: output);
+      expect(
+        output,
+        contains('committed dependency_overrides'),
+        reason: output,
+      );
+    });
+
+    test('accepts a clean non-exempt package with no overrides', () async {
       final root = repo('zuraffa_ui');
       File('${root.path}/pubspec.yaml')
         ..createSync(recursive: true)
