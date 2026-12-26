@@ -553,6 +553,18 @@ check_version_const() {
   return 0
 }
 
+# has_committed_overrides FILE — the #2604 override-ban key check, shared by
+# the check-mode ban and the commit gate. A literal `^dependency_overrides:`
+# grep misses valid YAML spellings (`dependency_overrides :` with a space
+# before the colon, `"dependency_overrides":` / `'dependency_overrides':`
+# quoted) — #2605. The strip operation (outside_overrides) is unchanged: a
+# survivor the strip misses is still refused by this gate.
+has_committed_overrides() {
+  # Optional single/double quote around the key and a space before the colon
+  # are valid YAML; a literal grep misses both.
+  grep -qE "^[\"']?dependency_overrides[\"']?[[:space:]]*:" "$1"
+}
+
 # --- check mode ---------------------------------------------------------------
 
 check_pubspec() {
@@ -578,15 +590,17 @@ check_pubspec() {
   # #2604 made re-adding it (or leaving any block) a defect; the manifest
   # check bans the key and the dashboard blueprint test asserts it. The
   # tooling writes no xml override and strips sibling paths before commit,
-  # so a committed section here is drift. workspace MEMBERS are exempt: a
-  # pub workspace shares one resolution governed by the root, and pub rejects
-  # a member that overrides the same package its root overrides. zuraffa
-  # itself and zuraffa_flutter are exempt too (see xml_policy_exempt).
+  # so a committed section here is drift. The ban runs BEFORE the
+  # workspace-member return and covers members too (#2605: apply's commit
+  # gate gates members, and check must not report a clean fleet over a
+  # manifest apply refuses). zuraffa itself and zuraffa_flutter keep their
+  # documented exemption (see xml_policy_exempt) — a separate policy
+  # decision.
+  if ! xml_policy_exempt "$name" && has_committed_overrides "$file"; then
+    echo -e "  ${RED}committed dependency_overrides in $name — overrides are banned (#2593/#2604); remove it${NC}"; ok=1
+  fi
   if xml_policy_exempt "$name" || is_workspace_member "$file" "$repo_root"; then
     return $ok
-  fi
-  if grep -q '^dependency_overrides:' "$file"; then
-    echo -e "  ${RED}committed dependency_overrides in $name — overrides are banned (#2593/#2604); remove it${NC}"; ok=1
   fi
   return $ok
 }
@@ -599,12 +613,13 @@ check_pubspec() {
 # survivor here (an xml override or an in-repo path override) is a defect
 # — fail the repo instead of committing a red base.
 check_no_committed_overrides() {
-  # BRE grep has no `?` quantifier — match the key plainly (the strip has
-  # already dropped empty sections, so any key here has a real entry).
-  grep -q '^dependency_overrides:' "$1" && {
+  # The shared YAML-aware key check (#2605): a literal grep misses valid
+  # spellings (`dependency_overrides :`, `"dependency_overrides":`) that
+  # would otherwise survive the strip and be committed (#2604).
+  if has_committed_overrides "$1"; then
     echo -e "${RED}  $1: committed dependency_overrides must not survive the strip (#2604)${NC}" >&2
     return 1
-  }
+  fi
   return 0
 }
 
@@ -1041,6 +1056,10 @@ for repo in "${FLEET_REPOS[@]}"; do
     # excludes them, so the member loop above never reports their drift.
     while IFS= read -r rel; do
       check_outside_overrides "$repo_root/$rel" "$repo_root" || FAILURES=$((FAILURES+1))
+      # #2605: --check must refuse the committed-override manifests apply
+      # gates, examples included — a non-path override in an example blocked
+      # the commit while --check reported clean.
+      check_no_committed_overrides "$repo_root/$rel" || FAILURES=$((FAILURES+1))
     done < <(find_example_pubspecs "$repo_root")
     check_readme "$repo_root" || FAILURES=$((FAILURES+1))
     check_version_const "$repo_root" || FAILURES=$((FAILURES+1))
@@ -1111,13 +1130,12 @@ for repo in "${FLEET_REPOS[@]}"; do
       # stripped before commit. A workspace member gets none (the root
       # governs the resolution; a member override for the same package makes
       # `dart pub get` fail with "overridden in both").
-      EX_OVERRIDE_ARGS=()
       EX_SIBLING_ARGS=()
       if ! is_workspace_member "$ex" "$repo_root"; then
         EX_SIBLING_ARGS=( ${SIBLINGS[@]+"${SIBLINGS[@]}"} )
       fi
       python3 "$SCRIPT_DIR/fleet_pubspec_tool.py" "$ex" \
-        --version "$VERSION" ${EX_OVERRIDE_ARGS[@]+"${EX_OVERRIDE_ARGS[@]}"} \
+        --version "$VERSION" \
         ${EX_SIBLING_ARGS[@]+"${EX_SIBLING_ARGS[@]}"} \
         --constraint "${FLEET_PKG_NAMES[@]}" \
         || { echo -e "${RED}pubspec tool failed for $ex${NC}"; FAILURES=$((FAILURES+1)); repo_failed=1; }
@@ -1189,6 +1207,7 @@ for repo in "${FLEET_REPOS[@]}"; do
     # strip (xml re-add or in-repo path). A survivor fails the repo.
     check_no_committed_overrides "$repo_root/$rel" || {
       echo -e "${RED}  $rel: committed dependency_overrides survived the strip — refusing to commit (#2604)${NC}" >&2
+      FAILURES=$((FAILURES+1))
       repo_failed=1; continue
     }
   done < <(find_fleet_pubspecs "$repo_root")
@@ -1236,6 +1255,10 @@ if [ "$MODE" == "check" ]; then
   fi
   echo -e "${GREEN}=== check clean: whole fleet at $VERSION, no committed overrides, READMEs aligned ===${NC}"
 else
+  if [ "$FAILURES" -gt 0 ]; then
+    echo -e "${RED}=== apply incomplete: $FAILURES failure(s) — some repositories were not aligned or committed ===${NC}"
+    exit 1
+  fi
   echo -e "${GREEN}=== fleet updated to $VERSION ===${NC}"
   echo -e "Next: run tests, then push to master per repo. No PRs needed."
 fi
