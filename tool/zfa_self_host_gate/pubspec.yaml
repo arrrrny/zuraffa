@@ -113,3 +113,10 @@ dependencies:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen.git
       ref: 509f8180eb973d705f2b487a5429b8d97d3b593b
+# The facade targets zuraffa_core 8.0.0-dev.66 (its published core), so the
+# gate resolves zuraffa_codegen 8.0.0-dev.68 against that SAME core. Without
+# this, the global activate resolves zuraffa_codegen's own zuraffa_core to
+# dev.67, and the emitted facade (dev.67 tool core, dev.66 barrel) drifts and
+# trips avoid_dynamic_calls — see #2611.
+dependency_overrides:
+  zuraffa_core: 8.0.0-dev.66
