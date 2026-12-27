@@ -91,8 +91,8 @@ jobs:
         # facade, and `zuraffa_flutter` has its own checkout.
         run: |
           set -euo pipefail
-          codegen_version=$(awk '/^  zuraffa_codegen:/{print $2}' tool/zfa_self_host_gate/pubspec.yaml)
-          dart pub global activate zuraffa_codegen "$codegen_version"
+          codegen_ref=$(awk '/^      ref:/{print $2; exit}' tool/zfa_self_host_gate/pubspec.yaml)
+          dart pub global activate --source=git "git+https://github.com/arrrrny/zuraffa_codegen.git#$codegen_ref"
           core_version=$(awk '/^  zuraffa_core:/{found=1} found&&/version:/{gsub(/"/,"",$2); print $2; exit}' pubspec.lock)
           core_barrel="$HOME/.pub-cache/hosted/pub.dev/zuraffa_core-$core_version/lib/zuraffa_core.dart"
           scratch=$(mktemp -d)
@@ -126,8 +126,8 @@ jobs:
         # crash that still prints a verdict cannot pass as green.
         run: |
           set -euo pipefail
-          codegen_version=$(awk '/^  zuraffa_codegen:/{print $2}' tool/zfa_self_host_gate/pubspec.yaml)
-          dart pub global activate zuraffa_codegen "$codegen_version"
+          codegen_ref=$(awk '/^      ref:/{print $2; exit}' tool/zfa_self_host_gate/pubspec.yaml)
+          dart pub global activate --source=git "git+https://github.com/arrrrny/zuraffa_codegen.git#$codegen_ref"
           report="$(dart pub global run zuraffa_codegen:zfa proof check --json)" || { printf '%s\n' "$report"; exit 1; }
           printf '%s\n' "$report"
           printf '%s\n' "$report" | jq -e '.exitCode == 0' >/dev/null
@@ -170,8 +170,8 @@ jobs:
         # back to HEAD would audit an empty range and pass by accident.
         run: |
           set -euo pipefail
-          codegen_version=$(awk '/^  zuraffa_codegen:/{print $2}' tool/zfa_self_host_gate/pubspec.yaml)
-          dart pub global activate zuraffa_codegen "$codegen_version"
+          codegen_ref=$(awk '/^      ref:/{print $2; exit}' tool/zfa_self_host_gate/pubspec.yaml)
+          dart pub global activate --source=git "git+https://github.com/arrrrny/zuraffa_codegen.git#$codegen_ref"
           target="origin/${GITHUB_BASE_REF:-master}"
           if [ -n "${GITHUB_BASE_REF:-}" ]; then
             if ! git rev-parse --verify --quiet "$target" >/dev/null; then

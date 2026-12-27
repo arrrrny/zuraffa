@@ -8,6 +8,11 @@ import 'support/bootstrap_probes.dart';
 void main() {
   group('the emitted bootstrap is a generated v8 artifact', () {
     final source = File('lib/src/di/zuraffa_bootstrap.dart').readAsStringSync();
+    // The implementation lives in the part file (zuraffa_codegen splits
+    // generated files >600 LOC into a wrapper + part); assert impl behavior
+    // there and the public API in the wrapper.
+    final impl = File('lib/src/di/zuraffa_bootstrap/lifecycle.dart')
+        .readAsStringSync();
 
     test('carries the generator proof header', () {
       final lines = source.split('\n');
@@ -24,31 +29,34 @@ void main() {
     });
 
     test('declares no bool policy parameter and no raw StateError', () {
-      // Anchor to the `run({…})` signature: a `bool` in an emitter comment is
-      // not a policy parameter, and scanning the whole file would fail on it.
+      // The public run() signature lives in the wrapper (zuraffa_codegen splits
+      // generated files >600 LOC into wrapper + part). Anchor its close with a
+      // regex that tolerates either an async or a sync wrapper body.
       final start = source.indexOf(
         'static Future<Result<ZuraffaBootstrap, AppFailure>> run({',
       );
-      final end = source.indexOf('}) async {', start);
       expect(start, isNonNegative, reason: 'run signature not found');
-      expect(end, greaterThan(start), reason: 'run signature not closed');
-      final runSignature = source.substring(start, end);
+      final close = RegExp(r'\}\)\s*(?:async\s*)?\{')
+          .firstMatch(source.substring(start));
+      expect(close, isNotNull, reason: 'run signature not closed');
+      final runSignature = source.substring(start, start + close!.start);
       expect(runSignature, isNot(contains(RegExp(r'\bbool\b'))));
       expect(source, isNot(contains('StateError')));
       expect(source, isNot(contains('UnsupportedError')));
     });
 
     test('hydrates the store before exposing it', () {
-      final hydrate = source.indexOf('await adapter.load()');
-      final expose = source.indexOf('ZfaStore(registry: registry)');
+      // Implementation now lives in the part file; assert the order there.
+      final hydrate = impl.indexOf('await adapter.load()');
+      final expose = impl.indexOf('ZfaStore(registry: registry)');
       expect(hydrate, isNonNegative);
       expect(expose, greaterThan(hydrate));
     });
 
     test('drives recovery through a bounded pool and a per-task deadline', () {
-      expect(source, contains('ZfaPool('));
-      expect(source, contains('perTaskDeadline'));
-      expect(source, contains('.cancellation.cancel('));
+      expect(impl, contains('ZfaPool('));
+      expect(impl, contains('perTaskDeadline'));
+      expect(impl, contains('.cancellation.cancel('));
     });
 
     test('composes the cache middleware into the pipeline', () {

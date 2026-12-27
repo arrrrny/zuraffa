@@ -285,11 +285,12 @@ void main() {
       final start = source.indexOf(
         'static Future<Result<ZuraffaBootstrap, AppFailure>> run({',
       );
-      final end = source.indexOf('}) async {', start);
       expect(start, isNonNegative, reason: 'run signature not found');
-      expect(end, greaterThan(start), reason: 'run signature not closed');
+      final close = RegExp(r'\}\)\s*(?:async\s*)?\{')
+          .firstMatch(source.substring(start));
+      expect(close, isNotNull, reason: 'run signature not closed');
       expect(
-        source.substring(start, end),
+        source.substring(start, start + close!.start),
         contains('ZfaSyncTransport<ZorphyEntityBase<Object?>, Object?>? sync,'),
       );
       expect(source, isNot(contains('ZorphyEntityBase<dynamic>')));

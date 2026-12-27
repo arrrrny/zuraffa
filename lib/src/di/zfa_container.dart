@@ -21,10 +21,13 @@ final class ZfaContainer {
   /// A profile-scoped child: resolves everything [parent] holds
   /// and registers into its own overlay, so one profile's
   /// bindings never leak into the root or a sibling profile.
+  /// The child does not own the store: it is constructed with
+  /// `store: null` so it follows the parent's store, and an
+  /// explicit `child.store =` override still wins.
   factory ZfaContainer.child(ZfaContainer parent) {
     return ZfaContainer(
       registry: parent.registry,
-      store: parent.store,
+      store: null,
       outboxStorage: parent.outboxStorage,
       reactionBus: parent.reactionBus,
       parent: parent,
@@ -122,15 +125,32 @@ final class ZfaContainer {
   /// Registers [adapter] as the ONE adapter for its entity type.
   ///
   /// An adapter an ancestor scope already holds is borrowed: the
-  /// owning scope disposes it, never this one.
+  /// owning scope disposes it, never this one, and any adapter this
+  /// scope had bound for the same descriptor is displaced and dropped
+  /// from its own map (it stays owned here, so its disposal is queued).
+  ///
+  /// Registration while this scope is draining (in `dispose`) is
+  /// rejected: mutating the disposal list mid-iteration would
+  /// concurrent-modify the reverse walk and leak the registration.
   void registerStoreAdapter<T extends ZorphyEntityBase<Object?>>(
     ZfaStoreAdapter<T> adapter,
   ) {
+    if (_disposing) {
+      throw ZfaMisuseError(
+        'ZfaContainer.registerStoreAdapter during dispose',
+        fixHint: 'Register adapters before dispose, not while it drains',
+      );
+    }
     final previous = _storeAdapters[adapter.descriptor.typeName];
     if (identical(previous, adapter)) {
       return;
     }
     if (identical(parent?.storeAdapter<T>(adapter.descriptor), adapter)) {
+      // The ancestor owns this adapter: borrow it and drop any adapter
+      // this scope bound for the same descriptor. The displaced adapter
+      // stays owned by this scope (its disposal stays queued here), and
+      // the parent-owned adapter is not enqueued for disposal here.
+      _storeAdapters.remove(adapter.descriptor.typeName);
       return;
     }
     _storeAdapters[adapter.descriptor.typeName] = adapter;
@@ -176,42 +196,49 @@ final class ZfaContainer {
   /// drain keeps this scope retryable: the failed adapters stay
   /// queued and the failures are rethrown as one aggregate. An
   /// overlapping call returns immediately instead of draining the
-  /// same adapters a second time. Every registered adapter is
-  /// disposed, including one a later registration replaced, in
+  /// same adapters a second time. The in-flight guard is reset in a
+  /// `finally`, so an unexpected drain error cannot permanently
+  /// disable disposal, and `registerStoreAdapter` is rejected while
+  /// the drain is in flight (mutating the list mid-iteration would
+  /// concurrent-modify the reverse walk). Every registered adapter
+  /// is disposed, including one a later registration replaced, in
   /// reverse registration order. An ancestor scope is untouched.
   Future<void> dispose() async {
     if (_disposed || _disposing) {
       return;
     }
     _disposing = true;
-    final failed = <ZfaStoreAdapter<ZorphyEntityBase<Object?>>>[];
-    final failures = <Object>[];
-    for (final adapter in _storeAdapterDisposals.reversed) {
-      try {
-        await adapter.dispose();
-      } on Object catch (error) {
-        failed.add(adapter);
-        failures.add(error);
+    try {
+      final failed = <ZfaStoreAdapter<ZorphyEntityBase<Object?>>>[];
+      final failures = <Object>[];
+      for (final adapter in _storeAdapterDisposals.reversed) {
+        try {
+          await adapter.dispose();
+        } on Object catch (error) {
+          failed.add(adapter);
+          failures.add(error);
+        }
       }
-    }
-    _storeAdapterDisposals
-      ..clear()
-      ..addAll(failed.reversed);
-    if (failures.isNotEmpty) {
-      // Reset the in-flight guard: the failed adapters stay queued,
-      // so a later call must be able to retry them.
+      _storeAdapterDisposals
+        ..clear()
+        ..addAll(failed.reversed);
+      if (failures.isNotEmpty) {
+        throw AppFailure.storage(
+          message:
+              'ZfaContainer.dispose could not drain ${failures.length} store '
+              'adapter(s); they stay registered for a retry: '
+              "${failures.join('; ')}",
+        );
+      }
+      _disposed = true;
+      _storeAdapters.clear();
+      _syncOutboxes.clear();
+      _services.clear();
+    } finally {
+      // Reset the in-flight guard unconditionally: a drain that threw an
+      // unexpected error must not leave the container disabled, and the
+      // failed adapters stay queued for a retry.
       _disposing = false;
-      throw AppFailure.storage(
-        message:
-            'ZfaContainer.dispose could not drain ${failures.length} store '
-            'adapter(s); they stay registered for a retry: '
-            "${failures.join('; ')}",
-      );
     }
-    _disposed = true;
-    _disposing = false;
-    _storeAdapters.clear();
-    _syncOutboxes.clear();
-    _services.clear();
   }
 }

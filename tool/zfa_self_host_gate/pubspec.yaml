@@ -94,9 +94,22 @@
 # floor to `zuraffa_core` 8.0.0-dev.58, which this repo already resolves.
 # The committed facade is re-emitted at this pin and byte-locked by
 # `zfa self-host verify --strict`.
+#
+# Raised dev.65 -> dev.68 for arrrrny/zuraffa#2611: dev.68 is the first
+# zuaffa_codegen release carrying the manual <=600-LOC part-split emitter, so
+# the committed facade (re-emitted at dev.68) emits part splits for the
+# bootstrap and the persistence adapters instead of the monoliths dev.65
+# produced. At the dev.65 pin, `verify --strict` flagged those splits as extra
+# files the emitter never produced; at dev.68 the emitter produces them, so
+# the gate is byte-identical again. dev.68 is not published yet, so this pin
+# is a git dependency on the PR #1921 head (509f8180); bump it to the
+# 8.0.0-dev.68 version pin once that publishes.
 name: zfa_self_host_gate
 publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen: 8.0.0-dev.65
+  zuraffa_codegen:
+    git:
+      url: https://github.com/arrrrny/zuraffa_codegen.git
+      ref: 509f8180eb973d705f2b487a5429b8d97d3b593b
