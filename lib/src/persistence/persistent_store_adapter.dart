@@ -8,6 +8,8 @@ import 'package:zuraffa_core/zuraffa_core.dart';
 
 import 'persistent_rows.dart';
 
+part 'persistent_store_adapter/store_internals.dart';
+
 /// The shared durable `ZfaStoreAdapter<T>` implementation: the
 /// rows-backed write path, its per-key mutation chain and the
 /// reactive watch registry.
@@ -15,39 +17,31 @@ import 'persistent_rows.dart';
 /// `SqliteStoreDataSource` and `FileWalStoreDataSource` extend it
 /// and only name their mechanism, so a fix lands here once instead
 /// of drifting between two 637-line copies (issue #1197).
+///
+/// The adapter state and the private query/index/serialization
+/// helpers live in the `store_internals.dart` part base
+/// (`_PersistentStoreState`); the public surface here is unchanged.
 abstract base class PersistentStoreDataSource<
   T extends ZorphyEntityBase<Object?>
 >
+    extends _PersistentStoreState<T>
     implements ZfaStoreAdapter<T> {
   PersistentStoreDataSource(
-    ZfaStore store,
-    ZorphyEntityDescriptor<T> descriptor, {
-    required PersistentStoreRows rows,
-    Duration disposeTimeout = const Duration(seconds: 30),
-  }) : _store = store,
-       _descriptor = descriptor,
-       _rows = rows,
-       _disposeTimeout = disposeTimeout;
+    super.store,
+    super.descriptor, {
+    required super.rows,
+    super.disposeTimeout = const Duration(seconds: 30),
+  });
 
-  final ZfaStore _store;
+  /// A typed query over this adapter's entity type. The optional [where] predicate is translated into the store's `ZfaQuery`, so filtering and ordering run through the generated field descriptors.
+  ZfaQuery<T> query({ZorphyFilter<T>? where}) {
+    final base = _store.query<T>(_descriptor);
+    return where == null ? base : base.where(where);
+  }
 
-  final ZorphyEntityDescriptor<T> _descriptor;
-
-  final PersistentStoreRows _rows;
-
-  final StreamController<Object?> _changes =
-      StreamController<Object?>.broadcast(sync: true);
-
-  final Map<StreamController<List<T>>, void Function()?> _watches =
-      <StreamController<List<T>>, void Function()?>{};
-
-  final Map<String, Future<void>> _mutations = <String, Future<void>>{};
-
-  Future<void> _barrier = Future<void>.value();
-
-  bool _disposed = false;
-
-  final Duration _disposeTimeout;
+  List<T> _snapshot(ZorphyFilter<T>? where) {
+    return query(where: where).all();
+  }
 
   @override
   ZorphyEntityDescriptor<T> get descriptor {
@@ -322,6 +316,14 @@ abstract base class PersistentStoreDataSource<
             try {
               await _flush(value);
             } on Object catch (error, stackTrace) {
+              // Reconcile the mirror to the durable rows BEFORE notifying, so watchers
+              // observe the reconciled mirror, then answer the failure (zuraffa_codegen#1912).
+              // Reconciliation reports its own outcome: emit the normal snapshot only
+              // when the mirror was actually restored, so a failed reconciliation
+              // never publishes the un-reconciled batch as committed.
+              if (await _reconcileMirrorToDurable()) {
+                _notify();
+              }
               return Result<ZfaStoreMutation, AppFailure>.err(
                 AppFailure.storage(
                   message:
@@ -343,16 +345,6 @@ abstract base class PersistentStoreDataSource<
         ),
       );
     }
-  }
-
-  /// A typed query over this adapter's entity type. The optional [where] predicate is translated into the store's `ZfaQuery`, so filtering and ordering run through the generated field descriptors.
-  ZfaQuery<T> query({ZorphyFilter<T>? where}) {
-    final base = _store.query<T>(_descriptor);
-    return where == null ? base : base.where(where);
-  }
-
-  List<T> _snapshot(ZorphyFilter<T>? where) {
-    return query(where: where).all();
   }
 
   /// Emits the matching entities on listen and again after every mutation — the reactive sibling of [query].
@@ -498,92 +490,6 @@ abstract base class PersistentStoreDataSource<
     await _changes.close();
   }
 
-  void _notify() {
-    if (_changes.isClosed) return;
-    _changes.add(null);
-  }
-
-  /// Runs [body] after every mutation already issued for [key] (and
-  /// every bulk mutation) settled. A mutation issued on a disposed
-  /// adapter is refused.
-
-  Future<R> _serialized<R>(Object key, Future<R> Function() body) {
-    if (_disposed) {
-      throw ZfaMisuseError(
-        'the adapter is disposed',
-        fixHint:
-            'dispose the adapter after its last mutation, then open a new one',
-      );
-    }
-    final String identity;
-    try {
-      identity = zfaPrincipalKeyDigest(_descriptor, key);
-    } on Object {
-      // An unaddressable key: [body] refuses it exactly as before, and no
-      // mutation of it can ever be durable, so there is nothing to order.
-      return body();
-    }
-    final previous = Future.wait<void>(<Future<void>>[
-      _mutations[identity] ?? Future<void>.value(),
-      _barrier,
-    ]);
-    final result = previous.then((_) => body());
-    final tail = result.then<void>((_) {}, onError: (Object _) {});
-    _mutations[identity] = tail;
-    unawaited(
-      tail.whenComplete(() {
-        if (identical(_mutations[identity], tail)) {
-          unawaited(_mutations.remove(identity));
-        }
-      }),
-    );
-    return result;
-  }
-
-  /// Runs [body] after every mutation already issued settled, and
-  /// holds later mutations until it does.
-
-  Future<R> _serializedAll<R>(Future<R> Function() body) {
-    if (_disposed) {
-      throw ZfaMisuseError(
-        'the adapter is disposed',
-        fixHint:
-            'dispose the adapter after its last mutation, then open a new one',
-      );
-    }
-    final previous = Future.wait<void>(<Future<void>>[
-      _barrier,
-      ..._mutations.values,
-    ]);
-    final result = previous.then((_) => body());
-    final tail = result.then<void>((_) {}, onError: (Object _) {});
-    _barrier = tail;
-    unawaited(
-      tail.whenComplete(() {
-        if (identical(_barrier, tail)) {
-          _barrier = Future<void>.value();
-        }
-      }),
-    );
-    return result;
-  }
-
-  /// Makes the durable row agree with the mirror after a patch whose
-  /// publication did not match the row it wrote.
-
-  Future<void> _reconcilePatch(Object key, T written) async {
-    try {
-      await _rows.erase(
-        _descriptor.typeName,
-        _descriptor.zfaPrincipalKeyOf(written),
-      );
-      final T? mirror = _store.read<T>(_descriptor, key);
-      if (mirror != null) await _persist(mirror);
-    } on Object catch (_) {
-      // Best effort: the caller answers the patch failure it saw.
-    }
-  }
-
   /// Hydrates every row the backing driver persisted for this entity type, each one decoded through the schema-migration and strict boundary seam, and mirrors the decoded rows into the store so [query] and [watch] agree with what was loaded.
   Future<Result<List<T>, AppFailure>> load() async {
     try {
@@ -618,53 +524,6 @@ abstract base class PersistentStoreDataSource<
           message: 'load failed: ${AppFailure.from(error, stackTrace).message}',
           code: 'store.load.failed',
         ),
-      );
-    }
-  }
-
-  Future<Result<List<T>, AppFailure>> _decodeAll(
-    List<Map<String, Object?>> rows,
-  ) async {
-    final decoded = <T>[];
-    for (final raw in rows) {
-      final result = await _store.decode<T>(
-        _descriptor,
-        raw,
-        mode: ZorphyWireMode.strict,
-      );
-      switch (result) {
-        case Ok(:final value):
-          decoded.add(value);
-        case Err(:final failure):
-          return Result<List<T>, AppFailure>.err(failure);
-      }
-    }
-    return Result<List<T>, AppFailure>.ok(List<T>.unmodifiable(decoded));
-  }
-
-  /// Persists [entity] through the mechanism's rows driver.
-  Future<void> _persist(T entity) async {
-    final key = _descriptor.zfaPrincipalKeyOf(entity);
-    // The store buckets by this digest and refuses a key kind it has
-    // no canonical form for, so refuse it before the row is written:
-    // a persisted row under such a key can never be read back.
-    zfaPrincipalKeyDigest(_descriptor, key);
-    await _rows.put(_descriptor.typeName, key, _descriptor.toWire(entity));
-  }
-
-  /// Persists every write [mutation] applied, in staged order.
-  Future<void> _flush(ZfaStoreMutation mutation) async {
-    for (final entry in mutation.entries) {
-      if (entry.kind == ZfaStoreMutationKind.delete) {
-        await _rows.erase(entry.typeName, entry.key);
-        continue;
-      }
-      final entity = entry.entity;
-      if (entity == null) continue;
-      await _rows.put(
-        entry.typeName,
-        entry.key,
-        _store.registry.require(entry.typeName).toWire(entity),
       );
     }
   }

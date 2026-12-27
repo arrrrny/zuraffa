@@ -473,6 +473,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.1.4"
+  yaml_edit:
+    dependency: transitive
+    description:
+      name: yaml_edit
+      sha256: "07c9e63ba42519745182b88ca12264a7ba2484d8239958778dfe4d44fe760488"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.2.4"
   zorphy_annotation:
     dependency: "direct main"
     description:
@@ -481,6 +489,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.11.4"
+  zuraffa_ci:
+    dependency: "direct dev"
+    description:
+      name: zuraffa_ci
+      sha256: "253ac38c722dd2caa94d273213480d2c3cc3469cd13c69c6e38ca48854d166bc"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.5.10"
   zuraffa_core:
     dependency: "direct main"
     description:

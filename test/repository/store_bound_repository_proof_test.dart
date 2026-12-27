@@ -155,6 +155,41 @@ final class GatedRows implements PersistentStoreRows {
   Future<bool> erase(String collection, Object key) async => false;
 }
 
+/// Rows that fails the [failOnPut]-th `put`, so a batch flush can be made to
+/// fail part-way: the entries flushed before the failure stay durable, the
+/// rest do not. Used to prove the batch reconciles the mirror to durable and
+/// still answers the typed error when the flush fails (#2613).
+final class FailingNthRows implements PersistentStoreRows {
+  FailingNthRows({required this.failOnPut});
+
+  final int failOnPut;
+  int _puts = 0;
+  final Map<Object, Map<String, Object?>> _live = {};
+
+  @override
+  Future<List<Map<String, Object?>>> rows(String collection) async =>
+      _live.values.toList();
+
+  @override
+  Future<void> put(
+    String collection,
+    Object key,
+    Map<String, Object?> row,
+  ) async {
+    _puts++;
+    if (_puts == failOnPut) {
+      throw StateError('rows put failed (flush put #$_puts)');
+    }
+    _live[key] = row;
+  }
+
+  @override
+  Future<bool> erase(String collection, Object key) async {
+    _live.remove(key);
+    return true;
+  }
+}
+
 void main() {
   group('the fixture follows the repository contract', () {
     final source = File(
@@ -381,6 +416,69 @@ void main() {
         expect(remaining.single.sku, 'sku-1');
       });
     });
+  });
+
+  group('a batch whose durable flush fails mid-way (the flush-failure reconcile)', () {
+    test(
+      'the mirror reconciles to durable and the batch answers the error',
+      () async {
+        final store = newStore();
+        // The flush writes the first entry, then fails on the second, so the
+        // durable rows hold one entry while the batch committed both to the
+        // mirror. The flush-failure path must reconcile the mirror to durable
+        // and still answer the typed error (#2613 review test suggestion).
+        final rows = FailingNthRows(failOnPut: 2);
+        final adapter = FileWalStoreDataSource<Listing>(
+          store,
+          Listing.descriptor,
+          rows: rows,
+        );
+        addTearDown(adapter.dispose);
+
+        final first = listing('seller-1', 'sku-1');
+        final second = listing('seller-2', 'sku-2');
+        final batch = await adapter.batch((b) {
+          b.upsert<Listing>(Listing.descriptor, first);
+          b.upsert<Listing>(Listing.descriptor, second);
+        });
+
+        expect(
+          batch.isErr,
+          isTrue,
+          reason: 'the failed durable flush must answer a typed error',
+        );
+
+        // A fresh adapter over the same rows reads the durable truth.
+        final reopened = FileWalStoreDataSource<Listing>(
+          newStore(),
+          Listing.descriptor,
+          rows: rows,
+        );
+        addTearDown(reopened.dispose);
+        final durable = (await reopened.load()).valueOrNull!;
+
+        // The mirror must equal durable after the failure: the flushed entry
+        // survived, the un-flushed one did not, and the reconcile restored the
+        // mirror to the durable rows instead of leaving the committed batch in
+        // the mirror.
+        final mirror = (await adapter.readAll()).valueOrNull!;
+        expect(
+          mirror,
+          equals(durable),
+          reason: 'mirror must equal durable after the failed flush',
+        );
+        expect(
+          mirror.map((e) => e.sku),
+          isNot(contains(second.sku)),
+          reason: 'the un-flushed entry must not be in the mirror',
+        );
+        expect(
+          mirror.map((e) => e.sku),
+          contains(first.sku),
+          reason: 'the flushed entry must be in both the mirror and durable',
+        );
+      },
+    );
   });
 
   group('the store-bound repository', () {
