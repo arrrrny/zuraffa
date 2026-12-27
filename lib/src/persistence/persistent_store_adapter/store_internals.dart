@@ -126,8 +126,16 @@ abstract class _PersistentStoreState<T extends ZorphyEntityBase<Object?>> {
 
   /// Reconciles the mirror to the durable rows for this entity type:
   /// re-reads the driver and re-mirrors them, keeping flushed entries
-  /// and reverting un-flushed ones. Best effort.
-  Future<void> _reconcileMirrorToDurable() async {
+  /// and reverting un-flushed ones. Reports whether the mirror was
+  /// restored. Every row is strict-decoded in a preflight BEFORE the
+  /// mirror is touched: a decode failure is not an absent durable row,
+  /// so the method answers false without mutating the mirror (the
+  /// deletion loop must not drop a row that still exists). Any other
+  /// failure also answers false, so the caller can suppress the normal
+  /// snapshot notification instead of publishing a stale mirror
+  /// (zuraffa_codegen#1912). Best effort — the caller still answers the
+  /// batch failure it saw.
+  Future<bool> _reconcileMirrorToDurable() async {
     try {
       final durable = <T>[];
       final durableKeys = <Object>{};
@@ -137,9 +145,15 @@ abstract class _PersistentStoreState<T extends ZorphyEntityBase<Object?>> {
           raw,
           mode: ZorphyWireMode.strict,
         );
-        if (decoded case Ok(:final value)) {
-          durable.add(value);
-          durableKeys.add(_descriptor.zfaPrincipalKeyOf(value));
+        switch (decoded) {
+          case Ok(:final value):
+            durable.add(value);
+            durableKeys.add(_descriptor.zfaPrincipalKeyOf(value));
+          case Err():
+            // Preflight: a row that fails strict decode is not an absent
+            // durable row — stop before the mirror is mutated so the
+            // deletion loop cannot drop a row that still exists.
+            return false;
         }
       }
       for (final stale in _store.readAll<T>(_descriptor)) {
@@ -151,8 +165,10 @@ abstract class _PersistentStoreState<T extends ZorphyEntityBase<Object?>> {
       for (final entity in durable) {
         _store.upsert<T>(_descriptor, entity);
       }
+      return true;
     } on Object catch (_) {
       // Best effort: the caller still answers the batch failure it saw.
+      return false;
     }
   }
 

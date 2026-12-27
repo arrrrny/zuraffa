@@ -41,8 +41,13 @@ void main() {
       expect(close, isNotNull, reason: 'run signature not closed');
       final runSignature = source.substring(start, start + close!.start);
       expect(runSignature, isNot(contains(RegExp(r'\bbool\b'))));
+      // The split moved the implementation into the part file (lifecycle.dart);
+      // the prohibited-error guard must scan BOTH the wrapper and the impl, or a
+      // StateError/UnsupportedError added to the implementation would slip past.
       expect(source, isNot(contains('StateError')));
       expect(source, isNot(contains('UnsupportedError')));
+      expect(impl, isNot(contains('StateError')));
+      expect(impl, isNot(contains('UnsupportedError')));
     });
 
     test('hydrates the store before exposing it', () {

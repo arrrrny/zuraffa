@@ -318,8 +318,12 @@ abstract base class PersistentStoreDataSource<
             } on Object catch (error, stackTrace) {
               // Reconcile the mirror to the durable rows BEFORE notifying, so watchers
               // observe the reconciled mirror, then answer the failure (zuraffa_codegen#1912).
-              await _reconcileMirrorToDurable();
-              _notify();
+              // Reconciliation reports its own outcome: emit the normal snapshot only
+              // when the mirror was actually restored, so a failed reconciliation
+              // never publishes the un-reconciled batch as committed.
+              if (await _reconcileMirrorToDurable()) {
+                _notify();
+              }
               return Result<ZfaStoreMutation, AppFailure>.err(
                 AppFailure.storage(
                   message:

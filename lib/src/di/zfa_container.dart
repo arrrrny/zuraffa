@@ -154,7 +154,12 @@ final class ZfaContainer {
       return;
     }
     _storeAdapters[adapter.descriptor.typeName] = adapter;
-    _storeAdapterDisposals.add(adapter);
+    // A re-registration of an adapter already queued (for example restoring
+    // one the borrow path displaced) must not queue it twice: one drain
+    // disposes it once, in reverse registration order.
+    if (!_storeAdapterDisposals.any((a) => identical(a, adapter))) {
+      _storeAdapterDisposals.add(adapter);
+    }
   }
 
   /// The adapter registered for [descriptor]'s entity type, or `null`

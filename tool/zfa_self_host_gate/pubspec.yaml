@@ -102,8 +102,10 @@
 # produced. At the dev.65 pin, `verify --strict` flagged those splits as extra
 # files the emitter never produced; at dev.68 the emitter produces them, so
 # the gate is byte-identical again. dev.68 is not published yet, so this pin
-# is a git dependency on the PR #1921 head (509f8180); bump it to the
-# 8.0.0-dev.68 version pin once that publishes.
+# is a git dependency on the facade-emitter fix branch
+# (fix/issue-2613-facade-emitters, ae44a9d7: disposal-queue dedupe, reconcile
+# decode preflight, snapshot-notify gate); bump it to the 8.0.0-dev.68 version
+# pin once that publishes.
 name: zfa_self_host_gate
 publish_to: none
 environment:
@@ -112,7 +114,7 @@ dependencies:
   zuraffa_codegen:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen.git
-      ref: 509f8180eb973d705f2b487a5429b8d97d3b593b
+      ref: ae44a9d7e17a7b092c4b50f73707e74926b640d2
 # The facade targets zuraffa_core 8.0.0-dev.66 (its published core), so the
 # gate resolves zuraffa_codegen 8.0.0-dev.68 against that SAME core. Without
 # this, the global activate resolves zuraffa_codegen's own zuraffa_core to
