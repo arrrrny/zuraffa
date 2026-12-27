@@ -115,7 +115,7 @@ dependencies:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen.git
       ref: 2508248be74994cbffbb79ba406e1d3b0b01bb3f
-# Raised to the gated emitter for arrrrny/zuraffa#2621 (fix/issue-2621-gate,
+# Raised to the gated emitter for arrrrny/zuraffa#2626 (fix/issue-2621-gate,
 # 2508248b): it adds the dev.68 zuraffa_core re-export gate so the facade
 # re-emit no longer emits redundant zorphy_annotation imports. The dev.66
 # override below keeps THIS codegen package compiling against dev.66 (the
