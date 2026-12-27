@@ -341,8 +341,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: ae44a9d7e17a7b092c4b50f73707e74926b640d2
-      resolved-ref: ae44a9d7e17a7b092c4b50f73707e74926b640d2
+      ref: "2508248be74994cbffbb79ba406e1d3b0b01bb3f"
+      resolved-ref: "2508248be74994cbffbb79ba406e1d3b0b01bb3f"
       url: "https://github.com/arrrrny/zuraffa_codegen.git"
     source: git
     version: "8.0.0-dev.68"

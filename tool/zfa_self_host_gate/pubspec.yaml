@@ -114,7 +114,14 @@ dependencies:
   zuraffa_codegen:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen.git
-      ref: ae44a9d7e17a7b092c4b50f73707e74926b640d2
+      ref: 2508248be74994cbffbb79ba406e1d3b0b01bb3f
+# Raised to the gated emitter for arrrrny/zuraffa#2626 (fix/issue-2621-gate,
+# 2508248b): it adds the dev.68 zuraffa_core re-export gate so the facade
+# re-emit no longer emits redundant zorphy_annotation imports. The dev.66
+# override below keeps THIS codegen package compiling against dev.66 (the
+# dev.68 re-export would make its own self-host factories ambiguous); the
+# facade this gate emits targets dev.68 and is emitted/verified against that
+# core barrel via --core-barrel.
 # The facade targets zuraffa_core 8.0.0-dev.66 (its published core), so the
 # gate resolves zuraffa_codegen 8.0.0-dev.68 against that SAME core. Without
 # this, the global activate resolves zuraffa_codegen's own zuraffa_core to
