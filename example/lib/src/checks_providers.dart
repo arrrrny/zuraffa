@@ -14,9 +14,12 @@ Future<void> checkReq02ServiceProviders() async {
   const systemClock = SystemClockProvider();
   final sysNow = systemClock.now();
   await systemClock.sleep(Duration.zero);
+  // Smoke check only: SystemClockProvider returns the wall clock, but the two
+  // readings are not asserted ordered — the host clock may step backwards
+  // (NTP). Deterministic ordering is asserted on the virtual clock below.
   check(
-    !systemClock.now().isBefore(sysNow),
-    'SystemClockProvider.now() moved backwards',
+    sysNow.difference(DateTime.now()).abs() < const Duration(hours: 1),
+    'SystemClockProvider.now() returns a plausible wall-clock reading',
   );
 
   const virtualClock = VirtualClockProvider(1700000000000);

@@ -253,14 +253,24 @@ Future<void> checkReq10ProofRefreshDiffAndXray() async {
     'empty proof suite report has no surviving mutants or empty flows',
   );
 
-  // 2. RefreshCycleProof.
-  final cycleClock = ZfaVirtualClock(0);
+  // 2. RefreshCycleProof. Pinned to the Unix epoch so the fired instants are
+  // the literal interval boundaries (ZfaVirtualClock(0) seeds from
+  // 2026-01-01T00:00:00Z per ZFC-016, not epoch 0).
+  final cycleClock = ZfaVirtualClock.atEpoch(DateTime.utc(1970));
   final cycleProof = RefreshCycleProof(
     clock: cycleClock,
     interval: const Duration(minutes: 15),
   );
-  await cycleProof.run(3, (_) async {});
+  final firedTimes = <int>[];
+  await cycleProof.run(3, (clock) async {
+    firedTimes.add(clock.nowMillis);
+  });
   cycleProof.expectFired(3);
+  checkListEquals(firedTimes, <int>[
+    900000,
+    1800000,
+    2700000,
+  ], 'RefreshCycleProof fires on each interval boundary');
   checkThrows<ZfaMisuseError>(
     () => cycleProof.expectFired(2),
     'RefreshCycleProof.expectFired detects wrong count',
