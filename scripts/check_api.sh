@@ -64,7 +64,14 @@ dart pub get --enforce-lockfile >/dev/null
 
 if [ "$MODE" = --write ]; then
     deps_golden_contents > "$DEPS_GOLDEN"
-    exec dart run api_summary --package-path "$ROOT_DIR" --write
+    # The facade is part-split (zuraffa_codegen dev.68): public classes extend
+    # private base/part types, and the api.txt golden records that private
+    # inheritance (scripts/check_api.sh header, finding #2613). The api_summary
+    # gate flags non-public types in public signatures unless allowed, so the
+    # golden regeneration and the check both allow them — the api.txt golden
+    # still pins the full public API, this only relaxes the separate
+    # "non-public types in signatures" hygiene rule for the intentional split.
+    exec dart run api_summary --package-path "$ROOT_DIR" --write --allow-non-public-types
 fi
 
 if ! diff -u --label "api_deps.txt (committed)" --label "api_deps.txt (from pubspec.yaml)" \
@@ -73,4 +80,6 @@ if ! diff -u --label "api_deps.txt (committed)" --label "api_deps.txt (from pubs
     exit 1
 fi
 
-exec dart run api_summary --package-path "$ROOT_DIR" --check
+# Same allow as --write: the split facade's private bases are recorded in
+# api.txt (finding #2613) and are not API drift.
+exec dart run api_summary --package-path "$ROOT_DIR" --check --allow-non-public-types
