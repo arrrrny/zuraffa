@@ -80,6 +80,8 @@ if ! diff -u --label "api_deps.txt (committed)" --label "api_deps.txt (from pubs
     exit 1
 fi
 
-# Same allow as --write: the split facade's private bases are recorded in
-# api.txt (finding #2613) and are not API drift.
+# The check branch keeps --allow-non-public-types: api_summary 1.3.1
+# accepts it only together with --check, and the allow relaxes the
+# hygiene rule for the split facade's private bases (finding #2613),
+# which are recorded in api.txt and are not API drift.
 exec dart run api_summary --package-path "$ROOT_DIR" --check --allow-non-public-types
