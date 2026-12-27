@@ -91,17 +91,17 @@ jobs:
         # facade, and `zuraffa_flutter` has its own checkout.
         run: |
           set -euo pipefail
-          codegen_version=$(awk '/^  zuraffa_codegen:/{print $2}' tool/zfa_self_host_gate/pubspec.yaml)
-          dart pub global activate zuraffa_codegen "$codegen_version"
+          (cd tool/zfa_self_host_gate && dart pub get)
+          ZFA_SCRIPT="$(python3 -c 'import json,urllib.parse;pc=json.load(open("tool/zfa_self_host_gate/.dart_tool/package_config.json"));r=[p for p in pc["packages"] if p["name"]=="zuraffa_codegen"][0]["rootUri"];print(urllib.parse.urlparse(r).path+"/bin/zfa.dart")')"
           core_version=$(awk '/^  zuraffa_core:/{found=1} found&&/version:/{gsub(/"/,"",$2); print $2; exit}' pubspec.lock)
           core_barrel="$HOME/.pub-cache/hosted/pub.dev/zuraffa_core-$core_version/lib/zuraffa_core.dart"
           scratch=$(mktemp -d)
           mkdir -p "$scratch/zuraffa"
           git archive HEAD | tar -x -C "$scratch/zuraffa"
-          dart pub global run zuraffa_codegen:zfa self-host emit \
+          dart run --packages=tool/zfa_self_host_gate/.dart_tool/package_config.json "$ZFA_SCRIPT" self-host emit \
             --zuraffa "$scratch/zuraffa" --zuraffa-flutter "$scratch/zuraffa_flutter" \
             --core-barrel "$core_barrel"
-          dart pub global run zuraffa_codegen:zfa self-host verify --strict \
+          dart run --packages=tool/zfa_self_host_gate/.dart_tool/package_config.json "$ZFA_SCRIPT" self-host verify --strict \
             --zuraffa . --zuraffa-flutter "$scratch/zuraffa_flutter" \
             --core-barrel "$core_barrel"
 
@@ -126,9 +126,9 @@ jobs:
         # crash that still prints a verdict cannot pass as green.
         run: |
           set -euo pipefail
-          codegen_version=$(awk '/^  zuraffa_codegen:/{print $2}' tool/zfa_self_host_gate/pubspec.yaml)
-          dart pub global activate zuraffa_codegen "$codegen_version"
-          report="$(dart pub global run zuraffa_codegen:zfa proof check --json)" || { printf '%s\n' "$report"; exit 1; }
+          (cd tool/zfa_self_host_gate && dart pub get)
+          ZFA_SCRIPT="$(python3 -c 'import json,urllib.parse;pc=json.load(open("tool/zfa_self_host_gate/.dart_tool/package_config.json"));r=[p for p in pc["packages"] if p["name"]=="zuraffa_codegen"][0]["rootUri"];print(urllib.parse.urlparse(r).path+"/bin/zfa.dart")')"
+          report="$(dart run --packages=tool/zfa_self_host_gate/.dart_tool/package_config.json "$ZFA_SCRIPT" proof check --json)" || { printf '%s\n' "$report"; exit 1; }
           printf '%s\n' "$report"
           printf '%s\n' "$report" | jq -e '.exitCode == 0' >/dev/null
 
@@ -170,8 +170,8 @@ jobs:
         # back to HEAD would audit an empty range and pass by accident.
         run: |
           set -euo pipefail
-          codegen_version=$(awk '/^  zuraffa_codegen:/{print $2}' tool/zfa_self_host_gate/pubspec.yaml)
-          dart pub global activate zuraffa_codegen "$codegen_version"
+          (cd tool/zfa_self_host_gate && dart pub get)
+          ZFA_SCRIPT="$(python3 -c 'import json,urllib.parse;pc=json.load(open("tool/zfa_self_host_gate/.dart_tool/package_config.json"));r=[p for p in pc["packages"] if p["name"]=="zuraffa_codegen"][0]["rootUri"];print(urllib.parse.urlparse(r).path+"/bin/zfa.dart")')"
           target="origin/${GITHUB_BASE_REF:-master}"
           if [ -n "${GITHUB_BASE_REF:-}" ]; then
             if ! git rev-parse --verify --quiet "$target" >/dev/null; then
@@ -184,7 +184,7 @@ jobs:
             base="$(git merge-base HEAD "$target" 2>/dev/null || git rev-parse HEAD)"
           fi
           set +e
-          dart pub global run zuraffa_codegen:zfa tdd verify --branch --base "$base" --no-tasks
+          dart run --packages=tool/zfa_self_host_gate/.dart_tool/package_config.json "$ZFA_SCRIPT" tdd verify --branch --base "$base" --no-tasks
           verdict=$?
           set -e
           [ "$verdict" -eq 0 ] && exit 0

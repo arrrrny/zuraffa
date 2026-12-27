@@ -15,6 +15,8 @@ import '../infrastructure/durable/jsonl_durable_storage.dart';
 import '../infrastructure/durable/sqlite_durable_storage.dart';
 import 'zfa_container.dart' show ZfaContainer;
 
+part 'zuraffa_bootstrap/lifecycle.dart';
+
 final class ZuraffaBootstrap {
   ZuraffaBootstrap._(
     ZfaContainer container,
@@ -110,15 +112,7 @@ final class ZuraffaBootstrap {
 
   /// Composes the application root and resumes interrupted durable work.
   ///
-  /// Recovery durations are read from `ZfaContext.clock`, so passing a
-  /// `ZfaVirtualClock` drives them deterministically. The per-task
-  /// deadline is still a real-time bound (`Future.timeout` schedules a
-  /// real timer) (#493).
-  ///
-  /// `closeStorageOverride` is a testing seam: it runs after the real
-  /// storage close (so the single-owner lock is released) and before
-  /// the bootstrap is marked disposed, so an injected failure leaves
-  /// it retryable exactly as a real close failure does.
+  /// The implementation lives in the `lifecycle.dart` part (`_runBootstrap`); this wrapper keeps the static entry point and its public signature unchanged (zuraffa_codegen#1866).
   static Future<Result<ZuraffaBootstrap, AppFailure>> run({
     required List<ZorphyEntityDescriptor> descriptors,
     List<ZfaModule> modules = const <ZfaModule>[],
@@ -153,365 +147,36 @@ final class ZuraffaBootstrap {
     ZfaTaskRetryPolicy retryPolicy = const ZfaTaskRetryPolicy.noRetry(),
     ZfaBackgroundSchedulerPort? backgroundScheduler,
     Duration idempotencyTtl = const Duration(milliseconds: 86400000),
-  }) async {
-    final effectiveContext = context?.call() ?? ZfaContext.root();
-    final startedAt = effectiveContext.clock.now;
-    final sortedModules = _sortModules(modules);
-    if (sortedModules.isErr) {
-      return Err<ZuraffaBootstrap, AppFailure>(sortedModules.errorOrNull!);
-    }
-    final orderedModules = sortedModules.valueOrNull!;
-    final registry = ZfaTypeRegistry();
-    for (final descriptor in descriptors) {
-      registry.register(descriptor);
-    }
-    for (final module in orderedModules) {
-      module.registerDescriptors(registry);
-    }
-    final moduleBuilder = ZfaBootstrapBuilder();
-    for (final module in orderedModules) {
-      module.configure(moduleBuilder);
-    }
-    final ZfaFailureClassifier<AppFailure>? failureClassifier =
-        moduleBuilder.failureClassifiers.isEmpty
-        ? null
-        : ZfaChainedFailureClassifier<AppFailure>(
-            moduleBuilder.failureClassifiers
-                .map(
-                  (classifier) => ZfaCallbackFailureClassifier<AppFailure>(
-                    (error, stackTrace) =>
-                        classifier(error, stackTrace ?? StackTrace.empty),
-                  ),
-                )
-                .toList(growable: false),
-          );
-    late final ZfaTaskStorage taskStorage;
-    late final ZfaIdempotencyStorage idempotencyStorage;
-    late final ZfaJournalStorage journalStorage;
-    late final ZfaOutboxStorage outboxStorage;
-    Future<void> Function() closeStorage = () async {};
-    try {
-      switch (persistence) {
-        case FileWalPersistenceDescriptor(:final directoryPath):
-          final jsonlFile = File('$directoryPath/zuraffa_durable.jsonl');
-          final jsonlStorage = await JsonlDurableStorage.open(jsonlFile);
-          taskStorage = jsonlStorage;
-          idempotencyStorage = jsonlStorage;
-          journalStorage = jsonlStorage;
-          outboxStorage = jsonlStorage;
-          closeStorage = jsonlStorage.close;
-        case SqlitePersistenceDescriptor():
-          final dbFile = File(sqliteDatabasePath);
-          final sqliteStorage = await SqliteDurableStorage.open(
-            dbFile,
-            database: sqliteDatabase,
-          );
-          taskStorage = sqliteStorage;
-          idempotencyStorage = sqliteStorage;
-          journalStorage = sqliteStorage;
-          outboxStorage = sqliteStorage;
-          closeStorage = sqliteStorage.close;
-        case InMemoryPersistenceDescriptor():
-          taskStorage = InMemoryTaskStorage();
-          idempotencyStorage = InMemoryIdempotencyStorage();
-          journalStorage = InMemoryJournalStorage();
-          outboxStorage = InMemoryOutboxStorage();
-      }
-    } on Object catch (error, stackTrace) {
-      await closeStorage();
-      return Err<ZuraffaBootstrap, AppFailure>(
-        AppFailure.from(error, stackTrace, failureClassifier),
-      );
-    }
-    final startedModules = <ZfaModule>[];
-    final hydratedAdapters = <ZfaStoreAdapter>[];
-    ZfaTaskRunner? taskRunnerForTeardown;
-    var moduleSchedulesRegistered = false;
-    try {
-      final processOwnerId =
-          ownerId ?? ProcessIdempotencyOwnerProvider().ownerId;
-      final taskRegistry = ZfaTaskRegistry();
-      final taskRunner = taskRunnerForTeardown = ZfaTaskRunner(
-        storage: taskStorage,
-        registry: taskRegistry,
-        ownerId: processOwnerId,
-        leaseDuration: leaseDuration,
-        connectivity: connectivity,
-        telemetry: telemetry,
-        retryPolicy: retryPolicy,
-      );
-      final idempotencyStore = ZfaIdempotencyStore(
-        storage: idempotencyStorage,
-        ownerId: processOwnerId,
-      );
-      final intentRegistry = ZfaIntentRegistry();
-      final walJournal = ZfaWalJournal(journalStorage, intentRegistry);
-      final supervisor = ZfaSupervisor(
-        storage: journalStorage,
-        registry: intentRegistry,
-        journal: walJournal,
-      );
-      final registeredTaskNames = <String>{};
-      registerUseCases?.call(supervisor);
-      var hydratedEntities = 0;
-      for (final adapter in <ZfaStoreAdapter>[
-        ...storeAdapters,
-        ...moduleBuilder.storeAdapters,
-      ]) {
-        final loaded = await adapter.load();
-        if (loaded.isErr) {
-          throw loaded.errorOrNull!;
-        }
-        hydratedEntities += loaded.valueOrNull?.length ?? 0;
-        hydratedAdapters.add(adapter);
-      }
-      final containerStore = switch (singletons) {
-        EagerSingletonPolicy() => store ?? ZfaStore(registry: registry),
-        LazySingletonPolicy() => store,
-      };
-      final reactionBus = ZfaReactionBus();
-      for (final registrar in moduleBuilder.reactionRegistrars) {
-        registrar(reactionBus);
-      }
-      final container = ZfaContainer(
-        registry: registry,
-        store: containerStore,
-        outboxStorage: outboxStorage,
-        reactionBus: reactionBus,
-      );
-      for (final adapter in hydratedAdapters) {
-        container.registerStoreAdapter(adapter);
-      }
-      // A registrar receives no registered-name set, so the bootstrap's
-      // completeness check cannot see a name a module registers here:
-      // modules must not register the bootstrap's declared durable tasks.
-      for (final registrar in moduleBuilder.taskRegistrars) {
-        registrar(taskRegistry, taskRunner);
-      }
-      for (final module in orderedModules) {
-        try {
-          startedModules.add(module);
-          final started = await module.start(effectiveContext);
-          if (started.isErr) {
-            throw started.errorOrNull!;
-          }
-        } on Object catch (error, stackTrace) {
-          final failure = AppFailure.from(error, stackTrace, failureClassifier);
-          await _teardownModules(
-            startedModules,
-            hydratedAdapters,
-            closeStorage,
-          );
-          return Err<ZuraffaBootstrap, AppFailure>(failure);
-        }
-      }
-      final scheduler = backgroundScheduler;
-      if (scheduler != null) {
-        for (final schedule in moduleBuilder.backgroundSchedules) {
-          final scheduled = await scheduler.schedulePeriodic(
-            schedule,
-            effectiveContext,
-          );
-          if (scheduled.isErr) {
-            try {
-              final cancelResult = await scheduler.cancelAll(
-                effectiveContext.withoutCancellation(),
-              );
-              if (cancelResult.isErr) {
-                throw cancelResult.errorOrNull!;
-              }
-            } on Object {
-              // Isolated: the rollback must not replace the registration
-              // failure thrown below; the bootstrap is never used either way.
-            }
-            throw scheduled.errorOrNull!;
-          }
-          moduleSchedulesRegistered = true;
-        }
-      }
-      registerTasks?.call(
-        container,
-        taskRegistry,
-        taskRunner,
-        registeredTaskNames,
-      );
-      verifyTaskRegistryCompleteness(registeredTaskNames);
-      switch (recovery) {
-        case RecoverOnStartupPolicy():
-          final walRecovery = await supervisor.recover(effectiveContext);
-          if (walRecovery.isErr) {
-            throw walRecovery.errorOrNull!;
-          }
-          await idempotencyStore.compactOlderThan(
-            idempotencyTtl,
-            context: effectiveContext,
-          );
-        case DeferRecoveryPolicy():
-          break;
-      }
-      final pendingTasks = recovery is RecoverOnStartupPolicy
-          ? (await taskStorage.listIncompleteTasks())
-                .where((record) => record.status != ZfaTaskStatus.waiting)
-                .toList()
-          : const <ZfaTaskRecord>[];
-      final pool = recoveryPool ?? ZfaPool(resumeConcurrency);
-      final durationsMillis = <String, int>{};
-      final settled = await Future.wait(
-        <Future<Result<ZfaTaskResumeOutcome, AppFailure>>>[
-          for (final record in pendingTasks)
-            pool.withResource<ZfaTaskResumeOutcome>(() async {
-              final taskStartedAt = effectiveContext.clock.now;
-              final taskContext = effectiveContext.child();
-              try {
-                return await taskRunner
-                    .resumeOne(record, taskContext)
-                    .timeout(
-                      perTaskDeadline,
-                      onTimeout: () {
-                        taskContext.cancellation.cancel(
-                          'resume deadline exceeded',
-                        );
-                        throw TimeoutException(
-                          'resume deadline exceeded',
-                          perTaskDeadline,
-                        );
-                      },
-                    );
-              } finally {
-                final taskElapsedMillis = effectiveContext.clock.now
-                    .difference(taskStartedAt)
-                    .inMilliseconds;
-                durationsMillis[record.taskId] = taskElapsedMillis < 0
-                    ? 0
-                    : taskElapsedMillis;
-              }
-            }),
-        ],
-      );
-      final dueOutcomes = recovery is RecoverOnStartupPolicy
-          ? await taskRunner.resumeDue(effectiveContext, pool: pool)
-          : const <ZfaTaskResumeOutcome>[];
-      if (recoveryPool == null) {
-        await pool.close();
-      }
-      final resumeOutcomes = <ZfaTaskResumeOutcome>[...dueOutcomes];
-      var recoveredTasks = 0;
-      final failedRecoveries = <ZfaTaskRecoveryOutcome>[];
-      for (var index = 0; index < settled.length; index++) {
-        final result = settled[index];
-        final record = pendingTasks[index];
-        final outcome = result.valueOrNull;
-        if (outcome != null) {
-          resumeOutcomes.add(outcome);
-        }
-        final failure = result.errorOrNull ?? outcome?.result.errorOrNull;
-        if (failure == null) {
-          recoveredTasks++;
-          continue;
-        }
-        failedRecoveries.add(
-          ZfaTaskRecoveryOutcome.fromTrusted(
-            taskId: outcome?.taskId ?? record.taskId,
-            taskName: outcome?.taskName ?? record.taskName,
-            durationMillis: durationsMillis[record.taskId] ?? 0,
-            failureWire: <String, Object?>{
-              'message': failure.message,
-              'code': failure.code,
-            },
-          ),
-        );
-      }
-      for (final outcome in dueOutcomes) {
-        final failure = outcome.result.errorOrNull;
-        if (failure == null) {
-          recoveredTasks++;
-          continue;
-        }
-        failedRecoveries.add(
-          ZfaTaskRecoveryOutcome.fromTrusted(
-            taskId: outcome.taskId,
-            taskName: outcome.taskName,
-            durationMillis: durationsMillis[outcome.taskId] ?? 0,
-            failureWire: <String, Object?>{
-              'message': failure.message,
-              'code': failure.code,
-            },
-          ),
-        );
-      }
-      final waitingTasks = recovery is RecoverOnStartupPolicy
-          ? (await taskStorage.listIncompleteTasks())
-                .where((record) => record.status == ZfaTaskStatus.waiting)
-                .length
-          : 0;
-      final syncOutboxPending = sync == null
-          ? 0
-          : (await outboxStorage.readPending()).length;
-      final elapsedMillis = effectiveContext.clock.now
-          .difference(startedAt)
-          .inMilliseconds;
-      final startupReport = ZfaStartupReport(
-        recoveredTasks: recoveredTasks,
-        failedRecoveries: failedRecoveries,
-        waitingTasks: waitingTasks,
-        hydratedEntities: hydratedEntities,
-        syncOutboxPending: syncOutboxPending,
-        durationMillis: elapsedMillis < 0 ? 0 : elapsedMillis,
-      );
-      return Ok<ZuraffaBootstrap, AppFailure>(
-        ZuraffaBootstrap._(
-          container,
-          registry,
-          closeStorage,
-          closeStorageOverride,
-          closeSyncTransport,
-          startedModules,
-          effectiveContext,
-          taskStorage: taskStorage,
-          idempotencyStorage: idempotencyStorage,
-          journalStorage: journalStorage,
-          outboxStorage: outboxStorage,
-          taskRegistry: taskRegistry,
-          taskRunner: taskRunner,
-          idempotencyStore: idempotencyStore,
-          intentRegistry: intentRegistry,
-          walJournal: walJournal,
-          supervisor: supervisor,
-          startupTaskRecoveryResults: resumeOutcomes,
-          startupReport: startupReport,
-          syncTransport: sync,
-          cachePolicy: cache,
-          drainTimeout: drainTimeout,
-          failureClassifier: failureClassifier,
-          backgroundScheduler: backgroundScheduler,
-        ),
-      );
-    } on Object catch (error, stackTrace) {
-      if (moduleSchedulesRegistered) {
-        try {
-          final cancelResult = await backgroundScheduler?.cancelAll(
-            effectiveContext.withoutCancellation(),
-          );
-          if (cancelResult != null && cancelResult.isErr) {
-            throw cancelResult.errorOrNull!;
-          }
-        } on Object {
-          // Isolated: a scheduler that fails to cancel must not skip the
-          // teardown or the startup error reported below.
-        }
-      }
-      taskRunnerForTeardown?.dispose();
-      try {
-        await _teardownModules(startedModules, hydratedAdapters, closeStorage);
-      } on Object {
-        // Isolated: the startup failure below is reported as Err; a
-        // teardown failure must not replace it with a raw error outside
-        // the Err contract.
-      }
-      return Err<ZuraffaBootstrap, AppFailure>(
-        AppFailure.from(error, stackTrace, failureClassifier),
-      );
-    }
+  }) {
+    return _runBootstrap(
+      descriptors: descriptors,
+      modules: modules,
+      persistence: persistence,
+      singletons: singletons,
+      recovery: recovery,
+      recoveryPool: recoveryPool,
+      resumeConcurrency: resumeConcurrency,
+      perTaskDeadline: perTaskDeadline,
+      leaseDuration: leaseDuration,
+      drainTimeout: drainTimeout,
+      context: context,
+      sync: sync,
+      closeSyncTransport: closeSyncTransport,
+      closeStorageOverride: closeStorageOverride,
+      cache: cache,
+      storeAdapters: storeAdapters,
+      store: store,
+      registerUseCases: registerUseCases,
+      registerTasks: registerTasks,
+      sqliteDatabasePath: sqliteDatabasePath,
+      sqliteDatabase: sqliteDatabase,
+      ownerId: ownerId,
+      connectivity: connectivity,
+      telemetry: telemetry,
+      retryPolicy: retryPolicy,
+      backgroundScheduler: backgroundScheduler,
+      idempotencyTtl: idempotencyTtl,
+    );
   }
 
   static void verifyTaskRegistryCompleteness(Set<String> registeredTaskNames) {

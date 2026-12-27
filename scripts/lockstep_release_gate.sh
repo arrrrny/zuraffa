@@ -325,21 +325,30 @@ gate_verify() {
   # Activate the resolver's PIN, not whatever happens to be globally active:
   # the emitter that verifies the facade must be the one the facade was built
   # with (tool/zfa_self_host_gate/pubspec.yaml).
-  codegen_version="$(awk '/^  zuraffa_codegen:/{print $2}' "$ROOT/tool/zfa_self_host_gate/pubspec.yaml")"
-  [ -n "$codegen_version" ] || { echo "self-host verify: FAIL — no zuraffa_codegen pin in tool/zfa_self_host_gate/pubspec.yaml" >&2; return 1; }
-
+  # Resolve the emitter the way the gate and CI do: from the self-host gate
+  # package's own package_config, which honors the pin in
+  # tool/zfa_self_host_gate/pubspec.yaml whether it is a version OR a git ref
+  # (the facade is git-pinned to the facade-emitter fix branch until dev.68
+  # publishes). A scalar-version-only read cannot consume the git pin and
+  # reported "no zuraffa_codegen pin" (#2613 finding).
   scratch="$(mktemp -d)"
-  dart pub global activate "$SELF_HOST_GATE_PACKAGE" "$codegen_version" >/dev/null 2>&1 || {
-    echo "self-host verify: FAIL — cannot activate $SELF_HOST_GATE_PACKAGE $codegen_version" >&2
+  if ! ( cd "$ROOT/tool/zfa_self_host_gate" && dart pub get ); then
+    echo "self-host verify: FAIL — cannot resolve the self-host gate" >&2
+    rm -rf "$scratch"; return 1
+  fi
+  local gate_pc="$ROOT/tool/zfa_self_host_gate/.dart_tool/package_config.json"
+  local zfa_script
+  zfa_script="$(python3 -c 'import json,urllib.parse;pc=json.load(open("'"$gate_pc"'"));r=[p for p in pc["packages"] if p["name"]=="zuraffa_codegen"][0]["rootUri"];print(urllib.parse.urlparse(r).path+"/bin/zfa.dart")')" || {
+    echo "self-host verify: FAIL — zuraffa_codegen not in the gate package_config" >&2
     rm -rf "$scratch"; return 1
   }
-  ( cd "$ROOT" && dart pub global run "$SELF_HOST_GATE_PACKAGE:zfa" self-host emit \
+  ( cd "$ROOT" && dart run --packages="$gate_pc" "$zfa_script" self-host emit \
       --zuraffa . --zuraffa-flutter "$scratch/zuraffa_flutter" \
       --core-barrel "$core_barrel" ) || {
     echo "self-host emit: FAIL (the emitter could not run against core $core_version)" >&2
     rm -rf "$scratch"; return 1
   }
-  if ! ( cd "$ROOT" && dart pub global run "$SELF_HOST_GATE_PACKAGE:zfa" self-host verify --strict \
+  if ! ( cd "$ROOT" && dart run --packages="$gate_pc" "$zfa_script" self-host verify --strict \
       --zuraffa . --zuraffa-flutter "$scratch/zuraffa_flutter" \
       --core-barrel "$core_barrel" ); then
     rm -rf "$scratch"; return 1
