@@ -66,12 +66,12 @@ if [ "$MODE" = --write ]; then
     deps_golden_contents > "$DEPS_GOLDEN"
     # The facade is part-split (zuraffa_codegen dev.68): public classes extend
     # private base/part types, and the api.txt golden records that private
-    # inheritance (scripts/check_api.sh header, finding #2613). The api_summary
-    # gate flags non-public types in public signatures unless allowed, so the
-    # golden regeneration and the check both allow them — the api.txt golden
-    # still pins the full public API, this only relaxes the separate
-    # "non-public types in signatures" hygiene rule for the intentional split.
-    exec dart run api_summary --package-path "$ROOT_DIR" --write --allow-non-public-types
+    # inheritance (scripts/check_api.sh header, finding #2613). api_summary
+    # 1.3.1 accepts --allow-non-public-types only together with --check
+    # (finding #2623), so the write branch must not pass it; the check below
+    # is where the hygiene rule is relaxed for the intentional split, and the
+    # api.txt golden still pins the full public API.
+    exec dart run api_summary --package-path "$ROOT_DIR" --write
 fi
 
 if ! diff -u --label "api_deps.txt (committed)" --label "api_deps.txt (from pubspec.yaml)" \
@@ -80,6 +80,8 @@ if ! diff -u --label "api_deps.txt (committed)" --label "api_deps.txt (from pubs
     exit 1
 fi
 
-# Same allow as --write: the split facade's private bases are recorded in
-# api.txt (finding #2613) and are not API drift.
+# The check branch keeps --allow-non-public-types: api_summary 1.3.1
+# accepts it only together with --check, and the allow relaxes the
+# hygiene rule for the split facade's private bases (finding #2613),
+# which are recorded in api.txt and are not API drift.
 exec dart run api_summary --package-path "$ROOT_DIR" --check --allow-non-public-types
