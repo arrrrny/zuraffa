@@ -1,15 +1,20 @@
 {
-  "version": "1.0.8.dev0",
+  "version": "1.5.2.dev0",
   "integration_state_schema": 1,
   "installed_integrations": [
-    "zed"
+    "zed",
+    "kimi"
   ],
   "integration_settings": {
     "zed": {
       "script": "sh",
       "invoke_separator": "-"
+    },
+    "kimi": {
+      "script": "sh",
+      "invoke_separator": "-"
     }
   },
-  "integration": "zed",
-  "default_integration": "zed"
+  "integration": "kimi",
+  "default_integration": "kimi"
 }
