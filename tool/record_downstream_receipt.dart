@@ -31,9 +31,8 @@ String? _lockedVersion(String text, String package) {
   for (var i = 0; i < lines.length; i++) {
     if (lines[i].trimRight() == '  $package:') {
       for (var j = i + 1; j < lines.length && j < i + 8; j++) {
-        final match = RegExp(
-          r'^\s+version:\s*"?([^"\s]+)"?',
-        ).firstMatch(lines[j]);
+        final match = RegExp(r'^\s+version:\s*"?([^"\s]+)"?')
+            .firstMatch(lines[j]);
         if (match != null) return match.group(1);
       }
     }
