@@ -5,6 +5,56 @@ import 'package:zuraffa/zuraffa.dart';
 
 import 'example_harness.dart';
 
+/// A controllable [ClockService] for the scheduler check: [sleep] parks until
+/// [advance] moves simulated time past the sleep's due instant, so a scheduled
+/// callback can be shown pending before its deadline and fired only after the
+/// clock advances to it. A fixed clock (e.g. [VirtualClockProvider]) completes
+/// [sleep] immediately, which fires callbacks early and lets a count pass
+/// without ever measuring the wait.
+class _ManualClock implements ClockService {
+  _ManualClock(this._nowMillis);
+
+  int _nowMillis;
+  final List<_PendingSleep> _pending = <_PendingSleep>[];
+
+  @override
+  DateTime now() => DateTime.fromMillisecondsSinceEpoch(_nowMillis);
+
+  @override
+  Future<void> sleep(Duration duration) {
+    final pending = _PendingSleep(
+      _nowMillis + duration.inMilliseconds,
+      Completer<void>(),
+    );
+    _pending.add(pending);
+    return pending.completer.future;
+  }
+
+  /// Moves simulated time forward, completing every sleep due in the window.
+  void advance(Duration duration) {
+    final target = _nowMillis + duration.inMilliseconds;
+    final due = <_PendingSleep>[];
+    _pending.removeWhere((p) {
+      if (p.due <= target) {
+        due.add(p);
+        return true;
+      }
+      return false;
+    });
+    _nowMillis = target;
+    for (final p in due) {
+      p.completer.complete();
+    }
+  }
+}
+
+class _PendingSleep {
+  _PendingSleep(this.due, this.completer);
+
+  final int due;
+  final Completer<void> completer;
+}
+
 /// REQ-02: Service providers (`ClockSchedulerProvider`, `SystemClockProvider`,
 /// `VirtualClockProvider`, `SeededRandomIdProvider`, `UuidRandomIdProvider`,
 /// `Sha256CryptoHashProvider`, `MapI18nProvider`, `InMemorySessionProvider`,
@@ -28,8 +78,11 @@ Future<void> checkReq02ServiceProviders() async {
     DateTime.fromMillisecondsSinceEpoch(1700000000000),
     'VirtualClockProvider.now()',
   );
-  await virtualClock.sleep(const Duration(hours: 1));
-  final scheduler = ClockSchedulerProvider(virtualClock);
+  // The scheduler needs a CONTROLLABLE clock: VirtualClockProvider is fixed
+  // (sleep completes immediately), which fires scheduled callbacks early and
+  // lets the count pass without ever measuring the wait.
+  final schedClock = _ManualClock(1700000000000);
+  final scheduler = ClockSchedulerProvider(schedClock);
   var fired = 0;
   scheduler.schedule(const Duration(seconds: 5), () => fired++);
   final cancelled = scheduler.schedule(
@@ -38,16 +91,37 @@ Future<void> checkReq02ServiceProviders() async {
   );
   cancelled.cancel();
   await Future<void>.delayed(Duration.zero);
-  checkEquals(fired, 1, 'ClockSchedulerProvider fired count');
+  checkEquals(
+    fired,
+    0,
+    'ClockSchedulerProvider callback pending before its deadline',
+  );
+  checkEquals(
+    schedClock.now(),
+    DateTime.fromMillisecondsSinceEpoch(1700000000000),
+    'clock did not advance while the callback was pending',
+  );
+  schedClock.advance(const Duration(seconds: 5));
+  await Future<void>.delayed(Duration.zero);
+  checkEquals(
+    fired,
+    1,
+    'ClockSchedulerProvider fired once the clock reached the deadline',
+  );
   checkThrows<ArgumentError>(
     () => scheduler.tick(Duration.zero),
     'ClockSchedulerProvider.tick(Duration.zero)',
   );
-  final firstTick = await scheduler.tick(const Duration(seconds: 10)).first;
+  // tick on a fresh controllable clock: it emits the advanced instant.
+  final tickClock = _ManualClock(1700000000000);
+  final tickScheduler = ClockSchedulerProvider(tickClock);
+  final tickFirst = tickScheduler.tick(const Duration(seconds: 10)).first;
+  await Future<void>.delayed(Duration.zero); // let the tick register its sleep
+  tickClock.advance(const Duration(seconds: 10));
   checkEquals(
-    firstTick,
-    DateTime.fromMillisecondsSinceEpoch(1700000000000),
-    'ClockSchedulerProvider.tick()',
+    await tickFirst,
+    tickClock.now(),
+    'ClockSchedulerProvider.tick() emits the advanced instant',
   );
 
   // Random ID providers.
