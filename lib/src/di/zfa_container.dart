@@ -6,14 +6,16 @@ import 'package:zuraffa_core/zuraffa_core.dart';
 /// `ZfaContainer` DI & bootstrap artifact (ZCG-011).
 final class ZfaContainer {
   ZfaContainer({
-    required this.registry,
+    required ZfaTypeRegistry registry,
     required ZfaStore? store,
-    required this.outboxStorage,
-    required this.reactionBus,
-    this.parent,
-  }) {
-    _store = store;
-  }
+    required ZfaOutboxStorage outboxStorage,
+    required ZfaReactionBus reactionBus,
+    ZfaContainer? parent,
+  }) : registry = registry,
+       _store = store,
+       outboxStorage = outboxStorage,
+       reactionBus = reactionBus,
+       parent = parent;
 
   /// A profile-scoped child: resolves everything [parent] holds
   /// and registers into its own overlay, so one profile's
@@ -62,7 +64,7 @@ final class ZfaContainer {
     return _store ?? parent?.store;
   }
 
-  set store(ZfaStore? value) {
+  void set store(ZfaStore? value) {
     _store = value;
   }
 
