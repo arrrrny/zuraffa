@@ -95,37 +95,18 @@
 # The committed facade is re-emitted at this pin and byte-locked by
 # `zfa self-host verify --strict`.
 #
-# Raised dev.65 -> dev.68 for arrrrny/zuraffa#2611: dev.68 is the first
-# zuaffa_codegen release carrying the manual <=600-LOC part-split emitter, so
-# the committed facade (re-emitted at dev.68) emits part splits for the
-# bootstrap and the persistence adapters instead of the monoliths dev.65
-# produced. At the dev.65 pin, `verify --strict` flagged those splits as extra
-# files the emitter never produced; at dev.68 the emitter produces them, so
-# the gate is byte-identical again. dev.68 is not published yet, so this pin
-# is a git dependency on the facade-emitter fix branch
-# (fix/issue-2613-facade-emitters, ae44a9d7: disposal-queue dedupe, reconcile
-# decode preflight, snapshot-notify gate); bump it to the 8.0.0-dev.68 version
-# pin once that publishes.
+# Raised dev.69 -> dev.70 for the 8.0.0-dev.70 line: zuraffa_codegen
+# 8.0.0-dev.70 carries the redirect hop-ceiling interpolation fix and the
+# emitted E2E test's request-envelope decode, and the facade is re-emitted
+# against zuraffa_core 8.0.0-dev.70. `verify --strict` is byte-identical
+# against the re-emitted tree.
 name: zfa_self_host_gate
 publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen:
-    git:
-      url: https://github.com/arrrrny/zuraffa_codegen.git
-      ref: 2508248be74994cbffbb79ba406e1d3b0b01bb3f
-# Raised to the gated emitter for arrrrny/zuraffa#2626 (fix/issue-2621-gate,
-# 2508248b): it adds the dev.68 zuraffa_core re-export gate so the facade
-# re-emit no longer emits redundant zorphy_annotation imports. The dev.66
-# override below keeps THIS codegen package compiling against dev.66 (the
-# dev.68 re-export would make its own self-host factories ambiguous); the
-# facade this gate emits targets dev.68 and is emitted/verified against that
-# core barrel via --core-barrel.
-# The facade targets zuraffa_core 8.0.0-dev.66 (its published core), so the
-# gate resolves zuraffa_codegen 8.0.0-dev.68 against that SAME core. Without
-# this, the global activate resolves zuraffa_codegen's own zuraffa_core to
-# dev.67, and the emitted facade (dev.67 tool core, dev.66 barrel) drifts and
-# trips avoid_dynamic_calls — see #2611.
+  zuraffa_codegen: 8.0.0-dev.70
+# The facade targets zuraffa_core 8.0.0-dev.70 (its published core), so the
+# gate resolves zuraffa_codegen 8.0.0-dev.70 against that SAME core.
 dependency_overrides:
-  zuraffa_core: 8.0.0-dev.66
+  zuraffa_core: 8.0.0-dev.70

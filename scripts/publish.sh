@@ -157,10 +157,10 @@ fi
 # Step 1b: Update version references in documentation
 # ============================================================
 if [[ "$OSTYPE" == "darwin"* ]]; then
-    sed -i '' -E 's/(zuraffa: \^)[0-9]+\.[0-9]+\.[0-9]+/\1'"$VERSION"'/' README.md website/static/docs/2-quick-start.md 2>/dev/null || true
+    sed -i '' -E 's/(zuraffa: \^)[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?/\1'"$VERSION"'/' README.md website/static/docs/2-quick-start.md 2>/dev/null || true
     sed -i '' -E 's/(currently `)[0-9]+\.[0-9]+\.[0-9]+(`)/\1'"$VERSION"'\2/' PUBLISH.md
 else
-    sed -i -E 's/(zuraffa: \^)[0-9]+\.[0-9]+\.[0-9]+/\1'"$VERSION"'/' README.md website/static/docs/2-quick-start.md 2>/dev/null || true
+    sed -i -E 's/(zuraffa: \^)[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?/\1'"$VERSION"'/' README.md website/static/docs/2-quick-start.md 2>/dev/null || true
     sed -i -E 's/(currently `)[0-9]+\.[0-9]+\.[0-9]+(`)/\1'"$VERSION"'\2/' PUBLISH.md
 fi
 echo "✅ Documentation version references updated to $VERSION (review diff before commit)"

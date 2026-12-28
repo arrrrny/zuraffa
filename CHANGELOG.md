@@ -1,3 +1,18 @@
+## [8.0.0-dev.70] - 2026-12-28
+
+### Change
+- Release 8.0.0-dev.70: re-emit the facade with zuraffa_codegen 8.0.0-dev.70 against zuraffa_core 8.0.0-dev.70 (zorphy_annotation ^3.11.7, zuraffa_core >=8.0.0-dev.70 <9.0.0).
+
+## [8.0.0-dev.69] - 2026-12-28
+
+### Change
+- Release 8.0.0-dev.69: re-emit the facade with zuraffa_codegen 8.0.0-dev.69 against zuraffa_core 8.0.0-dev.69 (zorphy_annotation ^3.11.7, zuraffa_core >=8.0.0-dev.69 <9.0.0).
+
+## [8.0.0-dev.68] - 2026-12-27
+
+### Change
+- dev.68 re-emit with the gated emitter: no redundant zorphy_annotation imports.
+
 ## [8.0.0-dev.66] - 2026-12-25
 
 ### Change
