@@ -26,6 +26,14 @@ analyzer:
     # (`cd apps/zikzak_demo && dart pub get && dart analyze`); the root context
     # has no package_config for its package: URIs.
     - apps/zikzak_demo/**
+    # specs/1256-update-setup-zuraffa-ui/tdd/red_repro.dart - an intentional
+    # RED reproduction for issue #1256. It documents CURRENT broken behavior
+    # and imports classes (DependencyWirer, WidgetAppShell) that do not exist
+    # in this revision, so it is not compile-valid and is not build input (it
+    # is not under lib/ or test/). Excluding it keeps the repository-wide gate
+    # (`dart analyze --fatal-infos`, added by the reusable dart_gate job) green
+    # without touching the lib/test analysis scope of the prior gate.
+    - specs/1256-update-setup-zuraffa-ui/tdd/red_repro.dart
   errors:
     # Generated-templating doc comments intentionally show `<T>` generics;
     # wrapping every angle bracket in backticks would hurt readability.
