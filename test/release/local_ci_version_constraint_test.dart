@@ -329,4 +329,128 @@ void main() {
       },
     );
   });
+
+  group(
+    'PR #2630 late review: build metadata / union n clobber / pub prerelease',
+    () {
+      // finding 1: build metadata retained and ordered (1.5.7+1 < 1.5.7+2)
+      test('>=1.5.7+2 rejects activated 1.5.7+1 via the fallback (build suffixes ordered)', () async {
+        final result = await runScript(
+          constraint: '>=1.5.7+2',
+          activated: '1.5.7+1',
+          probeExit: 2,
+        );
+        expect(result.exitCode, 0, reason: output(result));
+        expect(
+          activated(),
+          isTrue,
+          reason: '1.5.7+1 < 1.5.7+2; lower bound must re-activate',
+        );
+      });
+      test(
+        '>=1.5.7+2 accepts activated 1.5.7+2 without re-activation',
+        () async {
+          final result = await runScript(
+            constraint: '>=1.5.7+2',
+            activated: '1.5.7+2',
+            probeExit: 2,
+          );
+          expect(result.exitCode, 0, reason: output(result));
+          expect(activated(), isFalse, reason: '1.5.7+2 satisfies >=1.5.7+2');
+        },
+      );
+      // finding 2: cmp_ver temps local — the union's 2nd alternative is not skipped
+      test('^2.0.0-beta || ^2.0.0-alpha accepts 2.0.0-alpha via the 2nd alternative (no n clobber)', () async {
+        final result = await runScript(
+          constraint: '^2.0.0-beta || ^2.0.0-alpha',
+          activated: '2.0.0-alpha',
+          probeExit: 2,
+        );
+        expect(result.exitCode, 0, reason: output(result));
+        expect(
+          activated(),
+          isFalse,
+          reason: '2.0.0-alpha should satisfy the union via ^2.0.0-alpha',
+        );
+      });
+      // finding 3: pub-compatible prerelease semantics
+      test('^1.5.7 accepts 1.6.0-dev via the fallback (prerelease in range above lower bound)', () async {
+        final result = await runScript(
+          constraint: '^1.5.7',
+          activated: '1.6.0-dev',
+          probeExit: 2,
+        );
+        expect(result.exitCode, 0, reason: output(result));
+        expect(activated(), isFalse, reason: '1.6.0-dev satisfies ^1.5.7');
+      });
+      test('any accepts 1.0.0-dev.1 via the fallback', () async {
+        final result = await runScript(
+          constraint: 'any',
+          activated: '1.0.0-dev.1',
+          probeExit: 2,
+        );
+        expect(result.exitCode, 0, reason: output(result));
+        expect(activated(), isFalse, reason: 'any accepts prereleases');
+      });
+      // guards: the fix must NOT over-accept excluded prereleases
+      test('^1.5.7 rejects 2.0.0-dev via the fallback (upper-bound prerelease excluded)', () async {
+        final result = await runScript(
+          constraint: '^1.5.7',
+          activated: '2.0.0-dev',
+          probeExit: 2,
+        );
+        expect(result.exitCode, 0, reason: output(result));
+        expect(
+          activated(),
+          isTrue,
+          reason: '2.0.0-dev must not satisfy ^1.5.7',
+        );
+      });
+      test('>=1.5.7 <2.0.0 rejects 2.0.0-dev via the fallback (exclusive upper bound)', () async {
+        final result = await runScript(
+          constraint: '>=1.5.7 <2.0.0',
+          activated: '2.0.0-dev',
+          probeExit: 2,
+        );
+        expect(result.exitCode, 0, reason: output(result));
+        expect(
+          activated(),
+          isTrue,
+          reason: '2.0.0-dev must not satisfy <2.0.0',
+        );
+      });
+      test(
+        '^0.2.0 rejects 0.2.0-dev via the fallback (lower-bound prerelease)',
+        () async {
+          final result = await runScript(
+            constraint: '^0.2.0',
+            activated: '0.2.0-dev',
+            probeExit: 2,
+          );
+          expect(result.exitCode, 0, reason: output(result));
+          expect(
+            activated(),
+            isTrue,
+            reason: '0.2.0-dev must not satisfy ^0.2.0',
+          );
+        },
+      );
+      test(
+        '^0.2.0 rejects 0.3.0-dev via the fallback (upper-bound prerelease)',
+        () async {
+          final result = await runScript(
+            constraint: '^0.2.0',
+            activated: '0.3.0-dev',
+            probeExit: 2,
+          );
+          expect(result.exitCode, 0, reason: output(result));
+          expect(
+            activated(),
+            isTrue,
+            reason: '0.3.0-dev must not satisfy ^0.2.0',
+          );
+        },
+      );
+    },
+  );
 }

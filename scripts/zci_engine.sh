@@ -43,10 +43,13 @@ zci_engine_constraint_satisfies() {
   awk -v ver="$1" -v con="$2" '
     function trim(s) { gsub(/^[ \t\r\n]+|[ \t\r\n]+$/, "", s); return s }
 
-    # parse v into PCORE (dotted numeric core) and PPRE (prerelease or "")
-    function parse_v(v,   s) {
+    # parse v into PCORE (dotted numeric core), PPRE (prerelease or ""),
+    # and PBUILD (build metadata after '+', or "").
+    function parse_v(v,   s, plus) {
       s = v
-      sub(/\+.*/, "", s)              # strip build metadata
+      PBUILD = ""
+      plus = index(s, "+")
+      if (plus > 0) { PBUILD = substr(s, plus + 1); s = substr(s, 1, plus - 1) }
       PPRE = ""
       if (match(s, /-.*/)) { PPRE = substr(s, RSTART + 1); sub(/-.*/, "", s) }
       PCORE = s
@@ -64,13 +67,44 @@ zci_engine_constraint_satisfies() {
       return 0
     }
 
-    # full semver compare of two version strings: 1 if a>b, -1 if a<b, 0 equal
-    function cmp_ver(a, b,   ac, ap, bc, bp, na, nb, i, x, y) {
-      parse_v(a); ac = PCORE; ap = PPRE
-      parse_v(b); bc = PCORE; bp = PPRE
+    # compare build identifiers (dot-separated; numeric < alphanumeric,
+    # numeric numerically, alphanumeric lexically, longer wins on a common
+    # prefix). "" (no build) sorts below any build.
+    function cmp_build(a, b,   A, B, n, i, x, y, xi, yi) {
+      if (a == "" && b == "") return 0
+      if (a == "") return -1
+      if (b == "") return 1
+      n = split(a, A, "."); split(b, B, ".")
+      for (i = 1; i <= n; i++) {
+        x = (i in A) ? A[i] : ""
+        y = (i in B) ? B[i] : ""
+        if (x == "" && y == "") return 0
+        if (x == "") return -1
+        if (y == "") return 1
+        if (x ~ /^[0-9]+$/ && y ~ /^[0-9]+$/) {
+          xi = x + 0; yi = y + 0
+          if (xi > yi) return 1
+          if (xi < yi) return -1
+        } else if (x ~ /^[0-9]+$/) {
+          return -1
+        } else if (y ~ /^[0-9]+$/) {
+          return 1
+        } else {
+          if (x > y) return 1
+          if (x < y) return -1
+        }
+      }
+      return 0
+    }
+
+    # full semver compare of two version strings: 1 if a>b, -1 if a<b, 0 equal.
+    # Build metadata is retained and compared once core and prerelease are equal.
+    function cmp_ver(a, b,   ac, ap, bc, bp, ab, bb, na, nb, i, x, y, c, n, xi, yi, A, B) {
+      parse_v(a); ac = PCORE; ap = PPRE; ab = PBUILD
+      parse_v(b); bc = PCORE; bp = PPRE; bb = PBUILD
       c = cmp_core(ac, bc)
       if (c != 0) return c
-      if (ap == "" && bp == "") return 0
+      if (ap == "" && bp == "") return cmp_build(ab, bb)   # both stable: compare build
       if (ap == "") return 1            # stable > prerelease
       if (bp == "") return -1
       na = split(ap, A, "."); nb = split(bp, B, ".")
@@ -92,7 +126,7 @@ zci_engine_constraint_satisfies() {
           if (x < y) return -1
         }
       }
-      return 0
+      return cmp_build(ab, bb)          # prerelease equal: compare build
     }
 
     # caret bounds for base -> sets CARE_LO / CARE_HI
@@ -154,7 +188,7 @@ zci_engine_constraint_satisfies() {
       return 0
     }
 
-    function alt_ok(alt, ver,   toks, m, i, t, nt, terms, bv, pre_ok, cv_core, cv_pre) {
+    function alt_ok(alt, ver,   toks, m, i, t, nt, terms, bv, pre_ok, cv_core, cv_pre, all_sat, lower, have_lower, base, tv) {
       m = split(alt, toks, /[ \t]+/)
       nt = 0
       for (i = 1; i <= m; i++) {
@@ -162,15 +196,37 @@ zci_engine_constraint_satisfies() {
         if (t ~ /^(>=|<=|>|<|=|\^|~)$/ && i < m) { terms[++nt] = t toks[i + 1]; i++; continue }
         terms[++nt] = t
       }
-      # pub prerelease rule: a prerelease candidate only satisfies an alternative
-      # that explicitly carries a prerelease term of the same core.
+      # pub prerelease rule: a prerelease candidate satisfies an alternative when
+      # (1) the alternative is `any`, (2) some alternative term is a prerelease
+      # of the same core, or (3) the stable core of the candidate satisfies every
+      # term and lies strictly above the lower bound of the alternative -- the latter
+      # admits 1.6.0-dev under ^1.5.7 while still rejecting prereleases AT the
+      # lower bound (0.2.0-dev under ^0.2.0) and AT an exclusive stable upper
+      # bound (2.0.0-dev under ^1.5.7 / <2.0.0).
       parse_v(ver); cv_core = PCORE; cv_pre = PPRE
       if (cv_pre != "") {
         pre_ok = 0
         for (i = 1; i <= nt; i++) {
-          bv = term_version(terms[i])
-          parse_v(bv)
+          t = terms[i]
+          if (t == "any") { pre_ok = 1; break }
+          tv = term_version(t)
+          parse_v(tv)
           if (PPRE != "" && PCORE == cv_core) { pre_ok = 1; break }
+        }
+        if (!pre_ok) {
+          all_sat = 1; lower = ""; have_lower = 0
+          for (i = 1; i <= nt; i++) {
+            t = terms[i]
+            if (!term_sat(t, cv_core)) { all_sat = 0; break }
+            if (t ~ /^(>=|>|\^|~)/) {
+              base = t; sub(/^(>=|>|\^|~)/, "", base); base = trim(base)
+              parse_v(base)
+              if (PPRE == "") {
+                if (!have_lower || cmp_ver(base, lower) < 0) { lower = base; have_lower = 1 }
+              }
+            }
+          }
+          if (all_sat && have_lower && cmp_ver(cv_core, lower) > 0) pre_ok = 1
         }
         if (!pre_ok) return 0
       }
