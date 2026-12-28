@@ -22,7 +22,8 @@ void main() {
         matches(
           RegExp(
             r'^// proof\.v2 \| package:zuraffa \| layer:3 \| '
-            r'source:zuraffa_core@\d+\.\d+\.\d+(-dev\.\d+)?$',
+            r'source:zuraffa'
+            r'_core@\d+\.\d+\.\d+(-dev\.\d+)?$',
           ),
         ),
       );
