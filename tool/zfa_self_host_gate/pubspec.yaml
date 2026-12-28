@@ -106,6 +106,15 @@
 # (fix/issue-2613-facade-emitters, ae44a9d7: disposal-queue dedupe, reconcile
 # decode preflight, snapshot-notify gate); bump it to the 8.0.0-dev.68 version
 # pin once that publishes.
+#
+# Pinned to 8204a647 (2508248 facade fix + the #1979 Field qualification) for
+# arrrrny/zuraffa#2632: dev.68's zuraffa_core barrel re-exports zorphy_annotation's
+# Field next to code_builder's, making the unqualified Field(...) calls in
+# di_bootstrap_factory / testing_factory / link_factory ambiguous (51
+# ambiguous_import errors). The facade tip 0f6929d3 / f893a49c also fixes that
+# but adds the persistence adapters whose two extensions on PersistenceFactory
+# collide (ambiguous_extension_member_access) under dev.68, so the gate pins
+# 2508248 + the field qualification instead.
 name: zfa_self_host_gate
 publish_to: none
 environment:
@@ -114,7 +123,7 @@ dependencies:
   zuraffa_codegen:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen.git
-      ref: 2508248be74994cbffbb79ba406e1d3b0b01bb3f
+      ref: 8204a647fce72e6577a723e54d756061af03cbb4
   # Pin the gate's core to 8.0.0-dev.68 — the same core the facade targets —
   # as a regular dependency (not a dependency_override). The manifest-check
   # forbids overriding a pub.dev-only package, and the old dev.66 override was
