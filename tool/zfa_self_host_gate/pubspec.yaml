@@ -106,7 +106,9 @@ environment:
   sdk: ^3.11.0
 dependencies:
   zuraffa_codegen: 8.0.0-dev.70
-# The facade targets zuraffa_core 8.0.0-dev.70 (its published core), so the
-# gate resolves zuraffa_codegen 8.0.0-dev.70 against that SAME core.
-dependency_overrides:
   zuraffa_core: 8.0.0-dev.70
+# The facade targets zuraffa_core 8.0.0-dev.70 (its published core), so the
+# gate resolves zuraffa_codegen 8.0.0-dev.70 against that SAME core as a regular
+# dependency (not a dependency_override — the manifest rule forbids overriding a
+# pub.dev-only package). dev.70's codegen carries the re-export gate that stops
+# redundant zorphy_annotation imports, so no workaround pin is needed.
