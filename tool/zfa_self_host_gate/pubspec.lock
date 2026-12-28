@@ -405,17 +405,17 @@ packages:
     dependency: "direct main"
     description:
       name: zuraffa_codegen
-      sha256: a885fae209563bdb00c7ffefeba56b87b6ce8db8eaba2c5cf785d92b395a5c75
+      sha256: "79528db62ca0aeca677655d408469c28452f9d91506976e8d234ab1126aff36a"
       url: "https://pub.dev"
     source: hosted
-    version: "8.0.0-dev.69"
+    version: "8.0.0-dev.70"
   zuraffa_core:
     dependency: "direct main"
     description:
       name: zuraffa_core
-      sha256: ff77c5db461d06f02ada8dbe942f64c0904a9eae3b9aa158becd9105aad28220
+      sha256: d9f2539af093f6741a2e06e8a26f5bedf210ece3c253690eac1adb04bbd673d8
       url: "https://pub.dev"
     source: hosted
-    version: "8.0.0-dev.69"
+    version: "8.0.0-dev.70"
 sdks:
   dart: ">=3.14.0 <4.0.0"

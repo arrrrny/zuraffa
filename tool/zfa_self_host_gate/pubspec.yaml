@@ -95,20 +95,20 @@
 # The committed facade is re-emitted at this pin and byte-locked by
 # `zfa self-host verify --strict`.
 #
-# Raised dev.65 -> dev.69 for the 8.0.0-dev.69 train: the facade is re-emitted
-# with zuraffa_codegen 8.0.0-dev.69 (the part-split emitter, the dev.68
-# zuraffa_core re-export gate that stops redundant zorphy_annotation imports,
-# and the dev.69 self-host emitter set) against zuraffa_core 8.0.0-dev.69.
-# `verify --strict` is byte-identical against the re-emitted tree.
+# Raised dev.69 -> dev.70 for the 8.0.0-dev.70 line: zuraffa_codegen
+# 8.0.0-dev.70 carries the redirect hop-ceiling interpolation fix and the
+# emitted E2E test's request-envelope decode, and the facade is re-emitted
+# against zuraffa_core 8.0.0-dev.70. `verify --strict` is byte-identical
+# against the re-emitted tree.
 name: zfa_self_host_gate
 publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen: 8.0.0-dev.69
-  zuraffa_core: 8.0.0-dev.69
-# The facade targets zuraffa_core 8.0.0-dev.69 (its published core), so the
-# gate resolves zuraffa_codegen 8.0.0-dev.69 against that SAME core as a regular
+  zuraffa_codegen: 8.0.0-dev.70
+  zuraffa_core: 8.0.0-dev.70
+# The facade targets zuraffa_core 8.0.0-dev.70 (its published core), so the
+# gate resolves zuraffa_codegen 8.0.0-dev.70 against that SAME core as a regular
 # dependency (not a dependency_override — the manifest rule forbids overriding a
-# pub.dev-only package). dev.69's codegen carries the re-export gate that stops
-# redundant zorphy_annotation imports, so no dev.68 workaround pin is needed.
+# pub.dev-only package). dev.70's codegen carries the re-export gate that stops
+# redundant zorphy_annotation imports, so no workaround pin is needed.
