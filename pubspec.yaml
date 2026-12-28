@@ -1,6 +1,6 @@
 name: zuraffa
 description: Layer 3 runtime facade generated from zuraffa_core by zuraffa_codegen.
-version: 8.0.0-dev.68
+version: 8.0.0-dev.69
 repository: https://github.com/arrrrny/zuraffa
 environment:
   sdk: ^3.14.0
@@ -9,9 +9,12 @@ dependencies:
   http: ^1.2.0
   sqlite3: ^3.0.0
   uuid: ^4.0.0
-  zorphy_annotation: ^3.11.6
-  zuraffa_core: '>=8.0.0-dev.68 <9.0.0'
+  zorphy_annotation: ^3.11.7
+  zuraffa_core: '>=8.0.0-dev.69 <9.0.0'
 dev_dependencies:
+  # The local + hosted CI engine: `scripts/local_ci.sh` drives the engine and
+  # the reusable-dart caller in ci.yaml resolves `dart run zuraffa_ci:zci`
+  # from this package config.
   lints: ^6.1.0
   test: ^1.25.0
   zuraffa_ci: ^1.5.9

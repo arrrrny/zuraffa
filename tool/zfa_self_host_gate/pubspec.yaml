@@ -95,39 +95,20 @@
 # The committed facade is re-emitted at this pin and byte-locked by
 # `zfa self-host verify --strict`.
 #
-# Raised dev.65 -> dev.68 for arrrrny/zuraffa#2611: dev.68 is the first
-# zuaffa_codegen release carrying the manual <=600-LOC part-split emitter, so
-# the committed facade (re-emitted at dev.68) emits part splits for the
-# bootstrap and the persistence adapters instead of the monoliths dev.65
-# produced. At the dev.65 pin, `verify --strict` flagged those splits as extra
-# files the emitter never produced; at dev.68 the emitter produces them, so
-# the gate is byte-identical again. dev.68 is not published yet, so this pin
-# is a git dependency on the facade-emitter fix branch
-# (fix/issue-2613-facade-emitters, ae44a9d7: disposal-queue dedupe, reconcile
-# decode preflight, snapshot-notify gate); bump it to the 8.0.0-dev.68 version
-# pin once that publishes.
-#
-# Pinned to 8204a647 (2508248 facade fix + the #1979 Field qualification) for
-# arrrrny/zuraffa#2632: dev.68's zuraffa_core barrel re-exports zorphy_annotation's
-# Field next to code_builder's, making the unqualified Field(...) calls in
-# di_bootstrap_factory / testing_factory / link_factory ambiguous (51
-# ambiguous_import errors). The facade tip 0f6929d3 / f893a49c also fixes that
-# but adds the persistence adapters whose two extensions on PersistenceFactory
-# collide (ambiguous_extension_member_access) under dev.68, so the gate pins
-# 2508248 + the field qualification instead.
+# Raised dev.65 -> dev.69 for the 8.0.0-dev.69 train: the facade is re-emitted
+# with zuraffa_codegen 8.0.0-dev.69 (the part-split emitter, the dev.68
+# zuraffa_core re-export gate that stops redundant zorphy_annotation imports,
+# and the dev.69 self-host emitter set) against zuraffa_core 8.0.0-dev.69.
+# `verify --strict` is byte-identical against the re-emitted tree.
 name: zfa_self_host_gate
 publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen:
-    git:
-      url: https://github.com/arrrrny/zuraffa_codegen.git
-      ref: 8204a647fce72e6577a723e54d756061af03cbb4
-  # Pin the gate's core to 8.0.0-dev.68 — the same core the facade targets —
-  # as a regular dependency (not a dependency_override). The manifest-check
-  # forbids overriding a pub.dev-only package, and the old dev.66 override was
-  # stale once the facade re-emitted to dev.68 in #2626. Without this pin a
-  # fresh resolve would take zuraffa_core 8.0.0-dev.69 (newest under the
-  # codegen's ^8.0.0-dev.67), drifting the gate off the facade's core.
-  zuraffa_core: 8.0.0-dev.68
+  zuraffa_codegen: 8.0.0-dev.69
+  zuraffa_core: 8.0.0-dev.69
+# The facade targets zuraffa_core 8.0.0-dev.69 (its published core), so the
+# gate resolves zuraffa_codegen 8.0.0-dev.69 against that SAME core as a regular
+# dependency (not a dependency_override — the manifest rule forbids overriding a
+# pub.dev-only package). dev.69's codegen carries the re-export gate that stops
+# redundant zorphy_annotation imports, so no dev.68 workaround pin is needed.
