@@ -115,17 +115,10 @@ dependencies:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen.git
       ref: 2508248be74994cbffbb79ba406e1d3b0b01bb3f
-# Raised to the gated emitter for arrrrny/zuraffa#2626 (fix/issue-2621-gate,
-# 2508248b): it adds the dev.68 zuraffa_core re-export gate so the facade
-# re-emit no longer emits redundant zorphy_annotation imports. The dev.66
-# override below keeps THIS codegen package compiling against dev.66 (the
-# dev.68 re-export would make its own self-host factories ambiguous); the
-# facade this gate emits targets dev.68 and is emitted/verified against that
-# core barrel via --core-barrel.
-# The facade targets zuraffa_core 8.0.0-dev.66 (its published core), so the
-# gate resolves zuraffa_codegen 8.0.0-dev.68 against that SAME core. Without
-# this, the global activate resolves zuraffa_codegen's own zuraffa_core to
-# dev.67, and the emitted facade (dev.67 tool core, dev.66 barrel) drifts and
-# trips avoid_dynamic_calls — see #2611.
-dependency_overrides:
-  zuraffa_core: 8.0.0-dev.66
+  # Pin the gate's core to 8.0.0-dev.68 — the same core the facade targets —
+  # as a regular dependency (not a dependency_override). The manifest-check
+  # forbids overriding a pub.dev-only package, and the old dev.66 override was
+  # stale once the facade re-emitted to dev.68 in #2626. Without this pin a
+  # fresh resolve would take zuraffa_core 8.0.0-dev.69 (newest under the
+  # codegen's ^8.0.0-dev.67), drifting the gate off the facade's core.
+  zuraffa_core: 8.0.0-dev.68
