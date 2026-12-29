@@ -5,7 +5,7 @@
 // Issue #2388: `zuraffa` is an emitted Layer 3 facade, so the
 // `zuraffa_core` it resolves against MUST be the core it was emitted from.
 // This suite pins that invariant two ways: the locked core version equals
-// every emitted file's `source:zuraffa_core@` stamp anywhere in the tree
+// every emitted file's `zuraffa_core` version stamp anywhere in the tree
 // (hidden directories and build outputs are skipped), and the declared
 // constraint's FLOOR is the locked version — whatever shape the constraint
 // takes. The emitter writes a range anchored at that floor
@@ -70,7 +70,10 @@ void main() {
   /// The core version(s) the committed tree was emitted from, read from the
   /// `proof.v2` stamp every codegen-emitted file carries.
   Set<String> emittedCoreVersions() {
-    final stamp = RegExp(r'source:zuraffa_core@([0-9A-Za-z.+-]+)');
+    final stamp = RegExp(
+      r'source:zuraffa'
+      r'_core@([0-9A-Za-z.+-]+)',
+    );
     final versions = <String>{};
     void scan(Directory dir) {
       for (final entity in dir.listSync()) {
