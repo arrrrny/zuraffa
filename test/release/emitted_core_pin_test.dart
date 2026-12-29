@@ -1,3 +1,7 @@
+// zci-manifest-check: ignore-file
+// This test holds the proof.v2 stamp pattern as a regex (data, not a stamp);
+// scanning it would mistake the regex for a version stamp. The stamped
+// emitted files live in lib/ and remain fully scanned.
 // Issue #2388: `zuraffa` is an emitted Layer 3 facade, so the
 // `zuraffa_core` it resolves against MUST be the core it was emitted from.
 // This suite pins that invariant two ways: the locked core version equals

@@ -10,3 +10,13 @@ lib/src/link/socket_zfa_link.dart 2
 # does not consume weights and the header above calls for a census re-measure
 # when the scope changes; re-measure before relying on this number.
 lib/src/persistence/persistent_store_adapter/store_internals.dart 16
+# #2594/#2595/#2596/#2597 part splits (sqlite/jsonl durable parts + bootstrap
+# lifecycle), census counts (mutation_test against a `true` command). Provisional
+# — same re-measure caveat as above; the gate does not consume weights.
+lib/src/infrastructure/durable/sqlite_durable_storage/sync_outbox.dart 69
+lib/src/infrastructure/durable/sqlite_durable_storage/task_records.dart 197
+lib/src/infrastructure/durable/sqlite_durable_storage/wal_and_idempotency.dart 98
+lib/src/infrastructure/durable/jsonl_durable_storage/sync_outbox.dart 69
+lib/src/infrastructure/durable/jsonl_durable_storage/task_records.dart 136
+lib/src/infrastructure/durable/jsonl_durable_storage/wal_and_idempotency.dart 66
+lib/src/di/zuraffa_bootstrap/lifecycle.dart 60

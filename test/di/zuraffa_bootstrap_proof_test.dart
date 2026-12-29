@@ -1,3 +1,7 @@
+// zci-manifest-check: ignore-file
+// This test holds the proof.v2 stamp pattern as a regex (data, not a stamp);
+// scanning it would mistake the regex for a version stamp. The stamped
+// emitted files live in lib/ and remain fully scanned.
 import 'dart:io';
 
 import 'package:test/test.dart';

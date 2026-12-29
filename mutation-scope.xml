@@ -39,16 +39,26 @@
     <file>lib/src/link/isolate_zfa_link.dart</file>
     <file>lib/src/link/socket_zfa_link.dart</file>
     <file>lib/src/persistence/persistent_store_adapter/store_internals.dart</file>
+    <file>lib/src/infrastructure/durable/sqlite_durable_storage/sync_outbox.dart</file>
+    <file>lib/src/infrastructure/durable/sqlite_durable_storage/task_records.dart</file>
+    <file>lib/src/infrastructure/durable/sqlite_durable_storage/wal_and_idempotency.dart</file>
+    <file>lib/src/infrastructure/durable/jsonl_durable_storage/sync_outbox.dart</file>
+    <file>lib/src/infrastructure/durable/jsonl_durable_storage/task_records.dart</file>
+    <file>lib/src/infrastructure/durable/jsonl_durable_storage/wal_and_idempotency.dart</file>
+    <file>lib/src/di/zuraffa_bootstrap/lifecycle.dart</file>
   </files>
   <commands>
     <!--
       The transports are event-driven (loopback, isolate ports, loopback
       socket), so the sweep runs the three 1:1 suites. The #2598 split adds
       the shared persistence internals part; its 1:1 suite is the store-bound
-      repository proof. `-j 1` keeps one suite on the shared host at a time
-      (forklift#176).
+      repository proof. The #2594/#2595/#2596/#2597 part splits add the
+      sqlite/jsonl durable parts (kill matrix, lease/refresh, owner arbiter,
+      jsonl journal replay) and the bootstrap lifecycle part (identity,
+      proof, teardown); each is swept with its 1:1 suites. `-j 1` keeps one
+      suite on the shared host at a time (forklift#176).
     -->
-    <command group="test" expected-return="0" timeout="300">dart test -j 1 test/link test/repository/store_bound_repository_proof_test.dart</command>
+    <command group="test" expected-return="0" timeout="300">dart test -j 1 test/link test/repository/store_bound_repository_proof_test.dart test/testing/durable_kill_matrix_test.dart test/testing/durable_lease_and_refresh_test.dart test/testing/durable_owner_arbiter_test.dart test/testing/durable_jsonl_journal_replay_test.dart test/di/zuraffa_bootstrap_identity_test.dart test/di/zuraffa_bootstrap_proof_test.dart test/di/zuraffa_bootstrap_teardown_test.dart</command>
   </commands>
   <!-- failure="100": the tool itself fails the run below a 100% kill rate. -->
   <threshold failure="100">
