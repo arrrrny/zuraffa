@@ -100,14 +100,20 @@
 # emitted E2E test's request-envelope decode, and the facade is re-emitted
 # against zuraffa_core 8.0.0-dev.70. `verify --strict` is byte-identical
 # against the re-emitted tree.
+#
+# Raised dev.70 -> dev.72 for the 8.0.0-dev.72 line: zuraffa_codegen
+# 8.0.0-dev.72 emits the zuraffa_core 8.0.0-dev.72 surface (hidden
+# `zorphy_annotation.Field`, kernel file_wal persistence exports) and the
+# facade is re-emitted against zuraffa_core 8.0.0-dev.72. `verify --strict`
+# is byte-identical against the re-emitted tree.
 name: zfa_self_host_gate
 publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen: 8.0.0-dev.70
-  zuraffa_core: 8.0.0-dev.70
-# The facade targets zuraffa_core 8.0.0-dev.70 (its published core), so the
-# gate resolves zuraffa_codegen 8.0.0-dev.70 against that SAME core. Pinned
+  zuraffa_codegen: 8.0.0-dev.72
+  zuraffa_core: 8.0.0-dev.72
+# The facade targets zuraffa_core 8.0.0-dev.72 (its published core), so the
+# gate resolves zuraffa_codegen 8.0.0-dev.72 against that SAME core. Pinned
 # as regular dependencies, not dependency_overrides: the manifest registry
 # law bans overrides of pub.dev-only packages — arrrrny/zuraffa#2633.
