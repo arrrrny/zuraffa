@@ -273,7 +273,10 @@ void main() {
     });
 
     test('the emitted field and run() parameter spell Object?', () {
-      final source = File('lib/src/di/zuraffa_bootstrap.dart')
+      // The 8.0.0-dev.72 re-emit split moved the field and the run() signature
+      // out of the entry file into lib/src/di/zuraffa_bootstrap/facade.dart
+      // (zuraffa_codegen#1866); scanning the entry would find neither.
+      final source = File('lib/src/di/zuraffa_bootstrap/facade.dart')
           .readAsStringSync();
       final fieldLine = source
           .split('\n')
