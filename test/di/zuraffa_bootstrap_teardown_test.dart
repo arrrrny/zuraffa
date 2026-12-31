@@ -273,7 +273,9 @@ void main() {
     });
 
     test('the emitted field and run() parameter spell Object?', () {
-      final source = File('lib/src/di/zuraffa_bootstrap.dart')
+      // The generated facade was part-split in dev.72: the public field and
+      // run() signature live in facade.dart, not the wrapper file.
+      final source = File('lib/src/di/zuraffa_bootstrap/facade.dart')
           .readAsStringSync();
       final fieldLine = source
           .split('\n')
