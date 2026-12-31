@@ -34,23 +34,26 @@ void main() {
     });
 
     test('declares no bool policy parameter and no raw StateError', () {
-      // The public run() signature lives in the wrapper (zuraffa_codegen splits
-      // generated files >600 LOC into wrapper + part). Anchor its close with a
-      // regex that tolerates either an async or a sync wrapper body.
-      final start = source.indexOf(
+      // The public run() signature lives in the facade part (zuraffa_codegen
+      // splits generated files >600 LOC into entry + facade + impl parts).
+      // Anchor its close with a regex that tolerates either an async or a sync
+      // wrapper body.
+      final wrapper = File('lib/src/di/zuraffa_bootstrap/facade.dart')
+          .readAsStringSync();
+      final start = wrapper.indexOf(
         'static Future<Result<ZuraffaBootstrap, AppFailure>> run({',
       );
       expect(start, isNonNegative, reason: 'run signature not found');
-      final close = RegExp(r'\}\)\s*(?:async\s*)?\{')
-          .firstMatch(source.substring(start));
+      final close = RegExp(r'\)\s*(?:async\s*)?\{')
+          .firstMatch(wrapper.substring(start));
       expect(close, isNotNull, reason: 'run signature not closed');
-      final runSignature = source.substring(start, start + close!.start);
+      final runSignature = wrapper.substring(start, start + close!.start);
       expect(runSignature, isNot(contains(RegExp(r'\bbool\b'))));
       // The split moved the implementation into the part file (lifecycle.dart);
-      // the prohibited-error guard must scan BOTH the wrapper and the impl, or a
-      // StateError/UnsupportedError added to the implementation would slip past.
-      expect(source, isNot(contains('StateError')));
-      expect(source, isNot(contains('UnsupportedError')));
+      // the prohibited-error guard must scan BOTH the facade and the impl, or a
+      // StateError/UnsupportedError added to either would slip past.
+      expect(wrapper, isNot(contains('StateError')));
+      expect(wrapper, isNot(contains('UnsupportedError')));
       expect(impl, isNot(contains('StateError')));
       expect(impl, isNot(contains('UnsupportedError')));
     });
@@ -70,7 +73,11 @@ void main() {
     });
 
     test('composes the cache middleware into the pipeline', () {
-      expect(source, contains('ZfaStoreCacheMiddleware'));
+      // The facade part holds the pipeline assembly; the entry is only the
+      // part registry after the >600 LOC split (zuraffa_codegen#1866).
+      final wrapper = File('lib/src/di/zuraffa_bootstrap/facade.dart')
+          .readAsStringSync();
+      expect(wrapper, contains('ZfaStoreCacheMiddleware'));
     });
   });
 
