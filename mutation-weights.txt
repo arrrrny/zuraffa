@@ -20,3 +20,10 @@ lib/src/infrastructure/durable/jsonl_durable_storage/sync_outbox.dart 69
 lib/src/infrastructure/durable/jsonl_durable_storage/task_records.dart 136
 lib/src/infrastructure/durable/jsonl_durable_storage/wal_and_idempotency.dart 66
 lib/src/di/zuraffa_bootstrap/lifecycle.dart 60
+# #2648 sync axis: census counts (mutation_test against a `true` command).
+# Provisional — same re-measure caveat as above; the gate does not consume weights.
+lib/src/sync/graphql_sync_transport.dart 24
+lib/src/sync/http_json_sync_transport.dart 157
+lib/src/sync/in_memory_sync_transport.dart 19
+lib/src/sync/zfa_sync_coordinator.dart 6
+lib/src/sync/zfa_sync_report.dart 6
