@@ -318,28 +318,42 @@ abstract base class PersistentStoreDataSource<
           case Err(:final failure):
             return Result<ZfaStoreMutation, AppFailure>.err(failure);
           case Ok(:final value):
-            // #2279: snapshot the touched buckets before the per-row flush so
-            // a mid-batch failure can restore them, and reconcile EVERY
-            // touched bucket — not just this adapter's own type.
+            // #2279/#2680: snapshot the touched buckets before the flush. If the
+            // snapshot acquisition fails, reset the mirror to the pre-batch durable
+            // so the uncommitted batch is not exposed by read/readAll (review #9).
             final touchedTypeNames = <String>{};
             for (final entry in value.entries) {
               touchedTypeNames.add(entry.typeName);
             }
-            final snapshot = await _snapshotTouchedDurable(value);
+            Map<String, Map<String, Object?>> snapshot;
+            try {
+              snapshot = await _snapshotTouchedDurable(value);
+            } on Object catch (error, stackTrace) {
+              try {
+                await _reconcileMirrorToDurable(touchedTypeNames);
+              } catch (_) {}
+              return Result<ZfaStoreMutation, AppFailure>.err(
+                AppFailure.storage(
+                  message:
+                      'batch failed: ${AppFailure.from(error, stackTrace).message}',
+                  code: 'store.batch.failed',
+                ),
+              );
+            }
             try {
               await _flush(value);
             } on Object catch (error, stackTrace) {
-              // Restore the pre-batch durable rows, then reconcile every
-              // touched bucket from them, so neither the flushed prefix nor
-              // the un-flushed sibling entries survive in the mirror or on
-              // disk. Reconciliation reports its own outcome: emit the normal
-              // snapshot only when the mirror was actually restored, so a
-              // failed reconciliation never publishes the unreconciled batch
-              // as committed (zuraffa_codegen#1912, #2279).
-              await _restoreDurableSnapshot(snapshot);
-              if (await _reconcileMirrorToDurable(touchedTypeNames)) {
-                _notify();
-              }
+              // Restore the pre-batch durable rows (guarded), then reconcile EVERY
+              // touched bucket from the actual durable state so a failed restoration
+              // still reconciles, and report the original flush failure (#10).
+              try {
+                await _restoreDurableSnapshot(snapshot);
+              } catch (_) {}
+              try {
+                if (await _reconcileMirrorToDurable(touchedTypeNames)) {
+                  _notify();
+                }
+              } catch (_) {}
               return Result<ZfaStoreMutation, AppFailure>.err(
                 AppFailure.storage(
                   message:
