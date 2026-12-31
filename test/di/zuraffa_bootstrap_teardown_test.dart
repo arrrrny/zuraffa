@@ -273,8 +273,14 @@ void main() {
     });
 
     test('the emitted field and run() parameter spell Object?', () {
-      final source = File('lib/src/di/zuraffa_bootstrap.dart')
+      // The emitter splits generated files >600 LOC into a wrapper + parts;
+      // the structural assertions below scan the wrapper AND the parts, or a
+      // change in a part would be invisible.
+      final bootstrapDir = File('lib/src/di/zuraffa_bootstrap.dart').parent;
+      final wrapper = File('lib/src/di/zuraffa_bootstrap.dart')
           .readAsStringSync();
+      final source =
+          '$wrapper\n${RegExp(r"^\s*part '([^']+)';", multiLine: true).allMatches(wrapper).map((m) => File('${bootstrapDir.path}/${m[1]}').readAsStringSync()).join('\n')}';
       final fieldLine = source
           .split('\n')
           .firstWhere(
