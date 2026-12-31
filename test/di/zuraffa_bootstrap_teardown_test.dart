@@ -273,7 +273,10 @@ void main() {
     });
 
     test('the emitted field and run() parameter spell Object?', () {
-      final source = File('lib/src/di/zuraffa_bootstrap.dart')
+      // The public API lives in the part file (zuraffa_codegen splits
+      // generated files >600 LOC into a wrapper + part); the syncTransport
+      // field and run() signature are emitted there, not in the wrapper.
+      final source = File('lib/src/di/zuraffa_bootstrap/facade.dart')
           .readAsStringSync();
       final fieldLine = source
           .split('\n')
