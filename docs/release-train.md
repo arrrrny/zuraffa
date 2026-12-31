@@ -92,7 +92,12 @@ Sibling checkouts are read from `--dev-root`, `$DEV_ROOT` or
 `$ZURAFFA_DEV_ROOT`, then `~/Developer`. The manifest's `${VERSION}`,
 `${ENVIRONMENT}` and `${DEV_ROOT}` are expanded by the train.
 
-## The current state (2026-12-21)
+## Historical snapshot (2026-12-21, 8.0.0-dev.58)
+
+> Historical snapshot, not live state: the registry positions below were
+> measured 2026-12-21 on the `8.0.0-dev.58` line. Current alignment is
+> whatever `scripts/lockstep_release_gate.sh --gate parity` reports — that
+> gate, not this page, is the source of truth.
 
 - **The line is skewed**: at this checkout's `8.0.0-dev.58`,
   `scripts/lockstep_release_gate.sh --gate parity --version 8.0.0-dev.58`

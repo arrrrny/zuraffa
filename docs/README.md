@@ -8,6 +8,8 @@
 - [Tunnel](tunnel.md) - `zfa tunnel`: wrap a local app port with a Cloudflare tunnel (quick/named/token modes, Access recipe, kill/restart semantics)
 - [Skill](SKILL.md) - Agent-facing skill definition for driving `zfa`
 - [Vision](VISION.md) - Project pillars and roadmap principles
+- [v8 Migration Guide](migration-v8.md) - The v7 → v8 codemod: what v8 removed and how to upgrade
+- [Release Train](release-train.md) - The framework release train: stop order, lockstep parity, and the live gate
 
 ## TDD Workflow
 
@@ -17,7 +19,7 @@
 
 - [Writing Zuraffa Packages](writing_zuraffa_packages.md) - Greenfield guide: create, generate, consume, and publish zuraffa-native packages and federated plugins
 - [Package Migration Guide](package_migration_guide.md) - Brownfield playbook: convert an existing Dart/Flutter package into a zuraffa package or federated plugin, rebuilt test-first (automated by the `zuraffa-migrate` speckit extension)
-- [Offline-First Sync Plugin](architecture/offline-first-sync.md) - Local-first persistence with background synchronization
+- [Offline-First Sync Plugin (retired v7)](architecture/offline-first-sync.md) - Local-first persistence with background synchronization
 
 ## Integrations
 
