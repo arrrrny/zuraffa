@@ -42,6 +42,9 @@ class _JsonlDurableStorageBase {
 
   final Map<String, ZfaWalRecord> _journal = <String, ZfaWalRecord>{};
 
+  final Map<String, Map<String, Object?>> _commitMetadata =
+      <String, Map<String, Object?>>{};
+
   final Map<String, ZfaOutboxEntry> _outbox = <String, ZfaOutboxEntry>{};
 
   final Set<String> _delivered = <String>{};
