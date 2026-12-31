@@ -1,5 +1,6 @@
-// The fast tier's sanctioned entrypoint (issue #1994; serial again since the
-// post-#2221 base repair — see `fastSuiteConcurrency`).
+// The fast tier's sanctioned entrypoint (issue #1994; bounded parallel at the
+// fleet cap since #2659 removed the last process-global `Directory.current`
+// readers — see `fastSuiteConcurrency`).
 //
 // WHY THIS EXISTS
 // ---------------
@@ -33,12 +34,13 @@
 // the concurrency levels #2221 names, each observing only its own files,
 // output and exit status.
 //
-// So the default is now the SERIAL lane (`-j 1`) — #2221's bounded-parallel
-// default was reverted because the reader-hermeticity migration is incomplete
-// (15+ fast-lane suites still read the process-global `Directory.current`, and
-// `CwdMutex` serializes only the writer windows). A parallel request above the
-// bound is still REFUSED — unbounded parallelism stays off the table on shared
-// hosts (fleet guard: cap 2).
+// So the default is bounded PARALLEL at the fleet cap (`-j 2`) — #2659 removed
+// the last process-global `Directory.current` readers (the 12 release/sync
+// suites; verified zero writers repo-wide and the release slice green under
+// `-j 4`), superseding #2221's serial revert for the default. A parallel
+// request above the bound is still REFUSED — unbounded parallelism stays off
+// the table on shared hosts (fleet guard: cap 2). `--serial` remains `-j 1`
+// for debugging.
 //
 // WHAT IT RUNS
 // ------------
@@ -80,20 +82,18 @@
 // under the B5 census (test/tier_integrity_test.dart).
 import 'dart:io';
 
-/// The concurrency the fast tier runs at by default. SERIAL since the
-/// post-#2221 base repair: #2221 flipped the default to bounded parallel
-/// (`-j 2`) on the premise that the process-global CWD/exitCode causes were
-/// gone (pins B15/B16/B17), but 15+ fast-lane suites still resolve the
-/// package root through the process-global `Directory.current` and a reader
-/// that does not hold the `CwdMutex`/`CwdGuard` lock observes a writer's
-/// chdir window — so the parallel default reds the base nondeterministically.
-/// The fleet's shared-host guard caps a parallel request at this value; the
-/// default and `--serial` are both `-j 1` until the reader-hermeticity
-/// migration is complete.
-const int fastSuiteConcurrency = 1;
+/// The concurrency the fast tier runs at by default. Bounded PARALLEL at the
+/// fleet cap (`-j 2`) since #2659: that issue removed the last process-global
+/// `Directory.current` readers (the 12 release/sync suites — verified zero
+/// writers repo-wide and the release slice green under `-j 4`), so the
+/// reader-hermeticity migration that forced #2221's serial default is complete
+/// for the fast tier. The fleet's shared-host guard caps a parallel request at
+/// this value; `--serial` remains `-j 1` for debugging.
+const int fastSuiteConcurrency = 2;
 
 /// The serial debug lane's concurrency (issue #2221: "retain serial as a
-/// debugging option").
+/// debugging option"). Unchanged — the default moved to parallel, the debug
+/// lane stays serial.
 const int fastSuiteSerialConcurrency = 1;
 
 /// The tag selector CI's `dart_core` lane runs: the `flutter` tier is
@@ -109,7 +109,8 @@ String concurrencyRefusal(int requested) =>
     '''
 run_fast_suite: REFUSING concurrency=$requested.
 
-The fast tier is BOUNDED at -j $fastSuiteConcurrency (issue #2221): the
+The fast tier is BOUNDED at -j $fastSuiteConcurrency (the fleet shared-host
+   cap; parallel since #2659 removed the last Directory.current readers): the
 process-global CWD/exitCode causes are gone from the fast lane (migrated
 to explicit workingDirectory/projectRoot seams, the per-isolate exit
 snapshot and resolved-executable children — pins B15/B16/B17), and the
