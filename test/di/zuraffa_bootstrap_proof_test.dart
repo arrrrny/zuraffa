@@ -11,19 +11,12 @@ import 'support/bootstrap_probes.dart';
 
 void main() {
   group('the emitted bootstrap is a generated v8 artifact', () {
-    // zuraffa_codegen splits generated files >600 LOC into a wrapper + parts:
-    // the wrapper (zuraffa_bootstrap.dart) holds the report type and part
-    // directives, facade.dart holds the public ZuraffaBootstrap API (the run
-    // entry point and the pipeline composition), and lifecycle.dart holds the
-    // implementation (_runBootstrap).
     final source = File('lib/src/di/zuraffa_bootstrap.dart').readAsStringSync();
-    final api = File('lib/src/di/zuraffa_bootstrap/facade.dart')
-        .readAsStringSync();
+    // The implementation and the public run() signature live in the part files
+    // (zuraffa_codegen splits generated files >600 LOC into wrapper + parts);
+    // assert impl behavior and the public API there and in the wrapper.
     final impl = File('lib/src/di/zuraffa_bootstrap/lifecycle.dart')
         .readAsStringSync();
-    // The public API (including run()) is emitted in the part file; the
-    // wrapper carries only the parts directive (zuraffa_codegen splits
-    // generated files >600 LOC into wrapper + part).
     final facade = File('lib/src/di/zuraffa_bootstrap/facade.dart')
         .readAsStringSync();
 
@@ -43,23 +36,26 @@ void main() {
     });
 
     test('declares no bool policy parameter and no raw StateError', () {
-      // The public run() signature lives in the part file, not the wrapper
-      // (zuraffa_codegen splits generated files >600 LOC into wrapper + part).
-      // Anchor its close with a regex that tolerates either an async or a
-      // sync part body.
-      final start = facade.indexOf(
-        'static Future<Result<ZuraffaBootstrap, AppFailure>> run({',
-      );
+      // The public run() signature lives in a part file (zuraffa_codegen splits
+      // generated files >600 LOC into wrapper + parts); anchor its close with a
+      // regex that tolerates either an async or a sync part body. The emit
+      // shape moves between codegen releases, so search the parts for it.
+      final signature =
+          'static Future<Result<ZuraffaBootstrap, AppFailure>> run({';
+      final owner = <String>[
+        source,
+        facade,
+      ].firstWhere((part) => part.contains(signature), orElse: () => source);
+      final start = owner.indexOf(signature);
       expect(start, isNonNegative, reason: 'run signature not found');
       final close = RegExp(r'\}\)\s*(?:async\s*)?\{')
-          .firstMatch(facade.substring(start));
+          .firstMatch(owner.substring(start));
       expect(close, isNotNull, reason: 'run signature not closed');
-      final runSignature = facade.substring(start, start + close!.start);
+      final runSignature = owner.substring(start, start + close!.start);
       expect(runSignature, isNot(contains(RegExp(r'\bbool\b'))));
-      // The split moved the run entry into facade.dart and the body into
-      // lifecycle.dart; the prohibited-error guard must scan EVERY emitted part,
-      // or a StateError/UnsupportedError added to facade.dart or lifecycle.dart
-      // would slip past.
+      // The split moved the implementation and the signature into the part
+      // files; the prohibited-error guard must scan ALL of them, or a
+      // StateError/UnsupportedError added to any part would slip past.
       expect(source, isNot(contains('StateError')));
       expect(source, isNot(contains('UnsupportedError')));
       expect(facade, isNot(contains('StateError')));
@@ -83,9 +79,12 @@ void main() {
     });
 
     test('composes the cache middleware into the pipeline', () {
-      // The middleware composition lives in facade.dart (the public-API part);
-      // scan every emitted part so the assertion survives the split.
-      expect([source, api, impl].join(), contains('ZfaStoreCacheMiddleware'));
+      // The pipeline composition lives in the part files (zuraffa_codegen
+      // splits generated files >600 LOC into wrapper + parts); search them.
+      expect(
+        <String>[source, facade, impl].join('\n'),
+        contains('ZfaStoreCacheMiddleware'),
+      );
     });
   });
 
