@@ -318,15 +318,26 @@ abstract base class PersistentStoreDataSource<
           case Err(:final failure):
             return Result<ZfaStoreMutation, AppFailure>.err(failure);
           case Ok(:final value):
+            // #2279: snapshot the touched buckets before the per-row flush so
+            // a mid-batch failure can restore them, and reconcile EVERY
+            // touched bucket — not just this adapter's own type.
+            final touchedTypeNames = <String>{};
+            for (final entry in value.entries) {
+              touchedTypeNames.add(entry.typeName);
+            }
+            final snapshot = await _snapshotTouchedDurable(value);
             try {
               await _flush(value);
             } on Object catch (error, stackTrace) {
-              // Reconcile the mirror to the durable rows BEFORE notifying, so watchers
-              // observe the reconciled mirror, then answer the failure (zuraffa_codegen#1912).
-              // Reconciliation reports its own outcome: emit the normal snapshot only
-              // when the mirror was actually restored, so a failed reconciliation
-              // never publishes the un-reconciled batch as committed.
-              if (await _reconcileMirrorToDurable()) {
+              // Restore the pre-batch durable rows, then reconcile every
+              // touched bucket from them, so neither the flushed prefix nor
+              // the un-flushed sibling entries survive in the mirror or on
+              // disk. Reconciliation reports its own outcome: emit the normal
+              // snapshot only when the mirror was actually restored, so a
+              // failed reconciliation never publishes the unreconciled batch
+              // as committed (zuraffa_codegen#1912, #2279).
+              await _restoreDurableSnapshot(snapshot);
+              if (await _reconcileMirrorToDurable(touchedTypeNames)) {
                 _notify();
               }
               return Result<ZfaStoreMutation, AppFailure>.err(

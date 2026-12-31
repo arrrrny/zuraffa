@@ -54,6 +54,10 @@ final class WalCorruption implements Exception {
 ///
 /// The key is persisted as its JSON value, not as text: `1` and `'1'` are distinct principal keys to [ZfaStore], so flattening them through `toString()` would silently collapse two rows into one. A key `jsonEncode` cannot represent is rejected by the write rather than flattened.
 ///
+/// Composite `Map` keys are canonicalized (keys sorted) for slot
+/// identity, so equal keys erase together regardless of insertion
+/// order.
+///
 /// The log is append-only between compactions: a segment grows with the number of writes, not the number of live rows, so [rows] compacts it automatically once it outgrows [_compactThresholdBytes] and carries dead records, and [compact] forces the same rewrite.
 ///
 /// A collection is one plain file-name segment: path separators, `.`, `..`, NUL and the empty name are rejected. Operations on one segment are serialized in this isolate, so a write never lands on a segment an in-flight compaction has unlinked.
@@ -99,7 +103,7 @@ final class FileWalRows implements PersistentStoreRows {
   @override
   Future<bool> erase(String collection, Object key) async {
     return _serialized(collection, () async {
-      if (!await _isLive(collection, jsonEncode(key))) return false;
+      if (!await _isLive(collection, _canonicalJson(key))) return false;
       await _append(collection, <String, Object?>{'key': key, 'erased': true});
       return true;
     });
@@ -280,11 +284,11 @@ final class FileWalRows implements PersistentStoreRows {
       }
       final row = record['row'];
       if (row is Map) {
-        latest[jsonEncode(record['key'])] = <String, Object?>{
+        latest[_canonicalJson(record['key'])] = <String, Object?>{
           for (final entry in record.entries) '${entry.key}': entry.value,
         };
       } else if (record['erased'] == true && !record.containsKey('row')) {
-        latest.remove(jsonEncode(record['key']));
+        latest.remove(_canonicalJson(record['key']));
       } else {
         throw WalCorruption(
           collection: collection,
@@ -356,6 +360,169 @@ final class FileWalRows implements PersistentStoreRows {
     return random.nextInt(1 << 30) * (1 << 30) + random.nextInt(1 << 30);
   }
 
+  /// Canonical JSON: object keys are sorted lexicographically and
+  /// nested containers keep that order, so equal values always
+  /// produce equal strings; this is the slot key for unordered Maps.
+
+  static String _canonicalJson(Object? value) {
+    if (value is Map) {
+      final entries = value.entries.toList()
+        ..sort((a, b) => jsonEncode(a.key).compareTo(jsonEncode(b.key)));
+      final parts = <String>[
+        for (final entry in entries)
+          jsonEncode(entry.key) + ":" + _canonicalJson(entry.value),
+      ];
+      return "{" + parts.join(",") + "}";
+    }
+    if (value is List) {
+      final parts = <String>[
+        for (final element in value) _canonicalJson(element),
+      ];
+      return "[" + parts.join(",") + "]";
+    }
+    return jsonEncode(value);
+  }
+
+  /// Whether [slot]'s newest record is a live row.
+  ///
+  /// The segment is walked backwards from its tail and the walk stops at the key's newest record, so erasing a key that was just written reads one record, not the whole segment. The slot is compared canonicalized, so a composite Map key matches regardless of insertion order. A line that is not valid UTF-8 is a torn or prefix byte artifact and is skipped (the #192/#418 erase leniency); a valid-UTF-8 line that does not decode, or a record with no 'key' or a row that is neither a Map nor an explicit tombstone, raises [WalCorruption] instead of being skipped, matching [_fold].
+  Future<bool> _isLive(String collection, String slot) async {
+    final segment = _segment(collection);
+    if (!await segment.exists()) return false;
+    var live = false;
+    String? corruptLine;
+    int? corruptOffset;
+    await _walkBackwards(segment, (line, offset, validUtf8) {
+      if (!validUtf8) return false;
+      final Object? record;
+      try {
+        record = jsonDecode(line);
+      } on FormatException {
+        corruptLine = line;
+        corruptOffset = offset;
+        return true;
+      }
+      if (record is! Map) {
+        corruptLine = line;
+        corruptOffset = offset;
+        return true;
+      }
+      if (!record.containsKey('key')) {
+        corruptLine = line;
+        corruptOffset = offset;
+        return true;
+      }
+      final row = record['row'];
+      final tombstone = record['erased'] == true && !record.containsKey('row');
+      if (row is! Map && !tombstone) {
+        corruptLine = line;
+        corruptOffset = offset;
+        return true;
+      }
+      if (_canonicalJson(record['key']) != slot) return false;
+      live = row is Map;
+      return true;
+    });
+    if (corruptLine != null) {
+      final prefix = await segment.open();
+      int lineNumber;
+      try {
+        final head = await prefix.read(corruptOffset!);
+        lineNumber = head.where((byte) => byte == 0x0A).length + 1;
+      } finally {
+        await prefix.close();
+      }
+      throw WalCorruption(
+        collection: collection,
+        lineNumber: lineNumber,
+        line: corruptLine!,
+        tornTail: false,
+      );
+    }
+    return live;
+  }
+
+  /// Calls [visit] on [segment]'s lines from the last to the first, stopping as soon as it returns true, passing each line's start byte offset and whether it was valid UTF-8.
+  ///
+  /// A line that is not valid UTF-8 is passed with `validUtf8: false` (decoded leniently) so the visitor can skip torn or prefix byte artifacts; valid-UTF-8 lines are decoded strictly and handed to the visitor for a real decision.
+  Future<void> _walkBackwards(
+    File segment,
+    bool Function(String line, int lineOffset, bool validUtf8) visit,
+  ) async {
+    final reader = await segment.open();
+    try {
+      var end = await reader.length();
+      final pending = <int>[];
+      var pendingLow = -1;
+      bool visitLine(List<int> bytes, int offset) {
+        String line;
+        bool validUtf8;
+        try {
+          line = utf8.decode(bytes.reversed.toList(), allowMalformed: false);
+          validUtf8 = true;
+        } on FormatException {
+          line = utf8.decode(bytes.reversed.toList(), allowMalformed: true);
+          validUtf8 = false;
+        }
+        return visit(line, offset, validUtf8);
+      }
+
+      while (end > 0) {
+        final start = end > _chunkBytes ? end - _chunkBytes : 0;
+        await reader.setPosition(start);
+        final chunk = await reader.read(end - start);
+        for (var index = chunk.length - 1; index >= 0; index--) {
+          if (chunk[index] != 0x0A) {
+            pending.add(chunk[index]);
+            pendingLow = start + index;
+            continue;
+          }
+          if (pending.isEmpty) continue;
+          if (visitLine(pending, pendingLow)) return;
+          pending.clear();
+          pendingLow = -1;
+        }
+        end = start;
+      }
+      if (pending.isNotEmpty) visitLine(pending, pendingLow);
+    } finally {
+      await reader.close();
+    }
+  }
+
+  /// The segment file [collection] appends to.
+  ///
+  /// A collection is one plain file-name segment: the empty name, `.`, `..`, a path separator or a NUL is rejected before the filesystem is touched, and the resolved path must stay under [directoryPath].
+  File _segment(String collection) {
+    if (collection.isEmpty ||
+        collection == '.' ||
+        collection == '..' ||
+        collection.contains('/') ||
+        collection.contains(r'\') ||
+        collection.contains('\u0000')) {
+      throw ArgumentError.value(
+        collection,
+        'collection',
+        'must be one plain file-name segment',
+      );
+    }
+    final root = Directory(directoryPath).absolute.uri.normalizePath();
+    final segment = root
+        .resolve('${Uri.encodeComponent(collection)}.wal')
+        .normalizePath();
+    final remainder = segment.path.startsWith(root.path)
+        ? segment.path.substring(root.path.length)
+        : '';
+    if (remainder.isEmpty || remainder.contains('/')) {
+      throw ArgumentError.value(
+        collection,
+        'collection',
+        'escapes directoryPath',
+      );
+    }
+    return File.fromUri(segment);
+  }
+
   /// Deletes the staging files of [segment] a crashed compaction left behind.
   ///
   /// A staging name is unique per compaction, so no later swap reuses it
@@ -403,99 +570,5 @@ final class FileWalRows implements PersistentStoreRows {
     } finally {
       await reader.close();
     }
-  }
-
-  /// Whether [slot]'s newest record is a live row.
-  ///
-  /// The segment is walked backwards from its tail and the walk stops at the key's newest record, so erasing a key that was just written reads one record, not the whole segment. A line that does not decode is skipped rather than thrown, so this answers a bool even on a corrupt segment.
-  Future<bool> _isLive(String collection, String slot) async {
-    final segment = _segment(collection);
-    if (!await segment.exists()) return false;
-    var live = false;
-    await _walkBackwards(segment, (line) {
-      final Object? record;
-      try {
-        record = jsonDecode(line);
-      } on FormatException {
-        return false;
-      }
-      if (record is! Map || jsonEncode(record['key']) != slot) {
-        return false;
-      }
-      live = record['row'] is Map;
-      return true;
-    });
-    return live;
-  }
-
-  /// Calls [visit] on [segment]'s lines from the last to the first, stopping as soon as it returns true.
-  ///
-  /// A line is decoded leniently: bytes that are not valid UTF-8 become replacement characters instead of throwing, so the visitor decides what to do with an undecodable line.
-  Future<void> _walkBackwards(
-    File segment,
-    bool Function(String line) visit,
-  ) async {
-    final reader = await segment.open();
-    try {
-      var end = await reader.length();
-      final pending = <int>[];
-      while (end > 0) {
-        final start = end > _chunkBytes ? end - _chunkBytes : 0;
-        await reader.setPosition(start);
-        final chunk = await reader.read(end - start);
-        for (var index = chunk.length - 1; index >= 0; index--) {
-          if (chunk[index] != 0x0A) {
-            pending.add(chunk[index]);
-            continue;
-          }
-          if (pending.isEmpty) continue;
-          if (visit(
-            utf8.decode(pending.reversed.toList(), allowMalformed: true),
-          )) {
-            return;
-          }
-          pending.clear();
-        }
-        end = start;
-      }
-      if (pending.isNotEmpty) {
-        visit(utf8.decode(pending.reversed.toList(), allowMalformed: true));
-      }
-    } finally {
-      await reader.close();
-    }
-  }
-
-  /// The segment file [collection] appends to.
-  ///
-  /// A collection is one plain file-name segment: the empty name, `.`, `..`, a path separator or a NUL is rejected before the filesystem is touched, and the resolved path must stay under [directoryPath].
-  File _segment(String collection) {
-    if (collection.isEmpty ||
-        collection == '.' ||
-        collection == '..' ||
-        collection.contains('/') ||
-        collection.contains(r'\') ||
-        collection.contains('\u0000')) {
-      throw ArgumentError.value(
-        collection,
-        'collection',
-        'must be one plain file-name segment',
-      );
-    }
-    final root = Directory(directoryPath).absolute.uri.normalizePath();
-    final segment = root
-        .resolve('${Uri.encodeComponent(collection)}.wal')
-        .normalizePath();
-    final remainder = segment.path.startsWith(root.path)
-        ? segment.path.substring(root.path.length)
-        : '';
-    if (remainder.isEmpty || remainder.contains('/')) {
-      throw ArgumentError.value(
-        collection,
-        'collection',
-        'escapes directoryPath',
-      );
-    }
-    return File.fromUri(segment);
   }
 }
