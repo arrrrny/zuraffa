@@ -12,10 +12,13 @@ import 'support/bootstrap_probes.dart';
 void main() {
   group('the emitted bootstrap is a generated v8 artifact', () {
     final source = File('lib/src/di/zuraffa_bootstrap.dart').readAsStringSync();
-    // The implementation lives in the part file (zuraffa_codegen splits
-    // generated files >600 LOC into a wrapper + part); assert impl behavior
-    // there and the public API in the wrapper.
+    // The implementation lives in the part files (zuraffa_codegen splits
+    // generated files >600 LOC into a wrapper + parts): the implementation
+    // body in lifecycle.dart, the public run() signature and pipeline
+    // composition in facade.dart; the proof header stays in the wrapper.
     final impl = File('lib/src/di/zuraffa_bootstrap/lifecycle.dart')
+        .readAsStringSync();
+    final facade = File('lib/src/di/zuraffa_bootstrap/facade.dart')
         .readAsStringSync();
 
     test('carries the generator proof header', () {
@@ -34,23 +37,25 @@ void main() {
     });
 
     test('declares no bool policy parameter and no raw StateError', () {
-      // The public run() signature lives in the wrapper (zuraffa_codegen splits
-      // generated files >600 LOC into wrapper + part). Anchor its close with a
-      // regex that tolerates either an async or a sync wrapper body.
-      final start = source.indexOf(
+      // The part-split emitter (dev.68, #2611) puts the public run() signature
+      // in facade.dart, not the outer wrapper. Anchor its close with a regex
+      // that tolerates either an async or a sync wrapper body.
+      final start = facade.indexOf(
         'static Future<Result<ZuraffaBootstrap, AppFailure>> run({',
       );
       expect(start, isNonNegative, reason: 'run signature not found');
       final close = RegExp(r'\}\)\s*(?:async\s*)?\{')
-          .firstMatch(source.substring(start));
+          .firstMatch(facade.substring(start));
       expect(close, isNotNull, reason: 'run signature not closed');
-      final runSignature = source.substring(start, start + close!.start);
+      final runSignature = facade.substring(start, start + close!.start);
       expect(runSignature, isNot(contains(RegExp(r'\bbool\b'))));
-      // The split moved the implementation into the part file (lifecycle.dart);
-      // the prohibited-error guard must scan BOTH the wrapper and the impl, or a
+      // The split moved the implementation into the part files (facade.dart and
+      // lifecycle.dart); the prohibited-error guard must scan EVERY part, or a
       // StateError/UnsupportedError added to the implementation would slip past.
       expect(source, isNot(contains('StateError')));
       expect(source, isNot(contains('UnsupportedError')));
+      expect(facade, isNot(contains('StateError')));
+      expect(facade, isNot(contains('UnsupportedError')));
       expect(impl, isNot(contains('StateError')));
       expect(impl, isNot(contains('UnsupportedError')));
     });
@@ -70,7 +75,9 @@ void main() {
     });
 
     test('composes the cache middleware into the pipeline', () {
-      expect(source, contains('ZfaStoreCacheMiddleware'));
+      // The pipeline composition lives in facade.dart (the dev.68 part-split
+      // emitter, #2611), not the outer wrapper.
+      expect(facade, contains('ZfaStoreCacheMiddleware'));
     });
   });
 
