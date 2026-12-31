@@ -4,7 +4,7 @@
 //
 // WHY THIS EXISTS
 // ---------------
-// The fast tier runs SERIAL by default (restored after #2221 — see the
+// The fast tier runs bounded PARALLEL by default (since #2659 — see the
 // `fastSuiteConcurrency` doc), and either way the cap lives HERE, not
 // only in dart_test.yaml:
 //
