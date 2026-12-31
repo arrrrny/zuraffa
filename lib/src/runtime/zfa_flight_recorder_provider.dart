@@ -46,7 +46,9 @@ final class FileFlightRecorderArchive implements ZfaFlightRecorderArchive {
       }
       return records;
     } on FileSystemException {
-      return const <ZfaFlightRecord>[];
+      // A failed read must not be treated as an empty ring: propagating stops
+      // construction so the existing archive is not overwritten (#14).
+      rethrow;
     }
   }
 

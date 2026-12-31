@@ -71,7 +71,9 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
 
   Future<void> append(ZfaWalRecord record) {
     return _serialized(() async {
+      _requireOpen();
       await _append('wal', 'upsert', record.recordId, record.toWire());
+      _commitMetadata.remove(record.recordId);
       if (record.sequence > _walMaxSequence) {
         _walMaxSequence = record.sequence;
       }
@@ -88,15 +90,20 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
       if (existing == null) return;
       final committed = existing.copyWith(status: ZfaWalStatus.committed);
       if (commitMetadata == null) {
-        _commitMetadata.remove(recordId);
         await _append('wal', 'upsert', recordId, committed.toWire());
+        _commitMetadata.remove(recordId);
         _journal[recordId] = committed;
         return;
       }
+      // Snapshot the accepted metadata so a later mutation of the caller's map
+      // cannot rewrite what the next flush/replay persists (a detached,
+      // JSON-compatible copy including nested maps and lists).
+      final stored =
+          jsonDecode(jsonEncode(commitMetadata)) as Map<String, Object?>;
       await _append('wal', 'commit', recordId, <String, Object?>{
-        'commitMetadata': commitMetadata,
+        'commitMetadata': stored,
       });
-      _commitMetadata[recordId] = commitMetadata;
+      _commitMetadata[recordId] = stored;
       _journal[recordId] = committed;
     });
   }
@@ -258,9 +265,6 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
       for (final e in _idempotency.entries) {
         lines.add(_encodeEnvelope('idem', 'upsert', e.key, e.value.toWire()));
       }
-      // Prune metadata for records compaction removed, so a reused id can never
-      // be re-emitted with a stale commit envelope (#2093).
-      _commitMetadata.removeWhere((key, _) => !_journal.containsKey(key));
       for (final e in _journal.entries) {
         lines.add(_encodeEnvelope('wal', 'upsert', e.key, e.value.toWire()));
         final metadata = _commitMetadata[e.key];
@@ -294,6 +298,10 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
         flush: true,
       );
       await tmp.rename(_file.path);
+      // Prune metadata for records compaction removed only AFTER the rewrite
+      // renamed atomically, so a failed rename cannot drop their metadata (the
+      // #2093 prune-before-write bug).
+      _commitMetadata.removeWhere((key, _) => !_journal.containsKey(key));
     } finally {
       _leaveInFlight();
     }

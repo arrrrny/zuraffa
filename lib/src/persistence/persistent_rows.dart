@@ -103,7 +103,11 @@ final class FileWalRows implements PersistentStoreRows {
   @override
   Future<bool> erase(String collection, Object key) async {
     return _serialized(collection, () async {
-      if (!await _isLive(collection, _canonicalJson(key))) return false;
+      if (!await _isLive(
+        collection,
+        _canonicalJson(jsonDecode(jsonEncode(key))),
+      ))
+        return false;
       await _append(collection, <String, Object?>{'key': key, 'erased': true});
       return true;
     });
@@ -389,36 +393,47 @@ final class FileWalRows implements PersistentStoreRows {
   Future<bool> _isLive(String collection, String slot) async {
     final segment = _segment(collection);
     if (!await segment.exists()) return false;
+    final segLength = await segment.length();
+    var endsWithNewline = true;
+    if (segLength > 0) {
+      final tail = await segment.open();
+      try {
+        await tail.setPosition(segLength - 1);
+        final last = await tail.read(1);
+        endsWithNewline = last.isNotEmpty && last.first == 0x0A;
+      } finally {
+        await tail.close();
+      }
+    }
     var live = false;
+    var firstCall = true;
     String? corruptLine;
     int? corruptOffset;
     await _walkBackwards(segment, (line, offset, validUtf8) {
-      if (!validUtf8) return false;
+      // The final line of a file without a trailing newline is a torn
+      // tail: skip it so erase can reach _append, which truncates or
+      // repairs it (#8). Any other unparseable line is corruption.
+      final unterminatedTail = firstCall && !endsWithNewline;
+      firstCall = false;
+      bool corrupt() {
+        if (unterminatedTail) return false;
+        corruptLine = line;
+        corruptOffset = offset;
+        return true;
+      }
+
+      if (!validUtf8) return corrupt();
       final Object? record;
       try {
         record = jsonDecode(line);
       } on FormatException {
-        corruptLine = line;
-        corruptOffset = offset;
-        return true;
+        return corrupt();
       }
-      if (record is! Map) {
-        corruptLine = line;
-        corruptOffset = offset;
-        return true;
-      }
-      if (!record.containsKey('key')) {
-        corruptLine = line;
-        corruptOffset = offset;
-        return true;
-      }
+      if (record is! Map) return corrupt();
+      if (!record.containsKey('key')) return corrupt();
       final row = record['row'];
       final tombstone = record['erased'] == true && !record.containsKey('row');
-      if (row is! Map && !tombstone) {
-        corruptLine = line;
-        corruptOffset = offset;
-        return true;
-      }
+      if (row is! Map && !tombstone) return corrupt();
       if (_canonicalJson(record['key']) != slot) return false;
       live = row is Map;
       return true;

@@ -25,6 +25,8 @@ class _SqliteDurableStorageBase {
 
   bool _closed = false;
 
+  bool _lockReleased = false;
+
   Future<void> _writeTail = Future<void>.value();
 
   late final ServerSocket _ownerSocket;
@@ -209,6 +211,7 @@ final class SqliteDurableStorage extends _SqliteDurableStorageBase
     // setting `_closed` first stops new work joining the tail, and the queue then
     // drains to completion (#824).
     await _writeTail;
+    _lockReleased = true;
     try {
       // A connection the host injected outlives this storage: the host
       // opened it for its rows store too (zuraffa_codegen#782).

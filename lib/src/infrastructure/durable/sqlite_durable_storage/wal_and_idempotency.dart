@@ -71,6 +71,7 @@ mixin _JournalWalPart on _Helpers {
 
   Future<void> append(ZfaWalRecord record) {
     return _serialized(() async {
+      _requireOpen();
       await _append('wal', 'upsert', record.recordId, record.toWire());
       if (record.sequence > _walMaxSequence) {
         _walMaxSequence = record.sequence;
@@ -311,6 +312,7 @@ mixin _JournalWalPart on _Helpers {
   }
 
   Future<void> _rewrite() async {
+    _requireOpen();
     _requireAutocommit();
     _db.execute('SAVEPOINT durable_rewrite');
     try {

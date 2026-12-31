@@ -86,6 +86,10 @@ mixin _JsonlHelpers on _JsonlDurableStorageBase {
           }
           return;
         }
+        // A full WAL upsert invalidates any prior commit metadata for this id, so
+        // a replacement is never re-emitted with a stale commit envelope (the
+        // #2093 stale-metadata-on-upsert bug).
+        _commitMetadata.remove(id);
         _journal[id] = ZfaWalRecord.fromWire(wire).getOrThrow();
       case 'out':
         if (op == 'deliver') {

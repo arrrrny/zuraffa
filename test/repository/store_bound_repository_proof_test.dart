@@ -164,7 +164,15 @@ final class FailingNthRows implements PersistentStoreRows {
 
   final int failOnPut;
   int _puts = 0;
-  final Map<Object, Map<String, Object?>> _live = {};
+  // Principal keys are Maps built per call, so rows are keyed by value; the
+  // identity-keyed fake masked the restore rollback (#2680 review #11).
+  final Map<String, Map<String, Object?>> _live = {};
+
+  static String _id(Object key) => key is Map
+      ? (key.entries.map((e) => '${e.key}=${e.value}').toList()..sort()).join(
+          '|',
+        )
+      : '$key';
 
   @override
   Future<List<Map<String, Object?>>> rows(String collection) async =>
@@ -180,12 +188,12 @@ final class FailingNthRows implements PersistentStoreRows {
     if (_puts == failOnPut) {
       throw StateError('rows put failed (flush put #$_puts)');
     }
-    _live[key] = row;
+    _live[_id(key)] = row;
   }
 
   @override
   Future<bool> erase(String collection, Object key) async {
-    _live.remove(key);
+    _live.remove(_id(key));
     return true;
   }
 }
@@ -510,9 +518,14 @@ void main() {
           reason: 'the un-flushed entry must not be in the mirror',
         );
         expect(
+          durable,
+          isEmpty,
+          reason: 'the failed flush must roll back to the pre-batch rows',
+        );
+        expect(
           mirror.map((e) => e.sku),
-          contains(first.sku),
-          reason: 'the flushed entry must be in both the mirror and durable',
+          isNot(contains(first.sku)),
+          reason: 'the flushed entry must be rolled back out of the mirror',
         );
       },
     );
