@@ -834,7 +834,12 @@ void main() {
           (await transport.remotePatches()
                   as Err<ZfaSyncPull<Workout, String>, AppFailure>)
               .failure;
-      expect((failure as RateLimitFailure).retryAfter, isNotNull);
+      // Exact 60s (not just non-null): the leap-second `||` mutant would read
+      // minute==59 as a leap second and shift the date to 12:59:59 (119s).
+      expect(
+        (failure as RateLimitFailure).retryAfter,
+        const Duration(seconds: 60),
+      );
     });
 
     test('a single-component invalid calendar date is ignored', () async {
