@@ -273,27 +273,37 @@ void main() {
     });
 
     test('the emitted field and run() parameter spell Object?', () {
+      // zuraffa_codegen splits generated files >600 LOC into a wrapper plus
+      // parts: the public field and run() API live in facade.dart. Point the
+      // static read at the facade part and scan all parts for the banned
+      // dynamic spelling.
+      final facade = File('lib/src/di/zuraffa_bootstrap/facade.dart')
+          .readAsStringSync();
+      final impl = File('lib/src/di/zuraffa_bootstrap/lifecycle.dart')
+          .readAsStringSync();
       final source = File('lib/src/di/zuraffa_bootstrap.dart')
           .readAsStringSync();
-      final fieldLine = source
+      final fieldLine = facade
           .split('\n')
           .firstWhere(
             (line) => line.trimLeft().startsWith('final ZfaSyncTransport<'),
             orElse: () => '',
           );
       expect(fieldLine, contains('ZorphyEntityBase<Object?>, Object?>?'));
-      final start = source.indexOf(
+      final start = facade.indexOf(
         'static Future<Result<ZuraffaBootstrap, AppFailure>> run({',
       );
       expect(start, isNonNegative, reason: 'run signature not found');
       final close = RegExp(r'\}\)\s*(?:async\s*)?\{')
-          .firstMatch(source.substring(start));
+          .firstMatch(facade.substring(start));
       expect(close, isNotNull, reason: 'run signature not closed');
       expect(
-        source.substring(start, start + close!.start),
+        facade.substring(start, start + close!.start),
         contains('ZfaSyncTransport<ZorphyEntityBase<Object?>, Object?>? sync,'),
       );
       expect(source, isNot(contains('ZorphyEntityBase<dynamic>')));
+      expect(facade, isNot(contains('ZorphyEntityBase<dynamic>')));
+      expect(impl, isNot(contains('ZorphyEntityBase<dynamic>')));
     });
   });
 }
