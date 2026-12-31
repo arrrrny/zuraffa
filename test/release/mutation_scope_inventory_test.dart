@@ -115,8 +115,10 @@ Set<String> _nonBarrelUnder(List<String> dirs) {
 
 /// The issue #2656 enumerated production surface: every non-barrel file
 /// under the four scope dirs plus the eight core runtime files.
-Set<String> _enumeratedSurface() =>
-    {..._nonBarrelUnder(_scopeDirs), ..._coreRuntimeFiles};
+Set<String> _enumeratedSurface() => {
+  ..._nonBarrelUnder(_scopeDirs),
+  ..._coreRuntimeFiles,
+};
 
 void main() {
   final String scope = _read('mutation-scope.xml');
@@ -174,12 +176,10 @@ void main() {
   });
 
   group('issue #2656: the enumerated production surface is guarded', () {
-    test('every non-barrel file under the four scope dirs is in the scope',
-        () {
-      final unscoped = _nonBarrelUnder(_scopeDirs)
-          .where((path) => !targets.contains(path))
-          .toList()
-        ..sort();
+    test('every non-barrel file under the four scope dirs is in the scope', () {
+      final unscoped = _nonBarrelUnder(
+        _scopeDirs,
+      ).where((path) => !targets.contains(path)).toList()..sort();
       expect(
         unscoped,
         isEmpty,
@@ -190,10 +190,9 @@ void main() {
     });
 
     test('every listed core runtime file is in the scope', () {
-      final missing = _coreRuntimeFiles
-          .where((path) => !targets.contains(path))
-          .toList()
-        ..sort();
+      final missing =
+          _coreRuntimeFiles.where((path) => !targets.contains(path)).toList()
+            ..sort();
       expect(
         missing,
         isEmpty,
