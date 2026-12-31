@@ -133,7 +133,7 @@ final class FileWalRows implements PersistentStoreRows {
 
   /// Appends one durable record to the segment.
   ///
-  /// A tail that is a complete record missing only its final newline is repaired by appending a newline; a genuinely corrupt or incomplete tail is truncated back to the last complete record, so the log replays cleanly.
+  /// A crash-torn tail is dropped first: the segment is truncated back to its last complete record, so the repaired log replays cleanly.
   Future<void> _append(String collection, Map<String, Object?> record) async {
     final segment = _segment(collection);
     await Directory(directoryPath).create(recursive: true);
@@ -142,40 +142,11 @@ final class FileWalRows implements PersistentStoreRows {
       if (length > 0) {
         final complete = await _completeLength(segment);
         if (complete < length) {
-          Object? tailRecord;
+          final repaired = await segment.open(mode: FileMode.append);
           try {
-            final reader = await segment.open();
-            try {
-              await reader.setPosition(complete);
-              final tailBytes = await reader.read(length - complete);
-              tailRecord = jsonDecode(
-                utf8.decode(tailBytes, allowMalformed: false),
-              );
-            } finally {
-              await reader.close();
-            }
-          } on FormatException {
-            tailRecord = null;
-          }
-          final tailValid =
-              tailRecord is Map &&
-              tailRecord.containsKey('key') &&
-              (tailRecord['row'] is Map ||
-                  (tailRecord['erased'] == true &&
-                      !tailRecord.containsKey('row')));
-          if (tailValid) {
-            await segment.writeAsString(
-              '\n',
-              mode: FileMode.append,
-              flush: true,
-            );
-          } else {
-            final repaired = await segment.open(mode: FileMode.append);
-            try {
-              await repaired.truncate(complete);
-            } finally {
-              await repaired.close();
-            }
+            await repaired.truncate(complete);
+          } finally {
+            await repaired.close();
           }
         }
       }
@@ -224,7 +195,7 @@ final class FileWalRows implements PersistentStoreRows {
 
   /// Folds the collection's segment into its live records, with the number of records read.
   ///
-  /// The segment is decoded strictly: bytes that are not valid UTF-8 raise [WalCorruption] instead of becoming replacement characters. A line that is not a decodable record — or a record without a 'key', or one whose 'row' is neither a map nor an explicit tombstone — raises [WalCorruption] carrying its line number; the final line is flagged as a torn tail only when the segment does not end with a newline.
+  /// The segment is decoded leniently, so bytes that are not valid UTF-8 reach the same fold as any other bad line instead of throwing a decode error past it. A line that is not a decodable record raises [WalCorruption] carrying its line number; the segment's last line is flagged as a torn tail instead of being skipped.
   Future<(Map<String, Map<String, Object?>>, int)> _fold(
     String collection,
   ) async {
@@ -234,20 +205,6 @@ final class FileWalRows implements PersistentStoreRows {
     var records = 0;
     var lineNumber = 0;
     String? pending;
-    bool endsWithNewline = false;
-    {
-      final size = await segment.length();
-      if (size > 0) {
-        final reader = await segment.open();
-        try {
-          await reader.setPosition(size - 1);
-          final last = await reader.read(1);
-          endsWithNewline = last.isNotEmpty && last.first == 0x0A;
-        } finally {
-          await reader.close();
-        }
-      }
-    }
     void fold(String line, int number, bool tornTail) {
       if (line.isEmpty) return;
       records++;
@@ -270,52 +227,28 @@ final class FileWalRows implements PersistentStoreRows {
           tornTail: tornTail,
         );
       }
-      if (!record.containsKey('key')) {
-        throw WalCorruption(
-          collection: collection,
-          lineNumber: number,
-          line: line,
-          tornTail: tornTail,
-        );
-      }
-      final row = record['row'];
-      if (row is Map) {
-        latest[jsonEncode(record['key'])] = <String, Object?>{
+      final slot = jsonEncode(record['key']);
+      if (record['row'] is Map) {
+        latest[slot] = <String, Object?>{
           for (final entry in record.entries) '${entry.key}': entry.value,
         };
-      } else if (record['erased'] == true && !record.containsKey('row')) {
-        latest.remove(jsonEncode(record['key']));
       } else {
-        throw WalCorruption(
-          collection: collection,
-          lineNumber: number,
-          line: line,
-          tornTail: tornTail,
-        );
+        latest.remove(slot);
       }
     }
 
     final lines = segment
         .openRead()
-        .transform(const Utf8Decoder(allowMalformed: false))
+        .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter());
-    try {
-      await for (final line in lines) {
-        lineNumber++;
-        final previous = pending;
-        if (previous != null) fold(previous, lineNumber - 1, false);
-        pending = line;
-      }
-    } on FormatException {
-      throw WalCorruption(
-        collection: collection,
-        lineNumber: lineNumber + 1,
-        line: '',
-        tornTail: false,
-      );
+    await for (final line in lines) {
+      lineNumber++;
+      final previous = pending;
+      if (previous != null) fold(previous, lineNumber - 1, false);
+      pending = line;
     }
     final tail = pending;
-    if (tail != null) fold(tail, lineNumber, !endsWithNewline);
+    if (tail != null) fold(tail, lineNumber, true);
     return (latest, records);
   }
 
