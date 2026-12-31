@@ -273,7 +273,11 @@ void main() {
     });
 
     test('the emitted field and run() parameter spell Object?', () {
-      final source = File('lib/src/di/zuraffa_bootstrap.dart')
+      // The part-split emitter (dev.68, #2611) puts the public field and the
+      // run() signature in facade.dart, not the outer wrapper
+      // (zuraffa_bootstrap.dart); scan the part, per the b77e8416e precedent
+      // on the sibling proof test.
+      final source = File('lib/src/di/zuraffa_bootstrap/facade.dart')
           .readAsStringSync();
       final fieldLine = source
           .split('\n')
