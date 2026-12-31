@@ -84,8 +84,9 @@ fi
 "$SCRIPT_DIR/check_publish_order.sh" "$VERSION"
 
 # ---- registry helpers (mirror the zikzak_inappwebview ordered-publish flow) ----
-# All checks resolve against $PUB_HOSTED_URL (pub.zuzu.dev), which is where the
-# packages are published and where the only configured pub token lives.
+# All checks resolve against $PUB_HOSTED_URL, which defaults to https://pub.dev
+# (the public registry) — see the export above. pub.zuzu.dev was only a
+# temporary development mirror and is no longer used.
 
 # True when pub can actually resolve <package>@^<version>. The registry lists a
 # version before the archive is resolvable, so resolution (not the API) is the
@@ -97,7 +98,7 @@ pubdev_resolvable() {
 name: zuraffa_resolution_probe
 publish_to: none
 environment:
-  sdk: ^3.11.0
+  sdk: ^3.14.0
 dependencies:
   $pkg: ^$ver
 EOF
@@ -130,14 +131,14 @@ wait_for_pubdev() {
 if [[ "$OSTYPE" == "darwin"* ]]; then
     sed -i '' "s/^version: .*/version: $VERSION/" pubspec.yaml
     # zfa_cli.dart may not carry a version const in every layout.
-    sed -i '' "s/^const version = '.*'/const version = '$VERSION'/" lib/src/version.dart 2>/dev/null || true
+    sed -i '' "s/^const String version = '.*'/const String version = '$VERSION'/" lib/src/version.dart 2>/dev/null || true
     # example/ is optional and may not exist in this repo layout.
     if [ -f example/pubspec.yaml ]; then
         sed -i '' "s/^version: .*/version: $VERSION/" example/pubspec.yaml
     fi
 else
     sed -i "s/^version: .*/version: $VERSION/" pubspec.yaml
-    sed -i "s/^const version = '.*'/const version = '$VERSION'/" lib/src/version.dart 2>/dev/null || true
+    sed -i "s/^const String version = '.*'/const String version = '$VERSION'/" lib/src/version.dart 2>/dev/null || true
     if [ -f example/pubspec.yaml ]; then
         sed -i "s/^version: .*/version: $VERSION/" example/pubspec.yaml
     fi
@@ -257,10 +258,10 @@ echo "   zuraffa-zed pinned to: $ZED_NEW_SHA"
 # ============================================================
 echo "🧪 Checking generated outputs are fresh..."
 if $SKIP; then
-    echo "  SKIPPED (--skip): scripts/zfa self-host verify --zuraffa . --zuraffa-flutter ../zuraffa_flutter"
+    echo "  SKIPPED (--skip): scripts/zfa self-host verify --strict --zuraffa . --zuraffa-flutter ../zuraffa_flutter"
     echo "  WARNING (--skip): the generated outputs were not proven fresh; CI still grades every commit"
 else
-    scripts/zfa self-host verify --zuraffa . --zuraffa-flutter ../zuraffa_flutter
+    scripts/zfa self-host verify --strict --zuraffa . --zuraffa-flutter ../zuraffa_flutter
     echo "✅ Generated outputs are fresh"
 fi
 
