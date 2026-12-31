@@ -12,9 +12,13 @@ import 'support/bootstrap_probes.dart';
 void main() {
   group('the emitted bootstrap is a generated v8 artifact', () {
     final source = File('lib/src/di/zuraffa_bootstrap.dart').readAsStringSync();
-    // The implementation lives in the part file (zuraffa_codegen splits
-    // generated files >600 LOC into a wrapper + part); assert impl behavior
-    // there and the public API in the wrapper.
+    // zuraffa_codegen splits generated files >600 LOC into a wrapper + part;
+    // the dev.72 re-emit moved the public API into its own part: the run
+    // signature and the middleware composition live in facade.dart, the impl
+    // in lifecycle.dart. Assert API behavior in facade.dart, impl behavior in
+    // lifecycle.dart, with the wrapper as the generated head.
+    final api = File('lib/src/di/zuraffa_bootstrap/facade.dart')
+        .readAsStringSync();
     final impl = File('lib/src/di/zuraffa_bootstrap/lifecycle.dart')
         .readAsStringSync();
 
@@ -37,20 +41,23 @@ void main() {
       // The public run() signature lives in the wrapper (zuraffa_codegen splits
       // generated files >600 LOC into wrapper + part). Anchor its close with a
       // regex that tolerates either an async or a sync wrapper body.
-      final start = source.indexOf(
+      final start = api.indexOf(
         'static Future<Result<ZuraffaBootstrap, AppFailure>> run({',
       );
       expect(start, isNonNegative, reason: 'run signature not found');
       final close = RegExp(r'\}\)\s*(?:async\s*)?\{')
-          .firstMatch(source.substring(start));
+          .firstMatch(api.substring(start));
       expect(close, isNotNull, reason: 'run signature not closed');
-      final runSignature = source.substring(start, start + close!.start);
+      final runSignature = api.substring(start, start + close!.start);
       expect(runSignature, isNot(contains(RegExp(r'\bbool\b'))));
-      // The split moved the implementation into the part file (lifecycle.dart);
-      // the prohibited-error guard must scan BOTH the wrapper and the impl, or a
-      // StateError/UnsupportedError added to the implementation would slip past.
+      // The split moved the public API into facade.dart and the implementation
+      // into lifecycle.dart; the prohibited-error guard must scan EVERY generated
+      // part (wrapper, facade, impl), or a StateError/UnsupportedError added to
+      // either would slip past.
       expect(source, isNot(contains('StateError')));
       expect(source, isNot(contains('UnsupportedError')));
+      expect(api, isNot(contains('StateError')));
+      expect(api, isNot(contains('UnsupportedError')));
       expect(impl, isNot(contains('StateError')));
       expect(impl, isNot(contains('UnsupportedError')));
     });
@@ -70,7 +77,7 @@ void main() {
     });
 
     test('composes the cache middleware into the pipeline', () {
-      expect(source, contains('ZfaStoreCacheMiddleware'));
+      expect(api, contains('ZfaStoreCacheMiddleware'));
     });
   });
 

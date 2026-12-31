@@ -273,7 +273,10 @@ void main() {
     });
 
     test('the emitted field and run() parameter spell Object?', () {
-      final source = File('lib/src/di/zuraffa_bootstrap.dart')
+      // The dev.72 re-emit moved the public API (the syncTransport field and
+      // the run() signature) out of the wrapper into facade.dart; assert the
+      // emitted typing there, not in the wrapper head.
+      final source = File('lib/src/di/zuraffa_bootstrap/facade.dart')
           .readAsStringSync();
       final fieldLine = source
           .split('\n')
