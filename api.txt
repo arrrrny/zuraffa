@@ -940,7 +940,7 @@ package:zuraffa/zuraffa.dart:
     push (method: Future<Result<void, AppFailure>> Function(Map<K, ZorphyPatch<T>>, {required String idempotencyKey}))
     remotePatches (method: Future<Result<ZfaSyncPull<T, K>, AppFailure>> Function({String? cursor}))
   HttpJsonSyncTransport (class<T extends ZorphyEntityBase<K>, K> extends Object implements ZfaSyncTransport<T, K>):
-    new (constructor: HttpJsonSyncTransport<T, K> Function(Uri, String, {Future<String?> Function()? authorize, Client? client, ClockService? clock, required ZorphyPatch<T> Function(Object?) decodePatch, required Object? Function(K) encodeKey, required Object? Function(ZorphyPatch<T>) encodePatch, Map<String, String> headers = {}, Duration timeout = Duration(seconds: 30)}))
+    new (constructor: HttpJsonSyncTransport<T, K> Function(Uri, String, {Future<String?> Function()? authorize, Client? client, ClockService? clock, required ZorphyPatch<T> Function(Object?) decodePatch, required Object? Function(K) encodeKey, required Object? Function(ZorphyPatch<T>) encodePatch, Map<String, String> headers = {}, Future<void> Function()? onUnauthorized, Duration timeout = Duration(seconds: 30)}))
     close (method: Future<void> Function())
     push (method: Future<Result<void, AppFailure>> Function(Map<K, ZorphyPatch<T>>, {required String idempotencyKey}))
     remotePatches (method: Future<Result<ZfaSyncPull<T, K>, AppFailure>> Function({String? cursor}))
@@ -4785,7 +4785,7 @@ package:zuraffa/zuraffa_testing.dart:
     fetchCount (method: int Function({required int seller}))
     publishCount (method: int Function({required String listing}))
   WorldDifferentialGate (class extends Object, final):
-    worlds (static const getter: List<String> = ['InMemory', 'Hive', 'SQLite', 'FileWal'])
+    worlds (static const getter: List<String> = ['InMemory', 'SQLite', 'FileWal'])
     new (const constructor: WorldDifferentialGate Function())
     isParity (method: bool Function(Map<String, Object?>))
     outboxSnapshot (method: Future<List<String>> Function(ZfaOutboxStorage))
