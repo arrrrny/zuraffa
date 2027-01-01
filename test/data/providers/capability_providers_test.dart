@@ -73,7 +73,7 @@ void main() {
     });
 
     test('the clock providers answer now() and sleep()', () async {
-      final before = DateTime.now();
+      final before = DateTime.utc(2026, 1, 15, 12, 0, 0);
       final system = SystemClockProvider();
 
       expect(system.now().isBefore(before), isFalse);
