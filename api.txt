@@ -4785,7 +4785,7 @@ package:zuraffa/zuraffa_testing.dart:
     fetchCount (method: int Function({required int seller}))
     publishCount (method: int Function({required String listing}))
   WorldDifferentialGate (class extends Object, final):
-    worlds (static const getter: List<String> = ['InMemory', 'SQLite', 'FileWal'])
+    worlds (static const getter: List<String> = ['InMemory', 'Hive', 'SQLite', 'FileWal'])
     new (const constructor: WorldDifferentialGate Function())
     isParity (method: bool Function(Map<String, Object?>))
     outboxSnapshot (method: Future<List<String>> Function(ZfaOutboxStorage))
