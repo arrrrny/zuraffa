@@ -273,31 +273,43 @@ void main() {
     });
 
     test('the emitted field and run() parameter spell Object?', () {
-      // The part-split emitter (dev.68, #2611) puts the public field and the
-      // run() signature in facade.dart, not the outer wrapper
-      // (zuraffa_bootstrap.dart); scan the part, per the b77e8416e precedent
-      // on the sibling proof test.
-      final source = File('lib/src/di/zuraffa_bootstrap/facade.dart')
+      // zuraffa_codegen splits the facade into three generated files: the
+      // wrapper (zuraffa_bootstrap.dart — types + part declarations), facade.dart
+      // (the public run() entry point and the pipeline it builds) and
+      // lifecycle.dart (the _runBootstrap implementation).
+      final source = File('lib/src/di/zuraffa_bootstrap.dart')
           .readAsStringSync();
-      final fieldLine = source
+      final facade = File('lib/src/di/zuraffa_bootstrap/facade.dart')
+          .readAsStringSync();
+      final impl = File('lib/src/di/zuraffa_bootstrap/lifecycle.dart')
+          .readAsStringSync();
+      // The syncTransport field moved into facade.dart (the split put the
+      // class body there); read the line from the file that declares it.
+      final fieldLine = facade
           .split('\n')
           .firstWhere(
             (line) => line.trimLeft().startsWith('final ZfaSyncTransport<'),
             orElse: () => '',
           );
       expect(fieldLine, contains('ZorphyEntityBase<Object?>, Object?>?'));
-      final start = source.indexOf(
+      // The public run() signature lives in facade.dart (the split moved the
+      // entry point out of the wrapper); anchor it there.
+      final start = facade.indexOf(
         'static Future<Result<ZuraffaBootstrap, AppFailure>> run({',
       );
       expect(start, isNonNegative, reason: 'run signature not found');
       final close = RegExp(r'\}\)\s*(?:async\s*)?\{')
-          .firstMatch(source.substring(start));
+          .firstMatch(facade.substring(start));
       expect(close, isNotNull, reason: 'run signature not closed');
       expect(
-        source.substring(start, start + close!.start),
+        facade.substring(start, start + close!.start),
         contains('ZfaSyncTransport<ZorphyEntityBase<Object?>, Object?>? sync,'),
       );
+      // The split spread the type across all three parts; the prohibited
+      // dynamic-Entity spelling must be absent from every one of them.
       expect(source, isNot(contains('ZorphyEntityBase<dynamic>')));
+      expect(facade, isNot(contains('ZorphyEntityBase<dynamic>')));
+      expect(impl, isNot(contains('ZorphyEntityBase<dynamic>')));
     });
   });
 }

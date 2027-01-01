@@ -11,6 +11,10 @@ import 'support/bootstrap_probes.dart';
 
 void main() {
   group('the emitted bootstrap is a generated v8 artifact', () {
+    // zuraffa_codegen splits the facade into three generated files: the wrapper
+    // (zuraffa_bootstrap.dart — types + part declarations), facade.dart (the
+    // public run() entry point and the pipeline it builds) and lifecycle.dart
+    // (the _runBootstrap implementation).
     final source = File('lib/src/di/zuraffa_bootstrap.dart').readAsStringSync();
     // The implementation lives in the part files (zuraffa_codegen splits
     // generated files >600 LOC into a wrapper + parts): the implementation
@@ -37,9 +41,9 @@ void main() {
     });
 
     test('declares no bool policy parameter and no raw StateError', () {
-      // The part-split emitter (dev.68, #2611) puts the public run() signature
-      // in facade.dart, not the outer wrapper. Anchor its close with a regex
-      // that tolerates either an async or a sync wrapper body.
+      // The public run() signature lives in facade.dart (the split moved the
+      // entry point out of the wrapper); anchor its close with a regex that
+      // tolerates either an async or a sync body.
       final start = facade.indexOf(
         'static Future<Result<ZuraffaBootstrap, AppFailure>> run({',
       );
@@ -49,9 +53,10 @@ void main() {
       expect(close, isNotNull, reason: 'run signature not closed');
       final runSignature = facade.substring(start, start + close!.start);
       expect(runSignature, isNot(contains(RegExp(r'\bbool\b'))));
-      // The split moved the implementation into the part files (facade.dart and
-      // lifecycle.dart); the prohibited-error guard must scan EVERY part, or a
-      // StateError/UnsupportedError added to the implementation would slip past.
+      // The split spread the implementation across facade.dart and
+      // lifecycle.dart (the wrapper now holds only types); the
+      // prohibited-error guard must scan ALL THREE generated parts, or a
+      // StateError/UnsupportedError added to any of them would slip past.
       expect(source, isNot(contains('StateError')));
       expect(source, isNot(contains('UnsupportedError')));
       expect(facade, isNot(contains('StateError')));
@@ -75,8 +80,8 @@ void main() {
     });
 
     test('composes the cache middleware into the pipeline', () {
-      // The pipeline composition lives in facade.dart (the dev.68 part-split
-      // emitter, #2611), not the outer wrapper.
+      // The pipeline is composed in facade.dart (the public run() entry
+      // point), not in the wrapper — assert where the generated code puts it.
       expect(facade, contains('ZfaStoreCacheMiddleware'));
     });
   });
