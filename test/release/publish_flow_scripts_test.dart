@@ -916,4 +916,25 @@ void main() {
       expect(output, contains('check clean'), reason: output);
     });
   });
+
+  group('no root-skip call remains in this file (#2662)', () {
+    test('contains zero root-skip calls', () {
+      // The needle is split so this guard cannot match its own source: the
+      // file text must contain ZERO occurrences of the root-skip call. That
+      // call is what hid the fail-closed path when CI runs as root (#2662);
+      // a chmod'd directory skips under root, so the skip must never return.
+      const _needle =
+          'markTest'
+          'Skipped(';
+      final self = File('test/release/publish_flow_scripts_test.dart');
+      final occurrences = self.readAsStringSync().split(_needle).length - 1;
+      expect(
+        occurrences,
+        0,
+        reason:
+            'a root-skip call remains in this file ($occurrences found) — '
+            'it hides the fail-closed path when CI runs as root (#2662)',
+      );
+    });
+  });
 }
