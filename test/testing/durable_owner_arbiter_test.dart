@@ -109,12 +109,31 @@ void main() {
 
       test('equal token timestamps back the claimant off instead of letting '
           'both claimants win', () async {
-        // The claimant's port is OS-assigned, so each round lands in either
-        // direction. The tie is retried with a fresh token whose timestamp is
-        // later than the surviving rival's, so the rival keeps the lock and
-        // the claimant backs off either way. Rounds continue until BOTH
-        // directions have been exercised: 64 losing flips in a row has
-        // probability 2^-64.
+        // The claimant's port is OS-assigned; the rival is bound explicitly on
+        // the low side (32767 sits below the macOS 49152..65535 and Linux
+        // 32768..60999 default ephemeral ranges) and on the high side (the
+        // highest free port), so both port directions are exercised on every
+        // platform. Counting on OS-assigned ports to land on both sides is
+        // macOS-hostile: macOS allocates ephemeral ports monotonically, so the
+        // rival (bound first) always stays the lower port. The tie is retried
+        // with a fresh token whose timestamp is later than the surviving
+        // rival's, so the rival keeps the lock and the claimant backs off
+        // either way.
+        Future<ServerSocket> bindRival({required bool low}) async {
+          final start = low ? 32767 : 65535;
+          for (var port = start; port > start - 128; port--) {
+            try {
+              return await ServerSocket.bind(
+                InternetAddress.loopbackIPv4,
+                port,
+              );
+            } on SocketException {
+              continue;
+            }
+          }
+          throw StateError('no free port for the rival near $start');
+        }
+
         final directions = <bool>{};
         for (var round = 0; round < 64; round++) {
           final dir = await Directory.systemTemp.createTemp('owner_tie_');
@@ -124,10 +143,7 @@ void main() {
           final backingFile = backend.create(dir);
           final lockPath = lockPathOf(backingFile);
           final tokenPrefix = '$lockPath.owner.';
-          final rival = await ServerSocket.bind(
-            InternetAddress.loopbackIPv4,
-            0,
-          );
+          final rival = await bindRival(low: round.isEven);
           final rivalToken = File('$tokenPrefix${rival.port}');
           await rivalToken.create();
           addTearDown(() async {
