@@ -18,10 +18,12 @@
 #                                              zuraffa_mutation_test ^<mt> must resolve
 #   4. consumers      zuraffa_ci's own dev pins + the zorphy monorepo
 #                     manifests (root, zorphy, zorphy_annotation,
-#                     zorphy_migrator) re-pinned to the just-published
-#                     versions, then dart pub get in each affected package
-#                     (the resolution proof; analyze is advisory — see
-#                     refresh_package) — "launch zorphy on the new deps".
+#                     zorphy_migrator) + the zuraffa_core and zuraffa_codegen
+#                     manifests, re-pinned to the just-published versions,
+#                     then dart pub get in each affected package (the
+#                     resolution proof; analyze is advisory — see
+#                     refresh_package) — "launch the consumers on the new
+#                     deps".
 #
 # Each stop's release must be PREPARED before the run (version: in
 # pubspec.yaml + the matching CHANGELOG section committed and pushed); the
@@ -231,6 +233,13 @@ commit_repo() {
     warn "left uncommitted in $dir (--no-commit)"
     return 0
   fi
+  # Fail closed on the branch: chore commits belong on master, and committing
+  # onto another agent's checked-out feature branch pollutes their work.
+  local branch
+  branch="$(cd "$dir" && git branch --show-current)"
+  if [ "$branch" != "master" ]; then
+    die "$dir is on branch '$branch', not master — checkout master first (refusing to commit chore deps onto another branch)"
+  fi
   ( cd "$dir" && git add -A )
   if ( cd "$dir" && git diff --cached --quiet ); then
     ok "nothing to commit in $dir (already current) — skipping"
@@ -288,6 +297,19 @@ if want_stop consumers && [ "$SKIP_CONSUMERS" != "1" ]; then
   refresh_package "$ZORPHY_DIR/zorphy_annotation"
   refresh_package "$ZORPHY_DIR/zorphy_migrator"
   commit_repo "$ZORPHY_DIR" "chore(deps): follow the tooling train (zuraffa_ci ^$CI_VER, zuraffa_mutation_test ^$MT_VER, zuraffa_mutation_gate ^$GATE_VER)"
+
+  # the kernel and codegen consume the same tooling chain; same pins, same
+  # refresh. More fleet consumers can be added here in the same shape.
+  for consumer in zuraffa_core zuraffa_codegen; do
+    cdir="$DEV_ROOT/$consumer"
+    [ -d "$cdir" ] || die "missing consumer repo: $cdir"
+    step "$consumer manifests"
+    repin "$cdir/pubspec.yaml" zuraffa_ci "$CI_VER"
+    repin "$cdir/pubspec.yaml" zuraffa_mutation_test "$MT_VER"
+    repin "$cdir/pubspec.yaml" zuraffa_mutation_gate "$GATE_VER"
+    refresh_package "$cdir"
+    commit_repo "$cdir" "chore(deps): follow the tooling train (zuraffa_ci ^$CI_VER, zuraffa_mutation_test ^$MT_VER, zuraffa_mutation_gate ^$GATE_VER)"
+  done
 fi
 
 say "${GREEN}done.${NC}"
