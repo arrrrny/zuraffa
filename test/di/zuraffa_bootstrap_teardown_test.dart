@@ -273,8 +273,9 @@ void main() {
     });
 
     test('the emitted field and run() parameter spell Object?', () {
-      // The generated facade was part-split in dev.72: the public field and
-      // run() signature live in facade.dart, not the wrapper file.
+      // The public API lives in the part file (zuraffa_codegen splits
+      // generated files >600 LOC into a wrapper + part); the syncTransport
+      // field and run() signature are emitted there, not in the wrapper.
       final source = File('lib/src/di/zuraffa_bootstrap/facade.dart')
           .readAsStringSync();
       final fieldLine = source

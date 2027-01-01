@@ -1,3 +1,0 @@
-[submodule ".specify/extensions/zuraffa"]
-	path = .specify/extensions/zuraffa
-	url = git@github.com:arrrrny/zuraffa-speckit.git
