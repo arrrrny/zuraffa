@@ -292,6 +292,71 @@ void main() {
       );
     });
 
+    test('fails when entering zuraffa_core fails (cd guard, root-proof BASH_ENV override)', () async {
+      final devRoot = emptyDevRoot();
+      final sync =
+          File(
+              '${devRoot.path}/zuraffa_codegen/scripts/'
+              'check_three_layer_version_sync.sh',
+            )
+            ..createSync(recursive: true)
+            ..writeAsStringSync('#!/bin/sh\nexit 0\n');
+      Process.runSync('chmod', ['+x', sync.path]);
+      File('${devRoot.path}/zuraffa/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('name: zuraffa\nversion: 8.0.0-dev.44\n');
+      // zuraffa_core is a REAL directory with its pubspec, so the inventory
+      // `-d` check passes and the only remaining fail point is the failed `cd`
+      // inside the publish subshell (publish_fleet.sh:682). No chmod and no
+      // root skip: the cd builtin is overridden via BASH_ENV so the failure
+      // binds every uid — root included — and the subshell stops instead of
+      // falling through to a dry-run in the caller directory.
+      File('${devRoot.path}/zuraffa_core/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('name: zuraffa_core\nversion: 8.0.0-dev.44\n');
+      final cdGuard = File('${root.path}/cd_guard.sh')
+        ..writeAsStringSync(
+          'cd() { case "\$1" in */zuraffa_core) return 1 ;; '
+          'esac; builtin cd "\$@"; }\n',
+        );
+      final log = '${root.path}/dart.log';
+      final result = await Process.run(
+        'bash',
+        [
+          'scripts/publish_fleet.sh',
+          '8.0.0-dev.44',
+          '--only',
+          'zuraffa_core',
+          '--dry-run-only',
+        ],
+        workingDirectory: Directory.current.path,
+        environment: childEnv(
+          devRoot: devRoot.path,
+          extra: {'DART_LOG': log, 'BASH_ENV': cdGuard.path},
+        ),
+      );
+      final output = '${result.stdout}${result.stderr}';
+      // The cd guard fired (not the inventory `-d` check, which passed because
+      // zuraffa_core is a directory): the run stops INCOMPLETE before any dry
+      // run, and dart never executed in zuraffa_core or the caller directory.
+      expect(result.exitCode, isNot(0), reason: output);
+      expect(output, contains('fleet publish INCOMPLETE'), reason: output);
+      expect(output, isNot(contains('dry-run ok')), reason: output);
+      final dirs = File(log).existsSync()
+          ? File(log).readAsLinesSync()
+          : const <String>[];
+      expect(
+        dirs,
+        isNot(contains(Directory.current.path)),
+        reason: 'dry-run fell back to the caller directory: $output',
+      );
+      expect(
+        dirs,
+        isNot(contains('${devRoot.path}/zuraffa_core')),
+        reason: 'dart ran in zuraffa_core despite the cd guard: $output',
+      );
+    });
+
     test('fails loudly when the inventory checkout is missing', () async {
       final devRoot = emptyDevRoot();
       final sync =
@@ -919,7 +984,9 @@ void main() {
       // file text must contain ZERO occurrences of the root-skip call. That
       // call is what hid the fail-closed path when CI runs as root (#2662);
       // a chmod'd directory skips under root, so the skip must never return.
-      const needle = 'markTest' 'Skipped(';
+      const needle =
+          'markTest'
+          'Skipped(';
       final self = File('test/release/publish_flow_scripts_test.dart');
       final occurrences = self.readAsStringSync().split(needle).length - 1;
       expect(
