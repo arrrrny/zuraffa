@@ -17,6 +17,11 @@
 # there by hand. `--check` also refuses non-public or unexported primary-barrel
 # types, so a new public type must reach `lib/zuraffa.dart` (or
 # `lib/zuraffa_testing.dart`) to pass.
+#
+# After adopting a new dev train (any caret resolution that moves a symbol
+# between files), regenerate with --write in the same commit: api.txt records
+# dependency file paths and versions, so a stale golden reds the check. See
+# #2715 (zuraffa_core dev.75 moved ZfaWatch to zfa_watch.dart).
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
