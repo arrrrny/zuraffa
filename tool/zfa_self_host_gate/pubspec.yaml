@@ -111,23 +111,21 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  # Pinned to arrrrny/zuraffa_codegen branch fix/issue-2667-persistrows (82b96f65):
-  # the #2650 umbrella DI shim emitter (662e560f) plus the persistence fixes
-  # from #2038 (3fcb37ec) and #2286 (76919be7) — FileWalRows._append repairs a
-  # valid newline-less tail instead of truncating it, _fold requires a key and
-  # accepts only a Map row or an explicit tombstone (WalCorruption otherwise),
-  # and decodes strictly (WalCorruption on invalid UTF-8 instead of U+FFFD).
-  # #2667 adds _canonicalKeySlot (custom/composite keys canonicalize for put and
-  # erase) and the erase scan skipping a CRLF/invalid-untornated final record so
-  # _append can repair it (82b96f65).
-  # Re-emitted the facade with this commit (lib/src/persistence/persistent_rows.dart),
-  # so the pin keeps the committed lib byte-identical to the emitter (see
-  # `zfa self-host verify --strict`). A git ref, never a path override (CI has
-  # no sibling checkouts).
+  # Pinned to arrrrny/zuraffa_codegen commit 07501d7082cd8bae8bb2feb495286582fcb3d73e
+  # on branch fix/issue-2724-strong72 (the issue #2724 fix, on top of 5bc06914):
+  # at 5bc06914 the strong-72 emitter still deviated from the committed strict
+  # facade in three spots — _canonicalKeySlot's double-quoted body and doc
+  # rewording, _isLive using _canonicalKeySlot instead of _canonicalJson, and
+  # the #2691 record-based adapter decode instead of the committed simple
+  # closure. 07501d70 corrects all three, so re-emitting the facade at this pin
+  # is byte-identical to the committed lib with no facade drift (verified: full
+  # lib diff empty) and the pin keeps the committed lib byte-identical to the
+  # emitter (see `zfa self-host verify --strict`). A git ref, never a path
+  # override (CI has no sibling checkouts).
   zuraffa_codegen:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen
-      ref: 82b96f65db5fb88b55092b6adc421de4976ea188
+      ref: 07501d7082cd8bae8bb2feb495286582fcb3d73e
   zuraffa_core: 8.0.0-dev.72
 # The facade targets zuraffa_core 8.0.0-dev.72 (its published core), so the
 # gate resolves zuraffa_codegen 8.0.0-dev.72 against that SAME core. Pinned
