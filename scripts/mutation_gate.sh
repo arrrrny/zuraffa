@@ -161,6 +161,17 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+# Validate the resolved bound (flag or environment) once every argument has
+# been parsed and before any manifest is emitted. The flag already carries a
+# validated positive integer and overrides the environment value; a bare
+# environment value is copied verbatim above, so an invalid one (non-integer
+# or XML-sensitive) would otherwise be emitted verbatim into the manifest —
+# breaking the XML or being silently accepted. Empty means no bound (no-op).
+if [ -n "$COMMAND_TIMEOUT" ] && ! [[ "$COMMAND_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
+    echo "mutation_gate: COMMAND_TIMEOUT expects a positive integer seconds, got '$COMMAND_TIMEOUT'" >&2
+    exit 2
+fi
+
 # --list-scope: print the scope's file targets and fail on any entry that names
 # nothing on disk. The test command's paths are checked too: a scope whose
 # <command> names a deleted suite cannot pass on unmodified code, so it is the

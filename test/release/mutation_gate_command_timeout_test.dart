@@ -51,7 +51,15 @@ String get _repoRoot {
         ...flagArgs,
       ],
       workingDirectory: temp.path,
-      environment: {...Platform.environment, ...extraEnv},
+      environment: {
+        ...Platform.environment,
+        // Clear the inherited MUTATION_COMMAND_TIMEOUT so the baseline (no
+        // flag, no extraEnv) emits the manifest's own 300 rather than a stale
+        // ambient value; explicit extraEnv entries are applied after and still
+        // override (e.g. the 450 fallback test).
+        'MUTATION_COMMAND_TIMEOUT': '',
+        ...extraEnv,
+      },
     );
     final out = File('${temp.path}/out.xml');
     return (
@@ -124,5 +132,25 @@ void main() {
     expect(unbound.output, contains(unboundTimeout));
     expect(unbound.output, isNot(contains('timeout="450"')));
     expect(unbound.output, isNot(contains('timeout="600"')));
+  });
+
+  // #2666 CodeRabbit finding: the environment fallback was never validated, so
+  // MUTATION_COMMAND_TIMEOUT=abc emitted timeout="abc" and exited 0, and a
+  // XML-sensitive value (e.g. '&') produced a malformed manifest. The resolved
+  // bound is now validated after argument parsing; these pin the env path.
+  test('MUTATION_COMMAND_TIMEOUT=abc exits 2 (invalid env, non-integer)', () {
+    final r = _runEmit({'MUTATION_COMMAND_TIMEOUT': 'abc'}, const []);
+    expect(r.exitCode, 2, reason: r.stderr);
+  });
+
+  test('MUTATION_COMMAND_TIMEOUT=& exits 2 (invalid env, XML-sensitive)', () {
+    final r = _runEmit({'MUTATION_COMMAND_TIMEOUT': '&'}, const []);
+    expect(r.exitCode, 2, reason: r.stderr);
+  });
+
+  test('empty MUTATION_COMMAND_TIMEOUT is a no-op (emits the default 300)', () {
+    final r = _runEmit({'MUTATION_COMMAND_TIMEOUT': ''}, const []);
+    expect(r.exitCode, 0, reason: r.stderr);
+    expect(r.output, contains(unboundTimeout));
   });
 }
