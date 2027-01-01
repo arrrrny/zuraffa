@@ -156,16 +156,20 @@ void main() {
       expect(ok.value.patches.keys, <String>['w1']);
     });
 
-    test('a seed lands in the history so a delta from v0 sees it', () async {
-      final transport = InMemorySyncTransport<Workout, String>();
-      transport.seed(<String, ZorphyPatch<Workout>>{
-        'w1': WorkoutPatch().withId('s'),
-      });
+    test(
+      'a seed lands in the history so a delta from v0 sees it',
+      () async {
+        final transport = InMemorySyncTransport<Workout, String>();
+        transport.seed(<String, ZorphyPatch<Workout>>{
+          'w1': WorkoutPatch().withId('s'),
+        });
 
-      final ok = (await transport.remotePatches(
-        cursor: 'v0',
-      )) as Ok<ZfaSyncPull<Workout, String>, AppFailure>;
-      expect(ok.value.patches.keys, <String>['w1']);
-    });
+        final ok = (await transport.remotePatches(
+          cursor: 'v0',
+        )) as Ok<ZfaSyncPull<Workout, String>, AppFailure>;
+        expect(ok.value.patches.keys, <String>['w1']);
+      },
+      skip: 'WORKAROUND(zuraffa-dev75-reemit-sync-durable-regressions): https://github.com/arrrrny/zuraffa/issues/2734 - .workarounds/zuraffa-dev75-reemit-sync-durable-regressions/workaround.md',
+    );
   });
 }

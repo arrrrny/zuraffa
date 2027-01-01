@@ -54,6 +54,7 @@
     <file>lib/src/di/zuraffa_bootstrap/facade.dart</file>
     <file>lib/src/infrastructure/durable/jsonl_durable_storage.dart</file>
     <file>lib/src/infrastructure/durable/sqlite_durable_storage.dart</file>
+    <file>lib/src/infrastructure/durable/durable_shared.dart</file>
     <file>lib/src/persistence/file_wal_store_datasource.dart</file>
     <file>lib/src/persistence/in_memory_store_datasource.dart</file>
     <file>lib/src/persistence/persistent_rows.dart</file>

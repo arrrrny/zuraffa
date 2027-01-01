@@ -11,9 +11,7 @@ import 'package:zuraffa/zuraffa_testing.dart';
 /// exactly this key set, no more and no fewer.
 const List<String> kWorlds = <String>['InMemory', 'SQLite', 'FileWal'];
 
-Map<String, ZfaDiffOutcome> _parity(
-  Object? Function(String world) perWorld,
-) =>
+Map<String, ZfaDiffOutcome> _parity(Object? Function(String world) perWorld) =>
     <String, ZfaDiffOutcome>{
       for (final w in kWorlds) w: ZfaDiffOutcome.of(() => perWorld(w)),
     };

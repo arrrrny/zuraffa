@@ -88,8 +88,9 @@ void main() {
           // core-pin scan until re-emitted to dev.75.
           if (entity.path.endsWith(
             '${Platform.pathSeparator}tool${Platform.pathSeparator}zfa_self_host_gate${Platform.pathSeparator}zuraffa_flutter',
-          ))
+          )) {
             continue;
+          }
           scan(entity);
         } else if (entity is File && entity.path.endsWith('.dart')) {
           final match = stamp.firstMatch(entity.readAsStringSync());

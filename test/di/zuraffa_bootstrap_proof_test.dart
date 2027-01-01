@@ -65,11 +65,18 @@ void main() {
     });
 
     test('hydrates the store before exposing it', () {
-      // Implementation now lives in the part file; assert the order there.
+      // The eager bootstrapStore precondition (singletons is EagerSingletonPolicy
+      // && store == null) is constructed before the adapter loop, but the
+      // container that actually exposes the store is built after every adapter
+      // has loaded — assert the wiring order, not the precondition construction.
       final hydrate = impl.indexOf('await adapter.load()');
-      final expose = impl.indexOf('ZfaStore(registry: registry)');
+      final expose = impl.indexOf('store: containerStore');
       expect(hydrate, isNonNegative);
-      expect(expose, greaterThan(hydrate));
+      expect(
+        expose,
+        greaterThan(hydrate),
+        reason: 'the container receives the store only after adapters load',
+      );
     });
 
     test('drives recovery through a bounded pool and a per-task deadline', () {

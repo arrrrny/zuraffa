@@ -56,41 +56,66 @@ Map<String, String> _entry(String lock, String pkg) {
 
 void main() {
   final rootLock = File('pubspec.lock').readAsStringSync();
-  final gateLock =
-      File('tool/zfa_self_host_gate/pubspec.lock').readAsStringSync();
+  final gateLock = File('tool/zfa_self_host_gate/pubspec.lock')
+      .readAsStringSync();
 
   group('#2722 version floor', () {
     test('root facade resolves zuraffa_core >= 8.0.0-dev.75', () {
       final e = _entry(rootLock, 'zuraffa_core');
-      expect(e['version'], isNotEmpty,
-          reason: 'root pubspec.lock must pin zuraffa_core');
-      expect(_cmp(e['version']!, '8.0.0-dev.75') >= 0, isTrue,
-          reason: 'root facade resolves zuraffa_core ${e['version']}; '
-              'the floor must be at least the fixed 8.0.0-dev.75 '
-              '(dev.74 carries the ZfaModule.stop regression)');
+      expect(
+        e['version'],
+        isNotEmpty,
+        reason: 'root pubspec.lock must pin zuraffa_core',
+      );
+      expect(
+        _cmp(e['version']!, '8.0.0-dev.75') >= 0,
+        isTrue,
+        reason:
+            'root facade resolves zuraffa_core ${e['version']}; '
+            'the floor must be at least the fixed 8.0.0-dev.75 '
+            '(dev.74 carries the ZfaModule.stop regression)',
+      );
     });
 
     test('self-host gate resolves zuraffa_core >= 8.0.0-dev.75', () {
       final e = _entry(gateLock, 'zuraffa_core');
-      expect(e['version'], isNotEmpty,
-          reason: 'gate pubspec.lock must pin zuraffa_core');
-      expect(_cmp(e['version']!, '8.0.0-dev.75') >= 0, isTrue,
-          reason: 'gate resolves zuraffa_core ${e['version']}; expected '
-              '>= 8.0.0-dev.75');
+      expect(
+        e['version'],
+        isNotEmpty,
+        reason: 'gate pubspec.lock must pin zuraffa_core',
+      );
+      expect(
+        _cmp(e['version']!, '8.0.0-dev.75') >= 0,
+        isTrue,
+        reason:
+            'gate resolves zuraffa_core ${e['version']}; expected '
+            '>= 8.0.0-dev.75',
+      );
     });
 
     test('self-host gate uses zuraffa_codegen >= 8.0.0-dev.74 as a hosted '
         'release', () {
       final e = _entry(gateLock, 'zuraffa_codegen');
-      expect(e['version'], isNotEmpty,
-          reason: 'gate pubspec.lock must pin zuraffa_codegen');
-      expect(e['source'], 'hosted',
-          reason: 'zuraffa_codegen must be a hosted release (>= 8.0.0-dev.74, '
-              'collision-free); a git ref on the pre-dev.74 line reintroduces '
-              'the #2654 Field collision risk');
-      expect(_cmp(e['version']!, '8.0.0-dev.74') >= 0, isTrue,
-          reason: 'gate resolves zuraffa_codegen ${e['version']}; expected '
-              '>= 8.0.0-dev.74 (dev.51 had the Field import collision)');
+      expect(
+        e['version'],
+        isNotEmpty,
+        reason: 'gate pubspec.lock must pin zuraffa_codegen',
+      );
+      expect(
+        e['source'],
+        'hosted',
+        reason:
+            'zuraffa_codegen must be a hosted release (>= 8.0.0-dev.74, '
+            'collision-free); a git ref on the pre-dev.74 line reintroduces '
+            'the #2654 Field collision risk',
+      );
+      expect(
+        _cmp(e['version']!, '8.0.0-dev.74') >= 0,
+        isTrue,
+        reason:
+            'gate resolves zuraffa_codegen ${e['version']}; expected '
+            '>= 8.0.0-dev.74 (dev.51 had the Field import collision)',
+      );
     });
   });
 }

@@ -34,7 +34,8 @@ void main() {
         expect(
           killed.isErr,
           isTrue,
-          reason: 'the simulated kill surfaces as a typed Result failure in '
+          reason:
+              'the simulated kill surfaces as a typed Result failure in '
               'dev.75, not a synchronous throw',
         );
         expect(executed, <String>['reserve']);
