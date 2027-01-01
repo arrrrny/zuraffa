@@ -222,7 +222,13 @@ abstract class _PersistentStoreState<T extends ZorphyEntityBase<Object?>> {
           case Ok(:final value):
             byKey[descriptor.zfaPrincipalKeyOf(value)] = raw;
           case Err():
-            continue;
+            // A row that will not strict-decode is not representable in
+            // the rollback snapshot; reject the batch instead of erasing
+            // it on restore (issue #2704).
+            throw AppFailure.storage(
+              message: 'cannot snapshot a row that fails strict decode',
+              code: 'store.snapshot.undecodable',
+            );
         }
       }
       snapshot[typeName] = byKey;
@@ -230,36 +236,26 @@ abstract class _PersistentStoreState<T extends ZorphyEntityBase<Object?>> {
     return snapshot;
   }
 
-  /// Restores every bucket in [snapshot] to its captured durable rows,
-  /// undoing the partial writes of a failed flush (zuraffa_codegen#2279).
+  /// Restores the rows [written] by the failed flush to their captured
+  /// durable rows (issue #2704).
   Future<void> _restoreDurableSnapshot(
     Map<String, Map<Object, Map<String, Object?>>> snapshot,
+    Map<String, Set<Object>> written,
   ) async {
-    for (final entry in snapshot.entries) {
-      final typeName = entry.key;
-      final byKey = entry.value;
+    for (final typeEntry in written.entries) {
+      final typeName = typeEntry.key;
+      final byKey = snapshot[typeName];
       final descriptor = _store.registry.require(typeName);
-      final currentKeys = <Object>{};
-      for (final raw in await _rows.rows(typeName)) {
-        final decoded = await _store.decode<ZorphyEntityBase<Object?>>(
-          descriptor,
-          raw,
-          mode: ZorphyWireMode.strict,
-        );
-        if (decoded case Ok(:final value)) {
-          currentKeys.add(descriptor.zfaPrincipalKeyOf(value));
-        }
-      }
-      for (final key in currentKeys) {
-        if (!byKey.containsKey(key))
+      for (final key in typeEntry.value) {
+        if (byKey != null && byKey.containsKey(key)) {
+          await _rows.put(
+            typeName,
+            zfaPrincipalKeyDigest(descriptor, key),
+            byKey[key]!,
+          );
+        } else {
           await _rows.erase(typeName, zfaPrincipalKeyDigest(descriptor, key));
-      }
-      for (final keyed in byKey.entries) {
-        await _rows.put(
-          typeName,
-          zfaPrincipalKeyDigest(descriptor, keyed.key),
-          keyed.value,
-        );
+        }
       }
     }
   }
@@ -391,6 +387,9 @@ abstract class _PersistentStoreState<T extends ZorphyEntityBase<Object?>> {
     // DateTime/Enum/Map key cannot be jsonEncoded into the WAL or
     // re-encodes to a different slot for a reordered Map.
     final keyDigest = zfaPrincipalKeyDigest(_descriptor, key);
+    // Clear the legacy raw-principal-key slot before writing the digest
+    // slot, so an update cannot leave a second slot behind (issue #2704).
+    await _rows.erase(_descriptor.typeName, key);
     await _rows.put(
       _descriptor.typeName,
       keyDigest,
@@ -399,18 +398,24 @@ abstract class _PersistentStoreState<T extends ZorphyEntityBase<Object?>> {
   }
 
   /// Persists every write [mutation] applied, in staged order.
-  Future<void> _flush(ZfaStoreMutation mutation) async {
+  Future<void> _flush(
+    ZfaStoreMutation mutation,
+    Map<String, Set<Object>> written,
+  ) async {
     for (final entry in mutation.entries) {
       final descriptor = _store.registry.require(entry.typeName);
+      written.putIfAbsent(entry.typeName, () => <Object>{}).add(entry.key);
       if (entry.kind == ZfaStoreMutationKind.delete) {
         await _rows.erase(
           entry.typeName,
           zfaPrincipalKeyDigest(descriptor, entry.key),
         );
+        await _rows.erase(entry.typeName, entry.key);
         continue;
       }
       final entity = entry.entity;
       if (entity == null) continue;
+      await _rows.erase(entry.typeName, entry.key);
       await _rows.put(
         entry.typeName,
         zfaPrincipalKeyDigest(descriptor, entry.key),

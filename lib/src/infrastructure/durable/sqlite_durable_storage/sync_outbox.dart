@@ -15,13 +15,15 @@ mixin _OutboxPart on _JournalWalPart {
         'SELECT wire FROM durable_outbox WHERE id = ?',
         <Object?>[entry.entryId],
       );
-      if (previousRow.isNotEmpty) {
-        final previous = ZfaOutboxEntry.fromWire(
-          _decodeWire(previousRow.first['wire']! as String),
-        ).getOrThrow();
+      final previous = previousRow.isNotEmpty
+          ? ZfaOutboxEntry.fromWire(
+              _decodeWire(previousRow.first['wire']! as String),
+            ).getOrThrow()
+          : null;
+      await _append('out', 'upsert', entry.entryId, entry.toWire());
+      if (previous != null) {
         dropOutboxKey(previous);
       }
-      await _append('out', 'upsert', entry.entryId, entry.toWire());
       indexOutboxEntry(entry);
     });
   }

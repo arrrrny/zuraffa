@@ -179,7 +179,7 @@ final class JsonlDurableStorage extends _JsonlDurableStorageBase
   @override
   Future<void> fsync() {
     return serialized(() async {
-      final handle = await _file.open();
+      final handle = await _file.open(mode: FileMode.writeOnlyAppend);
       try {
         await handle.flush();
       } finally {
