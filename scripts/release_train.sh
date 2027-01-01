@@ -126,6 +126,16 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# Resolve a relative DEV_ROOT against the caller's working directory now, so
+# the manifest expansion (the stops and the final gate) and the gate's own
+# `cd "$ROOT"` agree: a relative --dev-root would otherwise make the fleet
+# check look in a different directory than the one just released (finding on
+# #2702). Already-absolute paths are preserved.
+case "$DEV_ROOT" in
+  /*) ;;
+  *) DEV_ROOT="$(pwd -P)/${DEV_ROOT#./}" ;;
+esac
+
 [ -f "$MANIFEST" ] || die_usage "no such manifest: $MANIFEST"
 
 if [ -z "$VERSION" ]; then
@@ -399,6 +409,15 @@ if [ -n "$FINAL_GATE" ] \
       echo "--- final gate: skipped ($manual manual stop(s) recorded; the line is not certified)"
     fi
   else
+    # The final gate is the fleet certification: hand it the line's stops as
+    # the required checkouts, so `update_fleet.sh --check` fails instead of
+    # skipping one that is missing (finding on #2702).
+    _required_repos=""
+    for _i in "${SELECTED[@]}"; do
+      if [ -n "$_required_repos" ]; then _required_repos+=","; fi
+      _required_repos+="${REPOS[$_i]}"
+    done
+    export ZURAFFA_FLEET_REQUIRED="$_required_repos"
     echo "--- final gate"
     if [ "$DRY_RUN" -eq 1 ]; then
       echo "    would run: $FINAL_GATE"
