@@ -107,34 +107,28 @@
 # facade is re-emitted against zuraffa_core 8.0.0-dev.72. `verify --strict`
 # is byte-identical against the re-emitted tree.
 #
-# Pinned to zuraffa_codegen commit d4802d1c for #2680/#2746:
-# C = 3be15aaf (the #2679 retain-pending emitter) + the #2650 ZfaContainer
-# re-export shim + the #2680 canonical custom-key emitter
-# ("fix(self_host): normalize custom keys through JSON in _canonicalKeySlot"),
-# plus the #2746 record-form computePool emitter ("fix(self_host): emit
-# record-form computePool decode on dev.72 base"), its collector inclusion
-# ("include the record-form decode helpers in the adapter member lists"), and
-# the #2706 non-int schemaVersion fail-closed guard backport ("emit the #2706
-# non-int schemaVersion fail-closed guard in _decodeStrict"), so the committed
-# strong adapters (guard + record form + helpers defined/called) are
-# byte-identical to the emit.
-# d4802d1c = 6f2424b4 (C) + all three emitter fixes, pushed to
-# arrrrny/zuraffa_codegen@fix/issue-2746-emitter. The facade is re-emitted
-# against zuraffa_core 8.0.0-dev.72 (unchanged); with d4802d1c
-# `verify --strict` is byte-identical against the re-emitted tree.
+# Raised dev.72 -> dev.75 for arrrrny/zuraffa#2722: zuraffa_codegen
+# 8.0.0-dev.75 emits the zuraffa_core 8.0.0-dev.75 surface, and the facade
+# is re-emitted against zuraffa_core 8.0.0-dev.75 (dev.74/dev.76 collide on
+# pub.dev with the hidden `zorphy_annotation.Field` import; dev.75 is clean
+# on the fleet registry pub.zuzu.dev). `verify --strict` is byte-identical
+# against the re-emitted tree.
 name: zfa_self_host_gate
 publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen:
-    git:
-      url: https://github.com/arrrrny/zuraffa_codegen.git
-      ref: d4802d1c891edf926f6531d07af00b6b0c15a033
-  zuraffa_core: 8.0.0-dev.72
-# The facade targets zuraffa_core 8.0.0-dev.72 (its published core), so the
-# gate resolves zuraffa_codegen 6f2424b4 (C) against that SAME core. Pinned as
-# regular dependencies, not dependency_overrides: the manifest registry law
-# bans overrides of pub.dev-only packages — arrrrny/zuraffa#2633. The git pin
-# is sha-exact for the reason in the note above (no published zuraffa_codegen
-# carries the retain-pending emitter + shim + canonical key fix together).
+  # Raised dev.72 -> dev.75 for arrrrny/zuraffa#2722: dev.75 is the clean
+  # release line for this facade. dev.74 and dev.76 (pub.dev) both fail to
+  # compile against the issue's exact `zorphy_annotation.Field` import
+  # collision, and dev.75 is not on pub.dev — it is published on the fleet
+  # registry (pub.zuzu.dev), so the gate resolves this pin there
+  # (PUB_HOSTED_URL=https://pub.zuzu.dev + PUB_ZUZU_TOKEN). The facade is
+  # re-emitted against dev.75 and byte-locked by `zfa self-host verify
+  # --strict`. EXACT, never a caret.
+  zuraffa_codegen: 8.0.0-dev.75
+  zuraffa_core: 8.0.0-dev.75
+# The facade targets zuraffa_core 8.0.0-dev.75 (its published core), so the
+# gate resolves zuraffa_codegen 8.0.0-dev.75 against that SAME core. Pinned
+# as regular dependencies, not dependency_overrides: the manifest registry
+# law bans overrides of pub.dev-only packages — arrrrny/zuraffa#2633.
