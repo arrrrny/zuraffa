@@ -279,9 +279,6 @@ abstract base class PersistentStoreDataSource<
       return await _serialized(key, () async {
         final keyDigest = zfaPrincipalKeyDigest(_descriptor, key);
         await _rows.erase(_descriptor.typeName, keyDigest);
-        // Erase the legacy raw-principal-key slot too, so a stale raw-key
-        // row cannot reappear after reopen (issue #2704).
-        await _rows.erase(_descriptor.typeName, key);
         final removed = _store.delete<T>(_descriptor, key);
         _notify();
         return Result<bool, AppFailure>.ok(removed);
@@ -327,54 +324,27 @@ abstract base class PersistentStoreDataSource<
             for (final entry in value.entries) {
               touchedTypeNames.add(entry.typeName);
             }
-            Map<String, Map<Object, Map<String, Object?>>> snapshot;
+            final snapshot = await _snapshotTouchedDurable(value);
             try {
-              snapshot = await _snapshotTouchedDurable(value);
+              await _flush(value);
             } on Object catch (error, stackTrace) {
-              // The snapshot is read-only and no flush ran, so the durable
-              // is still pre-batch: rebuild the mirror from it so the
-              // rejected batch never surfaces — including when a touched
-              // row fails strict decode and the snapshot refuses it
-              // (issue #2704).
-              await _reconcileMirrorToDurable(touchedTypeNames);
+              // Restore the pre-batch durable rows, then reconcile every
+              // touched bucket from them, so neither the flushed prefix nor
+              // the un-flushed sibling entries survive in the mirror or on
+              // disk. Reconciliation reports its own outcome: emit the normal
+              // snapshot only when the mirror was actually restored, so a
+              // failed reconciliation never publishes the unreconciled batch
+              // as committed (zuraffa_codegen#1912, #2279).
+              await _restoreDurableSnapshot(snapshot);
+              if (await _reconcileMirrorToDurable(touchedTypeNames)) {
+                _notify();
+              }
               return Result<ZfaStoreMutation, AppFailure>.err(
                 AppFailure.storage(
                   message:
-                      'snapshot failed: ${AppFailure.from(error, stackTrace).message}',
+                      'batch failed: ${AppFailure.from(error, stackTrace).message}',
                   code: 'store.batch.failed',
                 ),
-              );
-            }
-            final written = <String, Set<Object>>{};
-            try {
-              await _flush(value, written);
-            } on Object catch (error, stackTrace) {
-              // Restore the pre-batch durable rows, then ALWAYS reconcile
-              // every touched bucket from the resulting durable, so the
-              // mirror never retains entries never written to storage even
-              // when the rollback itself fails; preserve the rollback error
-              // when the restore throws (issue #2704).
-              AppFailure? rollback;
-              try {
-                await _restoreDurableSnapshot(snapshot, written);
-              } on Object catch (restoreError, restoreStack) {
-                rollback = AppFailure.storage(
-                  message:
-                      'rollback failed: ${AppFailure.from(restoreError, restoreStack).message}',
-                  code: 'store.batch.rollback.failed',
-                );
-              }
-              final reconciled = await _reconcileMirrorToDurable(
-                touchedTypeNames,
-              );
-              if (reconciled) _notify();
-              return Result<ZfaStoreMutation, AppFailure>.err(
-                rollback ??
-                    AppFailure.storage(
-                      message:
-                          'batch failed: ${AppFailure.from(error, stackTrace).message}',
-                      code: 'store.batch.failed',
-                    ),
               );
             }
             _notify();
