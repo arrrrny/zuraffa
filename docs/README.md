@@ -8,7 +8,7 @@
 - [Tunnel](tunnel.md) - `zfa tunnel`: wrap a local app port with a Cloudflare tunnel (quick/named/token modes, Access recipe, kill/restart semantics)
 - [Skill](SKILL.md) - Agent-facing skill definition for driving `zfa`
 - [Vision](VISION.md) - Project pillars and roadmap principles
-- [v8 Migration Guide](migration-v8.md) - The v7 → v8 codemod: what v8 removed and how to upgrade
+- [v8 Migration Guide](migration-v8.md) - Historical v7 → v8 reference: what v8 removed. The automated codemod is not yet shipped (open #2168); the authoritative migration inventory is in [AGENTS.md](../AGENTS.md) and [CHANGELOG.md](../CHANGELOG.md)
 - [Release Train](release-train.md) - The framework release train: stop order, lockstep parity, and the live gate
 
 ## TDD Workflow
