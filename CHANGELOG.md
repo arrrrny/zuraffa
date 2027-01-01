@@ -1,3 +1,8 @@
+## [8.0.0-dev.72] - 2026-12-30
+
+### Change
+- Release 8.0.0-dev.72: re-emit the facade with zuraffa_codegen 8.0.0-dev.72 against zuraffa_core 8.0.0-dev.72 (zorphy_annotation ^3.11.8, zuraffa_core >=8.0.0-dev.72 <9.0.0). The persistence adapters hide the kernel's new file_wal exports (zuraffa_core#604) and the bootstrap facade is emitted as its own part (#2020/#2021).
+
 ## [8.0.0-dev.70] - 2026-12-28
 
 ### Change

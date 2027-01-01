@@ -7,6 +7,7 @@ on:
   push:
     branches: [master]
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     branches: [master]
   workflow_dispatch:
 
@@ -26,7 +27,7 @@ permissions:
 # `pull_request` cancels, `push` does not: a run on master is the record of what
 # landed and must finish. Same rule, same reason as the siblings.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -46,6 +47,7 @@ jobs:
       manifest-profile: kernel
 
   verify:
+    if: github.event.action != 'closed'
     name: emitted facade is byte-identical and clean
     runs-on: ubuntu-latest
     # 40x the observed 35-50s runtime: far above any real run, and still a
@@ -121,6 +123,7 @@ jobs:
             --core-barrel "$core_barrel"
 
   proof:
+    if: github.event.action != 'closed'
     name: proof chain is clean
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -148,6 +151,7 @@ jobs:
           printf '%s\n' "$report" | jq -e '.exitCode == 0' >/dev/null
 
   tdd:
+    if: github.event.action != 'closed'
     name: TDD evidence audit
     runs-on: ubuntu-latest
     timeout-minutes: 30
