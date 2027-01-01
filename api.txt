@@ -5382,8 +5382,6 @@ package:zorphy_annotation/src/zorphy_query_predicates.dart (^3.11.8):
   ZorphySort (referenced)
 package:zorphy_annotation/src/zorphy_wire_mode.dart (^3.11.8):
   ZorphyWireMode (see above)
-package:zuraffa_core/src/di/zfa_container.dart (^8.0.0-dev.72):
-  ZfaContainer (see above)
 package:zuraffa_core/src/durable/background/in_memory_background_scheduler.dart (^8.0.0-dev.72):
   InMemoryBackgroundScheduler (see above)
 package:zuraffa_core/src/durable/background/zfa_background_run_outcome.dart (^8.0.0-dev.72):
