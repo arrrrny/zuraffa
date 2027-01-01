@@ -71,6 +71,7 @@ mixin _JournalWalPart on _Helpers {
 
   Future<void> append(ZfaWalRecord record) {
     return _serialized(() async {
+      _requireOpen();
       await _append('wal', 'upsert', record.recordId, record.toWire());
       if (record.sequence > _walMaxSequence) {
         _walMaxSequence = record.sequence;
@@ -105,7 +106,11 @@ mixin _JournalWalPart on _Helpers {
   Future<void> compactThrough(int sequenceNumber) {
     return _serialized(() async {
       final doomed = _journal.values
-          .where((r) => r.sequence <= sequenceNumber)
+          .where(
+            (r) =>
+                r.sequence <= sequenceNumber &&
+                r.status != ZfaWalStatus.pending,
+          )
           .map((r) => r.recordId)
           .toList();
       final removed = <String, ZfaWalRecord>{};
@@ -136,7 +141,6 @@ mixin _JournalWalPart on _Helpers {
     String id,
     Map<String, Object?> wire,
   ) async {
-    _requireOpen();
     _requireAutocommit();
     final encoded = jsonEncode(wire);
     switch (kind) {
@@ -207,6 +211,7 @@ mixin _JournalWalPart on _Helpers {
   }
 
   Future<void> _replay() async {
+    // _sqliteReplayBody — replay committed rows via _apply with replay ops only.
     final skipped = <String>[];
     for (final row in _db.select(
       'SELECT id, wire FROM durable_tasks ORDER BY rowid',

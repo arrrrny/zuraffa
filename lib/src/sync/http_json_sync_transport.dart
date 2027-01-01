@@ -49,6 +49,7 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
     Duration timeout = const Duration(seconds: 30),
     ClockService? clock,
     Future<String?> Function()? authorize,
+    Future<void> Function()? onUnauthorized,
     required Object? Function(K key) encodeKey,
     required Object? Function(ZorphyPatch<T> patch) encodePatch,
     required ZorphyPatch<T> Function(Object? json) decodePatch,
@@ -59,6 +60,7 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
        _timeout = timeout,
        _clock = clock ?? const SystemClockProvider(),
        _authorize = authorize,
+       _onUnauthorized = onUnauthorized,
        _encodeKey = encodeKey,
        _encodePatch = encodePatch,
        _decodePatch = decodePatch;
@@ -76,6 +78,8 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
   final ClockService _clock;
 
   final Future<String?> Function()? _authorize;
+
+  final Future<void> Function()? _onUnauthorized;
 
   final Object? Function(K key) _encodeKey;
 
@@ -323,6 +327,7 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
 
     var response = await attempt().timeout(_timeout);
     if (response.statusCode == 401 && _authorize != null) {
+      await _onUnauthorized?.call().timeout(_timeout);
       response = await attempt().timeout(_timeout);
     }
     return response;
@@ -414,6 +419,13 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
     }
     if (status == 408) {
       return AppFailure.timeout(message: 'sync endpoint timed out the request');
+    }
+    if (status >= 300 && status < 400) {
+      return AppFailure.unexpected(
+        message:
+            'sync endpoint redirected $status without following credentials',
+        code: 'sync.transport.redirect',
+      );
     }
     if (status >= 400 && status < 500) {
       return AppFailure.unexpected(

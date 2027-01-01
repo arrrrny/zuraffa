@@ -124,31 +124,39 @@ abstract class _PersistentStoreState<T extends ZorphyEntityBase<Object?>> {
     }
   }
 
-  /// Reconciles the mirror to the durable rows for this entity type:
-  /// re-reads the driver and re-mirrors them, keeping flushed entries
-  /// and reverting un-flushed ones. Reports whether the mirror was
-  /// restored. Every row is strict-decoded in a preflight BEFORE the
-  /// mirror is touched: a decode failure is not an absent durable row,
-  /// so the method answers false without mutating the mirror (the
-  /// deletion loop must not drop a row that still exists). Any other
+  /// Reconciles the mirror to the durable rows for every bucket in
+  /// [typeNames], re-reading each driver and re-mirroring it. Any other
   /// failure also answers false, so the caller can suppress the normal
   /// snapshot notification instead of publishing a stale mirror
-  /// (zuraffa_codegen#1912). Best effort — the caller still answers the
-  /// batch failure it saw.
-  Future<bool> _reconcileMirrorToDurable() async {
+  /// (zuraffa_codegen#1912, #2279). Best effort — the caller still
+  /// answers the batch failure it saw.
+  Future<bool> _reconcileMirrorToDurable(Set<String> typeNames) async {
     try {
-      final durable = <T>[];
+      for (final typeName in typeNames) {
+        if (!await _reconcileBucketToDurable(typeName)) return false;
+      }
+      return true;
+    } on Object catch (_) {
+      // Best effort: the caller still answers the batch failure it saw.
+      return false;
+    }
+  }
+
+  Future<bool> _reconcileBucketToDurable(String typeName) async {
+    try {
+      final descriptor = _store.registry.require(typeName);
+      final durable = <ZorphyEntityBase<Object?>>[];
       final durableKeys = <Object>{};
-      for (final raw in await _rows.rows(_descriptor.typeName)) {
-        final decoded = await _store.decode<T>(
-          _descriptor,
+      for (final raw in await _rows.rows(typeName)) {
+        final decoded = await _store.decode<ZorphyEntityBase<Object?>>(
+          descriptor,
           raw,
           mode: ZorphyWireMode.strict,
         );
         switch (decoded) {
           case Ok(:final value):
             durable.add(value);
-            durableKeys.add(_descriptor.zfaPrincipalKeyOf(value));
+            durableKeys.add(descriptor.zfaPrincipalKeyOf(value));
           case Err():
             // Preflight: a row that fails strict decode is not an absent
             // durable row — stop before the mirror is mutated so the
@@ -156,19 +164,86 @@ abstract class _PersistentStoreState<T extends ZorphyEntityBase<Object?>> {
             return false;
         }
       }
-      for (final stale in _store.readAll<T>(_descriptor)) {
-        final key = _descriptor.zfaPrincipalKeyOf(stale);
+      for (final stale in _store.readAll<ZorphyEntityBase<Object?>>(
+        descriptor,
+      )) {
+        final key = descriptor.zfaPrincipalKeyOf(stale);
         if (!durableKeys.contains(key)) {
-          _store.delete<T>(_descriptor, key);
+          _store.delete<ZorphyEntityBase<Object?>>(descriptor, key);
         }
       }
       for (final entity in durable) {
-        _store.upsert<T>(_descriptor, entity);
+        _store.upsert<ZorphyEntityBase<Object?>>(descriptor, entity);
       }
       return true;
     } on Object catch (_) {
       // Best effort: the caller still answers the batch failure it saw.
       return false;
+    }
+  }
+
+  /// Snapshots the durable rows of every bucket [mutation] touches,
+  /// keyed by principal-key digest with the original key and the
+  /// batch-written keys, so a failed flush is undone exactly
+  /// (zuraffa_codegen#2279, #12, #13).
+  Future<Map<String, Map<String, Object?>>> _snapshotTouchedDurable(
+    ZfaStoreMutation mutation,
+  ) async {
+    final typeNames = <String>{};
+    for (final entry in mutation.entries) {
+      typeNames.add(entry.typeName);
+    }
+    final snapshot = <String, Map<String, Object?>>{};
+    for (final typeName in typeNames) {
+      final descriptor = _store.registry.require(typeName);
+      final rows = <String, List<Object?>>{};
+      for (final raw in await _rows.rows(typeName)) {
+        final decoded = await _store.decode<ZorphyEntityBase<Object?>>(
+          descriptor,
+          raw,
+          mode: ZorphyWireMode.strict,
+        );
+        switch (decoded) {
+          case Ok(:final value):
+            final key = descriptor.zfaPrincipalKeyOf(value);
+            rows[zfaPrincipalKeyDigest(descriptor, key)] = [key, raw];
+          case Err():
+            continue;
+        }
+      }
+      final written = <String, Object>{};
+      for (final entry in mutation.entries) {
+        if (entry.typeName != typeName) continue;
+        written[zfaPrincipalKeyDigest(descriptor, entry.key)] = entry.key;
+      }
+      snapshot[typeName] = {'rows': rows, 'written': written};
+    }
+    return snapshot;
+  }
+
+  /// Restores every bucket in [snapshot] to its captured durable rows,
+  /// undoing exactly the failed batch's writes (zuraffa_codegen#2279,
+  /// #12, #13).
+  Future<void> _restoreDurableSnapshot(
+    Map<String, Map<String, Object?>> snapshot,
+  ) async {
+    for (final entry in snapshot.entries) {
+      final typeName = entry.key;
+      final bucket = entry.value;
+      final rows = bucket['rows']! as Map<String, List<Object?>>;
+      final written = bucket['written']! as Map<String, Object>;
+      for (final writtenEntry in written.entries) {
+        final prior = rows[writtenEntry.key];
+        if (prior != null) {
+          await _rows.put(
+            typeName,
+            prior[0] as Object,
+            prior[1] as Map<String, Object?>,
+          );
+        } else {
+          await _rows.erase(typeName, writtenEntry.value);
+        }
+      }
     }
   }
 

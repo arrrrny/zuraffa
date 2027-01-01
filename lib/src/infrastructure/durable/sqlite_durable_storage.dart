@@ -211,6 +211,7 @@ final class SqliteDurableStorage extends _SqliteDurableStorageBase
     // setting `_closed` first stops new work joining the tail, and the queue then
     // drains to completion (#824).
     await _writeTail;
+    _lockReleased = true;
     try {
       // A connection the host injected outlives this storage: the host
       // opened it for its rows store too (zuraffa_codegen#782).
@@ -228,7 +229,6 @@ final class SqliteDurableStorage extends _SqliteDurableStorageBase
         try {
           await _lockHandle.close();
         } finally {
-          _lockReleased = true;
           await _releaseOwner(_lockFile, _ownerSocket);
         }
       }

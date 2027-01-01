@@ -318,17 +318,42 @@ abstract base class PersistentStoreDataSource<
           case Err(:final failure):
             return Result<ZfaStoreMutation, AppFailure>.err(failure);
           case Ok(:final value):
+            // #2279/#2680: snapshot the touched buckets before the flush. If the
+            // snapshot acquisition fails, reset the mirror to the pre-batch durable
+            // so the uncommitted batch is not exposed by read/readAll (review #9).
+            final touchedTypeNames = <String>{};
+            for (final entry in value.entries) {
+              touchedTypeNames.add(entry.typeName);
+            }
+            Map<String, Map<String, Object?>> snapshot;
+            try {
+              snapshot = await _snapshotTouchedDurable(value);
+            } on Object catch (error, stackTrace) {
+              try {
+                await _reconcileMirrorToDurable(touchedTypeNames);
+              } catch (_) {}
+              return Result<ZfaStoreMutation, AppFailure>.err(
+                AppFailure.storage(
+                  message:
+                      'batch failed: ${AppFailure.from(error, stackTrace).message}',
+                  code: 'store.batch.failed',
+                ),
+              );
+            }
             try {
               await _flush(value);
             } on Object catch (error, stackTrace) {
-              // Reconcile the mirror to the durable rows BEFORE notifying, so watchers
-              // observe the reconciled mirror, then answer the failure (zuraffa_codegen#1912).
-              // Reconciliation reports its own outcome: emit the normal snapshot only
-              // when the mirror was actually restored, so a failed reconciliation
-              // never publishes the un-reconciled batch as committed.
-              if (await _reconcileMirrorToDurable()) {
-                _notify();
-              }
+              // Restore the pre-batch durable rows (guarded), then reconcile EVERY
+              // touched bucket from the actual durable state so a failed restoration
+              // still reconciles, and report the original flush failure (#10).
+              try {
+                await _restoreDurableSnapshot(snapshot);
+              } catch (_) {}
+              try {
+                if (await _reconcileMirrorToDurable(touchedTypeNames)) {
+                  _notify();
+                }
+              } catch (_) {}
               return Result<ZfaStoreMutation, AppFailure>.err(
                 AppFailure.storage(
                   message:

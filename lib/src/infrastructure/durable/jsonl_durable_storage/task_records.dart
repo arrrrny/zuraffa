@@ -73,6 +73,23 @@ mixin _JsonlHelpers on _JsonlDurableStorageBase {
         }
         _idempotency[id] = ZfaIdempotencyRecord.fromWire(wire).getOrThrow();
       case 'wal':
+        if (op == 'commit') {
+          // A commit envelope (zuraffa_codegen#2093): restore the metadata and
+          // the committed status without decoding the envelope as a record wire.
+          final metadata = wire['commitMetadata'];
+          if (metadata is Map<String, Object?>) {
+            _commitMetadata[id] = metadata;
+          }
+          final existing = _journal[id];
+          if (existing != null) {
+            _journal[id] = existing.copyWith(status: ZfaWalStatus.committed);
+          }
+          return;
+        }
+        // A full WAL upsert invalidates any prior commit metadata for this id, so
+        // a replacement is never re-emitted with a stale commit envelope (the
+        // #2093 stale-metadata-on-upsert bug).
+        _commitMetadata.remove(id);
         _journal[id] = ZfaWalRecord.fromWire(wire).getOrThrow();
       case 'out':
         if (op == 'deliver') {
