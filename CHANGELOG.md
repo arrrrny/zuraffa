@@ -1,3 +1,18 @@
+## [8.0.0-dev.76] - 2027-01-01
+
+### Change
+- Release 8.0.0-dev.76: re-emit the facade with zuraffa_codegen 8.0.0-dev.76
+  (zorphy 5.0.0 emitter, `fix/issue-2682-zorphy5-core76`, carrying the #2691
+  strong facade decode) against zuraffa_core 8.0.0-dev.76 — the first release
+  on the zorphy 5.0.0 line (`zorphy_annotation ^5.0.0`, `zuraffa_core
+  >=8.0.0-dev.76 <9.0.0`). Unblocks zuraffa_codegen#2696 (arrrrny/zuraffa#2727).
+  Adds the generated `lib/zuraffa_web.dart` entrypoint and
+  `lib/src/infrastructure/durable/durable_shared.dart`, and adapts the
+  in-tree `example/` consumer to the 5.0.0 API (non-const
+  `VirtualClockProvider`, `WorldDifferentialGate.isParity` taking
+  `Map<String, ZfaDiffOutcome>`). Regenerated `api.txt`/`api_deps.txt` and the
+  self-host gate pin to the 5.0.0 emitter.
+
 ## [8.0.0-dev.72] - 2026-12-30
 
 ### Change
