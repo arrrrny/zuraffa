@@ -48,6 +48,11 @@ invocation. `release-train.json` now declares the line in one place and
   `--pub-api`, pub.dev), and the optional `final` whole-line gate that runs
   after the last stop (it names `${VERSION}`, so the parity gate certifies the
   line the train released instead of re-reading a checkout's `pubspec.yaml`).
+  The shipped gate then runs `update_fleet.sh <version> --check` with
+  `ZURAFFA_DEV_ROOT=${DEV_ROOT}`, so fleet carets and package metadata cannot
+  remain outside the line that the train just published. This is a structural
+  check, not a rewrite: consumer repositories adopt the exact latest train
+  through `zci deps latest` or the reusable workflow's `enforce-latest` input.
   A run that recorded a manual stop (`--skip-manual`) skips that gate — the
   line is not certified — and reports `INCOMPLETE` instead of `PASS`;
   `--dry-run` prints the same decision.
@@ -92,7 +97,12 @@ Sibling checkouts are read from `--dev-root`, `$DEV_ROOT` or
 `$ZURAFFA_DEV_ROOT`, then `~/Developer`. The manifest's `${VERSION}`,
 `${ENVIRONMENT}` and `${DEV_ROOT}` are expanded by the train.
 
-## The current state (2026-12-21)
+## Historical snapshot (2026-12-21, 8.0.0-dev.58)
+
+> Historical snapshot, not live state: the registry positions below were
+> measured 2026-12-21 on the `8.0.0-dev.58` line. Current alignment is
+> whatever `scripts/lockstep_release_gate.sh --gate parity` reports — that
+> gate, not this page, is the source of truth.
 
 - **The line is skewed**: at this checkout's `8.0.0-dev.58`,
   `scripts/lockstep_release_gate.sh --gate parity --version 8.0.0-dev.58`

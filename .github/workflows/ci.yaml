@@ -31,6 +31,21 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The fleet's standardized dart gate (reusable-dart.yml): analyze
+  # (--fatal-infos), format, manifest-check (kernel profile), then the full
+  # suite. Pinned to the zuraffa_ci v1.5.7 commit so an engine release cannot
+  # change this repository's gate unnoticed. test-concurrency is 1, not the
+  # fleet default 2: this repository's suites must run serial (the fast tier
+  # pins -j 1 and -j 2 reintroduces cross-suite CWD contamination,
+  # arrrrny/zuraffa#1994/#2221). manifest-profile kernel: the facade is a
+  # pure-Dart package. Every repo-specific job below stays alongside it.
+  dart_gate:
+    name: dart_gate (reusable-dart)
+    uses: arrrrny/zuraffa_ci/.github/workflows/reusable-dart.yml@b104cb46db9ba942a1c5b1728276f7532f0b2d0f # v1.5.7
+    with:
+      test-concurrency: 1
+      manifest-profile: kernel
+
   verify:
     if: github.event.action != 'closed'
     name: emitted facade is byte-identical and clean

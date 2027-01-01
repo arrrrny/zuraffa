@@ -233,7 +233,7 @@ CI recipe (fail on unprovenanced or tampered generated code) — a runnable
 version lives in `tools/proof_smoke.sh`:
 
 ```yaml
-- run: dart run bin/zfa.dart proof check lib/src --format=json
+- run: scripts/zfa proof check lib/src --format=json
 ```
 
 ### The proof chain (v2, issue #1148)
@@ -440,7 +440,7 @@ is [`templates/ci-app/TEMPLATE.md`](templates/ci-app/TEMPLATE.md).
 - `AGENTS.md`
 - `docs/SKILL.md`
 - `website/docs/intro.md`
-- `doc/MIGRATION_GUIDE.md`
+- `docs/migration-v8.md`
 
 ## Self-hosting loop (v0)
 

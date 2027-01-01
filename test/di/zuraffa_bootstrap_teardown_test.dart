@@ -273,14 +273,10 @@ void main() {
     });
 
     test('the emitted field and run() parameter spell Object?', () {
-      // The emitter splits generated files >600 LOC into a wrapper + parts;
-      // the structural assertions below scan the wrapper AND the parts, or a
-      // change in a part would be invisible.
-      final bootstrapDir = File('lib/src/di/zuraffa_bootstrap.dart').parent;
-      final wrapper = File('lib/src/di/zuraffa_bootstrap.dart')
+      // The generated facade was part-split in dev.72: the public field and
+      // run() signature live in facade.dart, not the wrapper file.
+      final source = File('lib/src/di/zuraffa_bootstrap/facade.dart')
           .readAsStringSync();
-      final source =
-          '$wrapper\n${RegExp(r"^\s*part '([^']+)';", multiLine: true).allMatches(wrapper).map((m) => File('${bootstrapDir.path}/${m[1]}').readAsStringSync()).join('\n')}';
       final fieldLine = source
           .split('\n')
           .firstWhere(

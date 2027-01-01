@@ -613,4 +613,273 @@ void main() {
       expect(client.closed, isFalse);
     });
   });
+
+  group('HttpJsonSyncTransport mutation-kill coverage', () {
+    test('every benign header name is allowed over cleartext http', () async {
+      const benign = <String>[
+        'accept',
+        'accept-encoding',
+        'accept-language',
+        'cache-control',
+        'content-language',
+        'content-type',
+        'idempotency-key',
+        'if-match',
+        'if-modified-since',
+        'if-none-match',
+        'pragma',
+        'traceparent',
+        'tracestate',
+        'user-agent',
+        'x-correlation-id',
+        'x-request-id',
+      ];
+      for (final name in benign) {
+        final transport = _transport(
+          MockClient(
+            (request) async =>
+                http.Response('{"cursor":null,"entries":[]}', 200),
+          ),
+          base: Uri.parse('http://127.0.0.1:8080/'),
+          headers: <String, String>{name: 'v'},
+        );
+        final result = await transport.remotePatches();
+        expect(
+          result,
+          isA<Ok<ZfaSyncPull<Workout, String>, AppFailure>>(),
+          reason: 'benign header $name should be allowed over cleartext',
+        );
+      }
+    });
+
+    test('a non-object JSON body names the non-object body', () async {
+      final transport = _transport(
+        MockClient((request) async => http.Response('"just a string"', 200)),
+      );
+      final failure =
+          (await transport.remotePatches()
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+              .failure;
+      expect(failure.code, 'sync.pull.body');
+      expect(failure.message, 'sync pull answered a non-object body');
+    });
+
+    test('sends the idempotency key header on push', () async {
+      late http.Request seen;
+      final transport = _transport(
+        MockClient((request) async {
+          seen = request;
+          return http.Response('', 200);
+        }),
+      );
+      final result = await transport.push(<String, ZorphyPatch<Workout>>{
+        'w1': WorkoutPatch().withId('local'),
+      }, idempotencyKey: 'batch-k');
+      expect(result, isA<Ok<void, AppFailure>>());
+      expect(seen.headers['idempotency-key'], 'batch-k');
+    });
+
+    test('retries once on 401 when an authorize callback is present', () async {
+      var calls = 0;
+      final transport = _transport(
+        MockClient((request) async {
+          calls++;
+          return calls == 1
+              ? http.Response('unauthorized', 401)
+              : http.Response('{"cursor":null,"entries":[]}', 200);
+        }),
+        authorize: () async => 'token',
+      );
+      final result = await transport.remotePatches();
+      expect(result, isA<Ok<ZfaSyncPull<Workout, String>, AppFailure>>());
+      expect(calls, 2);
+    });
+
+    test('does not retry a 401 without an authorize callback and maps it to unauthenticated', () async {
+      var calls = 0;
+      final transport = _transport(
+        MockClient((request) async {
+          calls++;
+          return http.Response('unauthorized', 401);
+        }),
+      );
+      final result = await transport.remotePatches();
+      expect(result, isA<Err<ZfaSyncPull<Workout, String>, AppFailure>>());
+      expect(calls, 1);
+      final failure =
+          (result as Err<ZfaSyncPull<Workout, String>, AppFailure>).failure;
+      expect(failure.message, 'sync endpoint rejected the credentials');
+    });
+
+    test(
+      'does not retry a non-401 when an authorize callback is present',
+      () async {
+        var calls = 0;
+        final transport = _transport(
+          MockClient((request) async {
+            calls++;
+            return http.Response('{"cursor":null,"entries":[]}', 200);
+          }),
+          authorize: () async => 'token',
+        );
+        final result = await transport.remotePatches();
+        expect(result, isA<Ok<ZfaSyncPull<Workout, String>, AppFailure>>());
+        expect(calls, 1);
+      },
+    );
+
+    test('403 is a policy denial', () async {
+      final transport = _transport(
+        MockClient((request) async => http.Response('denied', 403)),
+      );
+      final failure =
+          (await transport.remotePatches()
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+              .failure;
+      expect(failure.code, 'sync.transport.forbidden');
+    });
+
+    test('408 is a timeout', () async {
+      final transport = _transport(
+        MockClient((request) async => http.Response('slow', 408)),
+      );
+      final failure =
+          (await transport.remotePatches()
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+              .failure;
+      expect(failure.message, 'sync endpoint timed out the request');
+    });
+
+    test('400 and 404 are client failures', () async {
+      for (final status in <int>[400, 404]) {
+        final transport = _transport(
+          MockClient((request) async => http.Response('nope', status)),
+        );
+        final failure =
+            (await transport.remotePatches()
+                    as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+                .failure;
+        expect(failure.code, 'sync.transport.client', reason: 'status $status');
+      }
+    });
+
+    test('a 429 rate-limit names the rate-limited message', () async {
+      final transport = _transport(
+        MockClient((request) async => http.Response('', 429)),
+      );
+      final failure =
+          (await transport.remotePatches()
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+              .failure;
+      expect(failure.message, 'sync endpoint rate-limited the request');
+    });
+
+    test('a capitalized Retry-After header is honored', () async {
+      final transport = _transport(
+        MockClient(
+          (request) async => http.Response(
+            '',
+            429,
+            headers: <String, String>{'Retry-After': '60'},
+          ),
+        ),
+      );
+      final failure =
+          (await transport.remotePatches()
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+              .failure;
+      expect(
+        (failure as RateLimitFailure).retryAfter,
+        const Duration(seconds: 60),
+      );
+    });
+
+    test('a November HTTP-date is measured from the clock', () async {
+      final transport = _transport(
+        MockClient(
+          (request) async => http.Response(
+            '',
+            429,
+            headers: <String, String>{
+              'retry-after': 'Wed, 21 Nov 2018 07:28:00 GMT',
+            },
+          ),
+        ),
+        clock: _FixedClock(DateTime.utc(2018, 11, 21, 7, 0)),
+      );
+      final failure =
+          (await transport.remotePatches()
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+              .failure;
+      expect(
+        (failure as RateLimitFailure).retryAfter,
+        const Duration(minutes: 28),
+      );
+    });
+
+    test('a 12:59:00 timestamp is a valid time, not a leap second', () async {
+      final transport = _transport(
+        MockClient(
+          (request) async => http.Response(
+            '',
+            429,
+            headers: <String, String>{
+              'retry-after': 'Wed, 21 Oct 2015 12:59:00 GMT',
+            },
+          ),
+        ),
+        clock: _FixedClock(DateTime.utc(2015, 10, 21, 12, 58, 0)),
+      );
+      final failure =
+          (await transport.remotePatches()
+                  as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+              .failure;
+      // Exact 60s (not just non-null): the leap-second `||` mutant would read
+      // minute==59 as a leap second and shift the date to 12:59:59 (119s).
+      expect(
+        (failure as RateLimitFailure).retryAfter,
+        const Duration(seconds: 60),
+      );
+    });
+
+    test('a single-component invalid calendar date is ignored', () async {
+      for (final date in <String>[
+        'Wed, 31 Apr 2026 07:28:00 GMT',
+        'Wed, 21 Oct 2015 25:00:00 GMT',
+      ]) {
+        final transport = _transport(
+          MockClient(
+            (request) async => http.Response(
+              '',
+              429,
+              headers: <String, String>{'retry-after': date},
+            ),
+          ),
+        );
+        final failure =
+            (await transport.remotePatches()
+                    as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+                .failure;
+        expect(
+          (failure as RateLimitFailure).retryAfter,
+          isNull,
+          reason: 'date $date should be ignored',
+        );
+      }
+    });
+
+    test(
+      'the default timeout permits a slow-but-under-timeout response',
+      () async {
+        final transport = _transport(
+          MockClient((request) async {
+            await Future<void>.delayed(const Duration(milliseconds: 300));
+            return http.Response('{"cursor":null,"entries":[]}', 200);
+          }),
+        );
+        final result = await transport.remotePatches();
+        expect(result, isA<Ok<ZfaSyncPull<Workout, String>, AppFailure>>());
+      },
+    );
+  });
 }
