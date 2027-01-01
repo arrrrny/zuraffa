@@ -69,9 +69,9 @@ releases follow the same rule by hand.
 
 - **Pre-publish**: `./scripts/update_fleet.sh <version> [--pull] [--changelog "<msg>"] [--no-commit]` —
   sets every fleet pubspec version, rewrites `zuraffa: ^x.y.z` constraints to
-  `^<version>`, ensures the `xml: 7.1.0` override policy, refreshes README
-  install guides, prepends a CHANGELOG entry, ensures PUBLISH.md policy, and
-  commits per repo (default; `--no-commit` to keep dirty). Adds dev-mode
+  `^<version>`, refreshes README install guides, prepends a CHANGELOG entry,
+  ensures PUBLISH.md policy, and commits per repo (default; `--no-commit` to
+  keep dirty). Adds dev-mode
   `--sibling` path overrides for fleet deps not yet live on pub.dev.
   Needs bash >= 4 (`/usr/local/bin/bash` on macOS).
   `--check` mode reports drift only.
@@ -130,8 +130,9 @@ releases follow the same rule by hand.
 - pub does NOT strip `dependency_overrides` from published archives, and
   publish_fleet.sh does not strip them either. `update_fleet.sh` adds dev-mode
   sibling overrides that DO land committed; BEFORE publishing, strip the
-  sibling `path:` entries from every fleet pubspec (keep the `xml: 7.1.0`
-  pin), commit as
+  sibling `path:` entries from every fleet pubspec — committed `xml`
+  overrides were retired in #2593 (see docs/fleet-xml-override-retirement-2593.md),
+  so there is no `xml` pin to keep — commit as
   "build(fleet): strip sibling path overrides from the adapter pubspecs", and
   push. Reference: zuraffa_notifications cb06a07; the 7.3.8 archives on
   pub.dev still carry the pollution, verified 2026-11-11.

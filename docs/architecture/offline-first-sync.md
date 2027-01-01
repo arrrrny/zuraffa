@@ -1,5 +1,12 @@
 # Offline-First Sync Plugin
 
+> **Retired (v7 historical reference).** This document describes the v7 sync
+> plugin (`lib/src/plugins/sync/`, Hive-backed `SyncMetadataStore`) that v8
+> removed. In v8, runtime sync lives in `lib/src/sync/` (`ZfaSyncCoordinator`,
+> `lib/src/sync/zfa_sync_coordinator.dart`) with durable storage under
+> `lib/src/infrastructure/durable/` (JSONL/SQLite durable storages). The v7
+> paths documented here are historical reference only.
+
 The Zuraffa sync plugin adds **local-first (offline-first) persistence** to generated Clean Architecture repositories. It is the architectural inverse of the existing cache plugin: where `--cache` treats remote as the source of truth and local as a temporary cache, `--sync` treats **local as the source of truth** with background synchronization to remote.
 
 ## Architecture
