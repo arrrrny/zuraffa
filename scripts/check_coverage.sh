@@ -34,13 +34,15 @@
 # Where the engine comes from, in order:
 #   1. $ZURAFFA_CI_PACKAGE        — an explicit checkout
 #   2. a sibling ../zuraffa_ci    — the usual development layout
-#   3. the published package      — `dart pub global activate` once, then run
+#   3. the published package      — the zci_engine.sh guard activates the
+#      pin once (when the installed engine does not satisfy it), then runs
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# Pinned exactly: a caret lets the engine drift between CI runs, and a stale
-# global activation of any older version may predate `coverage --lcov`.
-CI_VERSION="${ZURAFFA_CI_VERSION:-^1.0.0}"
+# The pin is a Pub constraint, and so is the satisfaction decision: both live
+# in scripts/zci_engine.sh (default ^1.5.7, as local_ci.sh uses). A caret is
+# not a version, so no literal comparison can decide activation.
+ZURAFFA_CI_VERSION="${ZURAFFA_CI_VERSION:-^1.5.7}"; export ZURAFFA_CI_VERSION
 
 MIN=100
 LCOV="coverage/lcov.info"
@@ -90,11 +92,15 @@ if [ -n "$PACKAGE_DIR" ]; then
     exec dart run "$PACKAGE_DIR/bin/zci.dart" "${args[@]}"
 fi
 
-activated="$(dart pub global list 2>/dev/null | awk '$1=="zuraffa_ci"{print $2; exit}')"
-if [ "$activated" != "$CI_VERSION" ]; then
-    echo "check_coverage: activating zuraffa_ci $CI_VERSION (had ${activated:-none})" >&2
-    dart pub global activate zuraffa_ci "$CI_VERSION"
-fi
+# 3. the published package. Engine resolution lives in scripts/zci_engine.sh
+# (canonical zuraffa_ci guard, ZURAFFA_CI_VERSION default ^1.5.7): it
+# activates the pin whenever the activated engine does not satisfy it -- not
+# only when nothing is installed -- and fails with the remedy instead of
+# running a stranger. Satisfaction is decided by the engine itself
+# (`zci version --satisfies`), so the contract and the engine never disagree
+# about semver, and a constraint is never compared to a version literally.
+. "$ROOT_DIR/scripts/zci_engine.sh"
+zci_engine_guard || exit 2
 
 cd "$ROOT_DIR"
 exec dart pub global run zuraffa_ci:zci "${args[@]}"
