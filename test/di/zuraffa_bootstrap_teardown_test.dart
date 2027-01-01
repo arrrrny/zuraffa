@@ -273,7 +273,10 @@ void main() {
     });
 
     test('the emitted field and run() parameter spell Object?', () {
-      final source = File('lib/src/di/zuraffa_bootstrap.dart')
+      // zuraffa_codegen splits generated files >600 LOC into a wrapper + part;
+      // the syncTransport field and the run() signature live in the facade part
+      // (zuraffa_codegen#1866), not in the 42-line wrapper, so read the part.
+      final source = File('lib/src/di/zuraffa_bootstrap/facade.dart')
           .readAsStringSync();
       final fieldLine = source
           .split('\n')
