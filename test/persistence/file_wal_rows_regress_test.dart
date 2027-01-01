@@ -13,6 +13,11 @@
 /// re-emitting with the fixed generator.
 library;
 
+// The row helpers below keep their base snake_case names — the camelCase
+// rename was out of scope for this coverage tranche (PR #2709 review) — and
+// this file-level ignore keeps `dart analyze --fatal-infos` green.
+// ignore_for_file: non_constant_identifier_names
+
 import 'dart:convert';
 import 'dart:io';
 
