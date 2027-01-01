@@ -88,6 +88,9 @@ FLEET_REPOS=(
   zuraffa_flutter
   zuraffa_ui
   zuraffa_agent
+  zuraffa_core
+  zuraffa_codegen
+  zuraffa_browser_core
   zuraffa_code_editor
   zuraffa_ffi
   zuraffa_graphql
@@ -125,6 +128,7 @@ MODE="apply"
 DO_PULL=0
 DO_COMMIT=1
 CHANGELOG_MSG=""
+REQUIRED_RAW=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -132,10 +136,22 @@ while [ $# -gt 0 ]; do
     --pull) DO_PULL=1; shift ;;
     --no-commit) DO_COMMIT=0; shift ;;
     --changelog) CHANGELOG_MSG="${2:-}"; shift 2 ;;
+    --require) REQUIRED_RAW="${2:-}"; shift 2 ;;
     -h|--help) usage ;;
     -*) echo -e "${RED}Unknown option: $1${NC}"; usage ;;
     *) if [ -z "$VERSION" ]; then VERSION="$1"; shift; else echo -e "${RED}Unexpected argument: $1${NC}"; exit 1; fi ;;
   esac
+done
+
+# Required checkouts for a strict --check (finding on #2702): the release
+# train exports its selected stops as ZURAFFA_FLEET_REQUIRED and --require
+# accepts a comma/space separated list directly. A required checkout that is
+# missing fails the check instead of being skipped like an optional clone.
+REQUIRED_REPOS=()
+_required_list="${REQUIRED_RAW} ${ZURAFFA_FLEET_REQUIRED:-}"
+_required_list="${_required_list//,/ }"
+for _repo in $_required_list; do
+  [ -n "$_repo" ] && REQUIRED_REPOS+=("$_repo")
 done
 
 if [ -z "$VERSION" ]; then
@@ -576,9 +592,22 @@ check_pubspec() {
   if [ -n "$ver" ]; then
     [ "$ver" == "$VERSION" ] || { echo -e "  ${RED}version drift: $name $ver != $VERSION${NC}"; ok=1; }
   fi
-  if grep -qE "^[[:space:]]*zuraffa:[[:space:]]*\^?${SEMVER}" "$file"; then
-    grep -qE "^[[:space:]]*zuraffa:[[:space:]]*\^$(ere_escape "$VERSION")([[:space:]]|$)" "$file" || { echo -e "  ${RED}zuraffa constraint drift in $name${NC}"; ok=1; }
-  fi
+  # Every fleet dependency's caret must move with the target (finding on
+  # #2702): the check used to look only at `zuraffa`, so a stale caret on
+  # another fleet package (e.g. zuraffa_ui -> zuraffa_flutter ^8.0.0-dev.1)
+  # passed a check for a newer published line. Check every discovered fleet
+  # package; `zuraffa` is always included even if discovery was partial.
+  local -a constraint_names=(zuraffa)
+  local _cfleet
+  for _cfleet in ${FLEET_PKG_NAMES[@]+"${FLEET_PKG_NAMES[@]}"}; do
+    [ "$_cfleet" = "zuraffa" ] && continue
+    constraint_names+=("$_cfleet")
+  done
+  for _cfleet in "${constraint_names[@]}"; do
+    grep -qE "^[[:space:]]*${_cfleet}:[[:space:]]*\^?${SEMVER}" "$file" || continue
+    grep -qE "^[[:space:]]*${_cfleet}:[[:space:]]*\^$(ere_escape "$VERSION")([[:space:]]|$)" "$file" \
+      || { echo -e "  ${RED}${_cfleet} constraint drift in $name${NC}"; ok=1; }
+  done
   # An out-of-repo path override resolves only where the sibling checkout
   # exists — committed, the member's first `flutter pub get` reds (#2097).
   # This is checked BEFORE the workspace-member return: a member must not
@@ -1033,6 +1062,19 @@ update_api_goldens() {
   done < <(api_golden_packages "$repo_root")
   return "$failed"
 }
+
+# Required checkouts (the train's stops, via --require or ZURAFFA_FLEET_REQUIRED):
+# a missing one is drift — it must fail the check rather than be skipped like
+# an absent optional fleet clone (#2702).
+if [ "$MODE" == "check" ] && [ "${#REQUIRED_REPOS[@]}" -gt 0 ]; then
+  for repo in "${REQUIRED_REPOS[@]}"; do
+    repo_root="$DEV_ROOT/$repo"
+    if [ ! -d "$repo_root/.git" ] && [ ! -f "$repo_root/pubspec.yaml" ]; then
+      echo -e "${RED}=== required checkout missing: $repo (under $DEV_ROOT) ===${NC}"
+      FAILURES=$((FAILURES+1))
+    fi
+  done
+fi
 
 for repo in "${FLEET_REPOS[@]}"; do
   repo_root="$DEV_ROOT/$repo"

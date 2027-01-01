@@ -52,11 +52,14 @@ void main() {
       expect(close, isNotNull, reason: 'run signature not closed');
       final runSignature = facade.substring(start, start + close!.start);
       expect(runSignature, isNot(contains(RegExp(r'\bbool\b'))));
-      // The split moved the implementation into the part file (lifecycle.dart);
-      // the prohibited-error guard must scan BOTH the wrapper and the impl, or a
-      // StateError/UnsupportedError added to the implementation would slip past.
+      // The split moved the run entry into facade.dart and the body into
+      // lifecycle.dart; the prohibited-error guard must scan EVERY emitted part,
+      // or a StateError/UnsupportedError added to facade.dart or lifecycle.dart
+      // would slip past.
       expect(source, isNot(contains('StateError')));
       expect(source, isNot(contains('UnsupportedError')));
+      expect(facade, isNot(contains('StateError')));
+      expect(facade, isNot(contains('UnsupportedError')));
       expect(impl, isNot(contains('StateError')));
       expect(impl, isNot(contains('UnsupportedError')));
     });
@@ -76,6 +79,7 @@ void main() {
     });
 
     test('composes the cache middleware into the pipeline', () {
+      // The pipeline composition lives in facade.dart after the dev.72 split.
       expect(facade, contains('ZfaStoreCacheMiddleware'));
     });
   });

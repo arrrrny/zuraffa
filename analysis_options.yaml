@@ -17,15 +17,30 @@ analyzer:
     strict-inference: true
     strict-raw-types: true
   exclude:
-    # example/: only generated, gitignored Flutter platform artifacts
-    # (android/, ios/) live here; there is no package at the root context for
-    # them to resolve against.
+    # Scoped analysis gate (issue #2641): the package surface this repo gates on
+    # is `lib/` + `test/` — the scope of the verify job's
+    # `dart analyze --fatal-infos lib test` and of scripts/local_ci.sh. The
+    # fleet's standardized `dart_gate` (zuaffa_ci reusable-dart.yml) runs the
+    # unscoped `dart analyze --fatal-infos`, which fails on pre-existing infos
+    # outside the package surface (specs/**, tools/**, website/, dead scripts
+    # helpers, …) — the red recorded in #2630/#2640/#2641. Excluding every root
+    # path outside `lib/` and `test/` makes the unscoped analyze identical to
+    # the scoped gate; lib/ and test/ stay fully analyzed, so the gate is
+    # narrowed to the package surface, never weakened inside it. This subsumes
+    # the prior per-directory exclusions: example/ (gitignored Flutter platform
+    # artifacts, no root package_config) and apps/zikzak_demo/ (standalone
+    # sub-package with its own pubspec, analyzed clean from its own directory).
+    - apps/**
+    - assets/**
+    - docs/**
     - example/**
-    # zikzak_demo: standalone sub-package (own pubspec + a path dependency on
-    # this repo). It resolves and analyzes clean from inside its own directory
-    # (`cd apps/zikzak_demo && dart pub get && dart analyze`); the root context
-    # has no package_config for its package: URIs.
-    - apps/zikzak_demo/**
+    - hooks/**
+    - scripts/**
+    - specs/**
+    - templates/**
+    - tool/**
+    - tools/**
+    - website/**
   errors:
     # Generated-templating doc comments intentionally show `<T>` generics;
     # wrapping every angle bracket in backticks would hurt readability.

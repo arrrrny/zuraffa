@@ -135,7 +135,14 @@ void main() {
         socket,
         decodeCounter,
         context: ZfaContext.root(
-          deadline: DateTime.now().subtract(const Duration(seconds: 1)),
+          deadline: DateTime.utc(
+            2026,
+            1,
+            15,
+            12,
+            0,
+            0,
+          ).subtract(const Duration(seconds: 1)),
         ),
       );
       final received = <ZorphyPatch<int>>[];
