@@ -139,30 +139,48 @@ or --serial for the debugging lane), or run a single suite directly:
 /// `--concurrency N` and `--concurrency=N`. The RAW text is returned so
 /// an unparsable value is reported instead of silently ignored.
 ///
+/// The LAST `-j`/`--concurrency` wins — the same value `package:test` keeps
+/// for repeated options (see `fastSuiteCommand`, whose appended `-j` is last
+/// so it wins). Reading only the first made `-j 2 -j 1` run with two workers
+/// and silently ignore the caller's final `-j 1` (CodeRabbit review on
+/// #2671). The cap check and the appended `-j` both read this one effective
+/// value, so they cannot disagree.
+///
 /// A flag with NO value (a trailing `-j`) returns the empty string — a
 /// bad value, not "no concurrency requested". Reporting "not requested"
 /// would let the next token be swallowed as the option's value, so
 /// `--exclude-tags` would become the value of `-j` and the tag selector
 /// would fall through as a positional path.
 String? requestedConcurrencyArg(List<String> args) {
+  String? result;
   for (var i = 0; i < args.length; i++) {
     final arg = args[i];
     if (arg == '-j' || arg == '--concurrency') {
-      if (i + 1 >= args.length) return '';
+      if (i + 1 >= args.length) {
+        result = ''; // trailing flag with no value: a bad value
+        continue;
+      }
       // The next token must be the VALUE: a token that is itself a flag
       // (`--exclude-tags`) means the option has no value at all, and
       // swallowing the flag would take the tag selector as the value.
-      if (args[i + 1].startsWith('--')) return '';
-      return args[i + 1];
+      if (args[i + 1].startsWith('--')) {
+        result = '';
+        continue;
+      }
+      result = args[i + 1];
+      i++; // consume the value so it is not re-read as a positional
+      continue;
     }
     if (arg.startsWith('-j') && arg.length > 2) {
-      return arg.substring(2);
+      result = arg.substring(2);
+      continue;
     }
     if (arg.startsWith('--concurrency=')) {
-      return arg.substring('--concurrency='.length);
+      result = arg.substring('--concurrency='.length);
+      continue;
     }
   }
-  return null;
+  return result;
 }
 
 /// The preset requested on the command line, or null when the invocation
