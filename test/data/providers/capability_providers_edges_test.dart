@@ -295,9 +295,12 @@ void main() {
 
       store.dispose();
 
+      // Reading a disposed ZfaSignal throws StateError (the signal, not the
+      // provider, is what is disposed); watch() on a disposed provider is the
+      // one that throws ZfaMisuseError (file_key_value_store_provider.dart:140).
       expect(() => watcher.value, throwsStateError);
       expect(() => other.value, throwsStateError);
-      expect(() => store.watch('k'), throwsStateError);
+      expect(() => store.watch('k'), throwsA(isA<ZfaMisuseError>()));
 
       rowsGate.complete(<Map<String, Object?>>[]);
       await Future<void>.delayed(Duration.zero);
@@ -307,8 +310,16 @@ void main() {
         reason: 'a late hydration never touches a released signal',
       );
 
-      expect(await store.write('k', 1), isA<Ok<void, AppFailure>>());
-      expect(rows.single['value'], 1);
+      // The re-emit fences writes after dispose: a late write is a typed Err
+      // and never reaches the store (the "late updates" this test fences).
+      final write = await store.write('k', 1);
+      expect(write.isErr, isTrue, reason: 'a late write is refused');
+      expect(
+        write.errorOrNull!.code,
+        'key_value_store.disposed',
+        reason: 'the refusal names the disposed store',
+      );
+      expect(rows, isEmpty, reason: 'a fenced write must not reach the store');
     });
   });
 

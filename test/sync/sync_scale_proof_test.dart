@@ -170,11 +170,12 @@ void main() {
       expect(report.delivered, 10000);
       for (var index = 0; index < sizes.length; index++) {
         final spy = spies[index];
-        // One due read for the drain, and four pending reads: the empty
-        // check, the single retire pass, and the coordinator's before/after
-        // key deltas around the tick. No retry was stamped.
+        // One due read for the drain, and two pending reads: the empty
+        // check and the single retire pass. The coordinator folds the
+        // delivered count from the tick's pushed, so it no longer reads the
+        // outbox around the tick. No retry was stamped.
         expect(spy.dueReads, 1);
-        expect(spy.pendingReads, 4);
+        expect(spy.pendingReads, 2);
         expect(spy.stamps, 0);
         expect(spy.delivered, sizes[index]);
         expect(spy.upserts, sizes[index]);
