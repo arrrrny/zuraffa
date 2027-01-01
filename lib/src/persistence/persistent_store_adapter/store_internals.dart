@@ -216,7 +216,7 @@ abstract class _PersistentStoreState<T extends ZorphyEntityBase<Object?>> {
         final decoded = await _store.decode<ZorphyEntityBase<Object?>>(
           descriptor,
           raw,
-          mode: ZorphyWireMode.strict,
+          mode: ZorphyWireMode.tolerant,
         );
         switch (decoded) {
           case Ok(:final value):
@@ -391,6 +391,9 @@ abstract class _PersistentStoreState<T extends ZorphyEntityBase<Object?>> {
     // DateTime/Enum/Map key cannot be jsonEncoded into the WAL or
     // re-encodes to a different slot for a reordered Map.
     final keyDigest = zfaPrincipalKeyDigest(_descriptor, key);
+    // Compatible cleanup: erase any legacy raw-key slot before re-writing
+    // under the digest key, so a stale row cannot resurrect on reopen (#2713 finding 12).
+    await _rows.erase(_descriptor.typeName, key);
     await _rows.put(
       _descriptor.typeName,
       keyDigest,
@@ -407,10 +410,15 @@ abstract class _PersistentStoreState<T extends ZorphyEntityBase<Object?>> {
           entry.typeName,
           zfaPrincipalKeyDigest(descriptor, entry.key),
         );
+        // Compatible cleanup: erase the legacy raw-key slot too (#2713 finding 12).
+        await _rows.erase(entry.typeName, entry.key);
         continue;
       }
       final entity = entry.entity;
       if (entity == null) continue;
+      // Compatible cleanup: erase the legacy raw-key slot before re-writing
+      // under the digest key, so the legacy row cannot resurrect (#2713 finding 12).
+      await _rows.erase(entry.typeName, entry.key);
       await _rows.put(
         entry.typeName,
         zfaPrincipalKeyDigest(descriptor, entry.key),

@@ -341,7 +341,8 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
 
     var response = await attempt().timeout(_timeout);
     if (response.statusCode == 401 && _authorize != null) {
-      await _onUnauthorized?.call();
+      // Bound the callback so it cannot outlive/delay the retry (#2713 finding 10).
+      await _onUnauthorized?.call().timeout(_timeout);
       response = await attempt().timeout(_timeout);
     }
     return response;

@@ -40,7 +40,9 @@ mixin DurableProjectionCore {
 
   void dropOutboxKey(ZfaOutboxEntry entry) {
     final byKey = entryIdByKey[entry.entityType];
-    if (byKey == null) return;
+    if (byKey == null) {
+      return;
+    }
     final digest = zfaPrincipalKeyWireDigest(entry.entityKeyWire);
     if (byKey[digest] == entry.entryId) {
       byKey.remove(digest);

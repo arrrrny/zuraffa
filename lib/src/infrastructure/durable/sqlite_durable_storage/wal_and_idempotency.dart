@@ -10,7 +10,9 @@ mixin _JournalWalPart on _Helpers {
       'SELECT wire FROM durable_idempotency WHERE id = ?',
       <Object?>[requestId],
     );
-    if (row.isEmpty) return null;
+    if (row.isEmpty) {
+      return null;
+    }
     return ZfaIdempotencyRecord.fromWire(
       _decodeWire(row.first['wire']! as String),
     ).getOrThrow();
@@ -112,7 +114,9 @@ mixin _JournalWalPart on _Helpers {
         'SELECT wire FROM durable_journal WHERE id = ?',
         <Object?>[recordId],
       );
-      if (existing.isEmpty) return;
+      if (existing.isEmpty) {
+        return;
+      }
       final committed = ZfaWalRecord.fromWire(
         _decodeWire(existing.first['wire']! as String),
       ).getOrThrow().copyWith(status: ZfaWalStatus.committed);
@@ -132,11 +136,11 @@ mixin _JournalWalPart on _Helpers {
 
   Future<void> compactThrough(int sequenceNumber) {
     return serialized(() async {
-      // SQLite: the journal table is the store, so compaction deletes the rows at
-      // or below the sequence. The sqlite semantic deliberately does not filter
-      // pending (matching the previous behavior; the JSONL log filters it). There
-      // is no `_journal` map to restore; the delete is atomic inside the savepoint,
-      // so a rollback leaves the table intact.
+      // SQLite: the journal table is the store, so compaction deletes every row at
+      // or below the sequence — pending included (the conformance contracts that:
+      // compactThrough(2) with a pending seq-2 still yields only seq-3). The delete
+      // is atomic inside _deleteRowsById's savepoint, so a rollback leaves the table
+      // intact.
       final doomed = _db
           .select(
             'SELECT id FROM durable_journal '
@@ -145,7 +149,9 @@ mixin _JournalWalPart on _Helpers {
           )
           .map((r) => r['id']! as String)
           .toList();
-      if (doomed.isEmpty) return;
+      if (doomed.isEmpty) {
+        return;
+      }
       _deleteRowsById('durable_journal', doomed);
     });
   }
@@ -278,7 +284,9 @@ mixin _JournalWalPart on _Helpers {
         final record = ZfaWalRecord.fromWire(
           _decodeWire(row['wire']! as String),
         ).getOrThrow();
-        if (record.sequence > maxSequence) maxSequence = record.sequence;
+        if (record.sequence > maxSequence) {
+          maxSequence = record.sequence;
+        }
       } on Object catch (error) {
         skipped.add('durable_journal ${row['id']}: $error');
       }
@@ -295,7 +303,9 @@ mixin _JournalWalPart on _Helpers {
         final entry = ZfaOutboxEntry.fromWire(
           _decodeWire(row['wire']! as String),
         ).getOrThrow();
-        if ((row['delivered']! as int) == 0) indexOutboxEntry(entry);
+        if ((row['delivered']! as int) == 0) {
+          indexOutboxEntry(entry);
+        }
       } on Object catch (error) {
         skipped.add('durable_outbox ${row['id']}: $error');
       }

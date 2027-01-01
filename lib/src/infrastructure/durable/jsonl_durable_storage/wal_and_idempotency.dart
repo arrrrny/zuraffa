@@ -77,6 +77,10 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
         _walMaxSequence = record.sequence;
       }
       _journal[record.recordId] = record;
+      // A replacement upsert supersedes committed metadata for this id (issue
+      // #2704): clear it after the successful append so a retained rewrite does
+      // not emit the old commit envelope.
+      _commitMetadata.remove(record.recordId);
     });
   }
 
@@ -86,13 +90,17 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
   }) {
     return serialized(() async {
       final existing = _journal[recordId];
-      if (existing == null) return;
+      if (existing == null) {
+        return;
+      }
       final committed = existing.copyWith(status: ZfaWalStatus.committed);
       if (commitMetadata == null) {
-        _commitMetadata.remove(recordId);
         await _append('wal', 'commit', recordId, <String, Object?>{
           'commitMetadata': null,
         });
+        // Move the removal AFTER the successful append so a failed append still
+        // leaves the in-memory metadata intact for the next rewrite (issue #2704).
+        _commitMetadata.remove(recordId);
         _journal[recordId] = committed;
         return;
       }
@@ -247,8 +255,12 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
     try {
       await for (final line in await _readLines()) {
         lineNumber++;
-        if (line.trim().isEmpty) continue;
-        if (pending != null) applyLine(pending, pendingLine, false);
+        if (line.trim().isEmpty) {
+          continue;
+        }
+        if (pending != null) {
+          applyLine(pending, pendingLine, false);
+        }
         pending = line;
         pendingLine = lineNumber;
       }
@@ -263,7 +275,9 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
         code: 'storage.corrupt_record',
       );
     }
-    if (pending != null) applyLine(pending, pendingLine, true);
+    if (pending != null) {
+      applyLine(pending, pendingLine, true);
+    }
 
     _walMaxSequence = _journal.values.fold<int>(
       0,
@@ -273,7 +287,9 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
     // only ever appends, so a torn line left in place stops being last the moment
     // the next record lands after it, and every later open would read it as
     // corruption forever. One crash mid-write plus one write would brick the store.
-    if (discardedTornTail) await _rewrite();
+    if (discardedTornTail) {
+      await _rewrite();
+    }
   }
 
   Future<void> _rewrite() async {
@@ -290,9 +306,6 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
       for (final e in _idempotency.entries) {
         lines.add(_encodeEnvelope('idem', 'upsert', e.key, e.value.toWire()));
       }
-      // Prune metadata for records compaction removed, so a reused id can never
-      // be re-emitted with a stale commit envelope (#2093).
-      _commitMetadata.removeWhere((key, _) => !_journal.containsKey(key));
       for (final e in _journal.entries) {
         lines.add(_encodeEnvelope('wal', 'upsert', e.key, e.value.toWire()));
         final metadata = _commitMetadata[e.key];
@@ -329,9 +342,15 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
           flush: true,
         );
         await tmp.rename(_file.path);
+        // Prune metadata for records compaction removed AFTER the rename
+        // succeeded, so a failed rewrite still leaves the in-memory metadata
+        // intact (issue #2704).
+        _commitMetadata.removeWhere((key, _) => !_journal.containsKey(key));
       } finally {
         try {
-          if (await tmp.exists()) await tmp.delete();
+          if (await tmp.exists()) {
+            await tmp.delete();
+          }
         } on FileSystemException {
           // Cleanup is best effort: never mask the rewrite/rename failure.
         }
