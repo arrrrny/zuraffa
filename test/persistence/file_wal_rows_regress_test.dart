@@ -27,13 +27,13 @@ class _UnorderedKey {
   Map<String, Object?> toJson() => {'b': 2, 'a': 1};
 }
 
-Future<void> rows_put(Directory dir, Object key, Map<String, Object?> row) =>
+Future<void> rowsPut(Directory dir, Object key, Map<String, Object?> row) =>
     FileWalRows(directoryPath: dir.path).put('c', key, row);
 
-Future<List<Map<String, Object?>>> rows_rows(Directory dir) =>
+Future<List<Map<String, Object?>>> rowsRows(Directory dir) =>
     FileWalRows(directoryPath: dir.path).rows('c');
 
-Future<bool> rows_erase(Directory dir, Object key) =>
+Future<bool> rowsErase(Directory dir, Object key) =>
     FileWalRows(directoryPath: dir.path).erase('c', key);
 
 Future<File> _write(Directory dir, String collection, List<int> bytes) async {
@@ -158,12 +158,12 @@ void main() {
       // A custom key whose toJson emits keys in a non-sorted order; the store
       // must canonicalize the slot so a later erase() finds the live row.
       final key = _UnorderedKey();
-      await rows_put(dir, key, {'v': 1});
-      final live = await rows_rows(dir);
+      await rowsPut(dir, key, {'v': 1});
+      final live = await rowsRows(dir);
       expect(live.map((r) => r['v']), contains(1));
-      await rows_erase(dir, key);
+      await rowsErase(dir, key);
       expect(
-        (await rows_rows(dir)).map((r) => r['v']),
+        (await rowsRows(dir)).map((r) => r['v']),
         isNot(contains(1)),
         reason: 'erase() must resolve the canonical slot of a custom key',
       );
