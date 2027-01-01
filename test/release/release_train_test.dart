@@ -572,6 +572,10 @@ void main() {
         contains('lockstep_release_gate.sh'),
         contains('--gate parity'),
         contains('--version \${VERSION}'),
+        contains('update_fleet.sh'),
+        contains('\${VERSION}'),
+        contains('--check'),
+        contains('ZURAFFA_DEV_ROOT="\${DEV_ROOT}"'),
       ),
     );
   });
