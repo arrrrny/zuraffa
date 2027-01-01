@@ -51,11 +51,14 @@ void main() {
       expect(close, isNotNull, reason: 'run signature not closed');
       final runSignature = facade.substring(start, start + close!.start);
       expect(runSignature, isNot(contains(RegExp(r'\bbool\b'))));
-      // The split moved the implementation into the part file (lifecycle.dart);
-      // the prohibited-error guard must scan BOTH the wrapper and the impl, or a
-      // StateError/UnsupportedError added to the implementation would slip past.
+      // The split spread the implementation across facade.dart and
+      // lifecycle.dart (the wrapper now holds only types); the
+      // prohibited-error guard must scan ALL THREE generated parts, or a
+      // StateError/UnsupportedError added to any of them would slip past.
       expect(source, isNot(contains('StateError')));
       expect(source, isNot(contains('UnsupportedError')));
+      expect(facade, isNot(contains('StateError')));
+      expect(facade, isNot(contains('UnsupportedError')));
       expect(impl, isNot(contains('StateError')));
       expect(impl, isNot(contains('UnsupportedError')));
     });

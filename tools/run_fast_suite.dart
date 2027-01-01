@@ -1,6 +1,7 @@
 // The fast tier's sanctioned entrypoint (issue #1994; bounded parallel at the
 // fleet cap since #2659 removed the last process-global `Directory.current`
-// readers — see `fastSuiteConcurrency`).
+// WRITERS/assignments — the remaining references are read-only readers —
+// see `fastSuiteConcurrency`).
 //
 // WHY THIS EXISTS
 // ---------------
@@ -35,9 +36,10 @@
 // output and exit status.
 //
 // So the default is bounded PARALLEL at the fleet cap (`-j 2`) — #2659 removed
-// the last process-global `Directory.current` readers (the 12 release/sync
-// suites; verified zero writers repo-wide and the release slice green under
-// `-j 4`), superseding #2221's serial revert for the default. A parallel
+// the last process-global `Directory.current` WRITERS/assignments (zero
+// writers repo-wide; the remaining references are read-only readers in the
+// sync/release tests, and the release slice is green under `-j 4`), superseding
+// #2221's serial revert for the default. A parallel
 // request above the bound is still REFUSED — unbounded parallelism stays off
 // the table on shared hosts (fleet guard: cap 2). `--serial` remains `-j 1`
 // for debugging.
@@ -110,7 +112,7 @@ String concurrencyRefusal(int requested) =>
 run_fast_suite: REFUSING concurrency=$requested.
 
 The fast tier is BOUNDED at -j $fastSuiteConcurrency (the fleet shared-host
-   cap; parallel since #2659 removed the last Directory.current readers): the
+   cap; parallel since #2659 removed the last Directory.current WRITERS/assignments — read-only readers remain — and the causes are migrated to explicit seams): the
 process-global CWD/exitCode causes are gone from the fast lane (migrated
 to explicit workingDirectory/projectRoot seams, the per-isolate exit
 snapshot and resolved-executable children — pins B15/B16/B17), and the
@@ -189,15 +191,24 @@ String? requestedPresetArg(List<String> args) {
 /// plus the CI lane's tag selector and the explicit concurrency flag.
 ///
 /// The concurrency flag is EXPLICIT on purpose: an implicit default is
-/// exactly what a fleet-wide `-j 4` overrides. It comes LAST so the cap
-// wins over any `-j` the caller passed (package:test keeps the last
-/// value). [serial] selects the debugging lane (`-j 1`).
-List<String> fastSuiteCommand(List<String> args, {bool serial = false}) => [
+/// exactly what a fleet-wide `-j 4` overrides. It comes LAST so it wins
+/// over any duplicate `-j` in [args] (package:test keeps the last value).
+/// [concurrency] is the effective, already-validated concurrency: the
+/// caller's request when it supplied one (1…fastSuiteConcurrency), else
+/// [serial] selects `-j 1`, else `fastSuiteConcurrency`. A request above
+/// the cap is refused in `decideFastSuite` before this is called, so the
+/// appended value never exceeds the bound and never overrides a valid
+/// lower request (an explicit `-j 1` must survive — no hardcoded cap).
+List<String> fastSuiteCommand(
+  List<String> args, {
+  bool serial = false,
+  int? concurrency,
+}) => [
   ...args,
   '--exclude-tags',
   fastSuiteExcludeTags,
   '-j',
-  '${serial ? fastSuiteSerialConcurrency : fastSuiteConcurrency}',
+  '${concurrency ?? (serial ? fastSuiteSerialConcurrency : fastSuiteConcurrency)}',
 ];
 
 /// The `dart test` argv the entrypoint executes: the `test` subcommand
@@ -280,10 +291,21 @@ FastSuiteDecision decideFastSuite(List<String> args) {
     );
   }
 
+  // The caller's validated request (1…fastSuiteConcurrency) wins over the
+  // default; `--serial` selects 1; no request uses the fast-tier default.
+  // An explicit `-j 1` must survive: the appended `-j` carries the effective
+  // value, not a hardcoded cap, or a serial request would be silently
+  // overridden by a parallel one.
+  final effectiveConcurrency = serial
+      ? fastSuiteSerialConcurrency
+      : (raw != null
+            ? (int.tryParse(raw) ?? fastSuiteConcurrency)
+            : fastSuiteConcurrency);
   return FastSuiteDecision.run(
     fastSuiteCommand(
       args.isEmpty ? ['test'] : args.where((a) => a != '--serial').toList(),
       serial: serial,
+      concurrency: effectiveConcurrency,
     ),
   );
 }
