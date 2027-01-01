@@ -406,7 +406,7 @@ packages:
     description:
       path: "."
       ref: "fix/issue-2691-strong-72"
-      resolved-ref: a741b409495a1f46b8c2a5b506b92387bf14af61
+      resolved-ref: "0aee8e8bea279934da8c9336ddfce45bbbd3f645"
       url: "https://github.com/arrrrny/zuraffa_codegen.git"
     source: git
     version: "8.0.0-dev.72"
