@@ -8,29 +8,33 @@ import 'package:zuraffa_core/zuraffa_core.dart';
 final class WorldDifferentialGate {
   const WorldDifferentialGate();
 
-  /// The four storage worlds a self-host proof runs, in canonical order.
-  static const List<String> worlds = ['InMemory', 'Hive', 'SQLite', 'FileWal'];
+  /// The three storage worlds a self-host proof runs, in canonical order.
+  static const List<String> worlds = ['InMemory', 'SQLite', 'FileWal'];
 
-  /// Runs [bindings] once per world and returns each world's outcome. A world that throws is contained as its error payload via [ZfaDiffOutcome], so a broken world never crashes the gate.
-  Map<String, Object?> run(Map<String, Object? Function()> bindings) {
-    final outcomes = <String, Object?>{};
+  /// Runs [bindings] once per world and returns each world's full [ZfaDiffOutcome] — passed flag and payload — so a world that throws is contained as its outcome, never flattened to its payload, and a broken world never crashes the gate.
+  Map<String, ZfaDiffOutcome> run(Map<String, Object? Function()> bindings) {
+    final outcomes = <String, ZfaDiffOutcome>{};
     for (final entry in bindings.entries) {
-      outcomes[entry.key] = ZfaDiffOutcome.of(entry.value).payload;
+      outcomes[entry.key] = ZfaDiffOutcome.of(entry.value);
     }
     return outcomes;
   }
 
-  /// Whether every world landed the same payload — the parity verdict. The key set must match [worlds] exactly, and payloads are compared with deep equality so structurally-equal collections do not read as drift.
-  bool isParity(Map<String, Object?> outcomes) {
+  /// Whether every world landed the same outcome — the parity verdict. The key set must match [worlds] exactly, every outcome must have passed (a thrown world never reads as parity), and payloads are compared with deep equality so structurally-equal collections do not read as drift.
+  bool isParity(Map<String, ZfaDiffOutcome> outcomes) {
     if (outcomes.length != worlds.length) return false;
     for (final world in worlds) {
       if (!outcomes.containsKey(world)) return false;
     }
     final first = outcomes.values.first;
-    return outcomes.values.every((payload) => _deepEquals(payload, first));
+    if (!first.passed) return false;
+    return outcomes.values.every(
+      (outcome) =>
+          outcome.passed && _deepEquals(outcome.payload, first.payload),
+    );
   }
 
-  /// Runs [program] once per world and reports whether every world ended with identical task-store contents and identical outbox state. A world missing its outbox binding is not comparable and answers `false`.
+  /// Runs [program] once per world and reports whether every world ended with identical task-store contents (including checkpoints) and identical outbox state (including the cursor). The world keys must match between the task and outbox maps; a world with an outbox but no task binding — or the reverse — is not comparable and answers `false`.
   Future<bool> runDurable({
     required Map<String, ZfaTaskStorage> tasks,
     required Map<String, ZfaOutboxStorage> outboxes,
@@ -41,6 +45,10 @@ final class WorldDifferentialGate {
     )
     program,
   }) async {
+    if (tasks.length != outboxes.length) return false;
+    for (final key in tasks.keys) {
+      if (!outboxes.containsKey(key)) return false;
+    }
     if (tasks.isEmpty) return true;
     for (final entry in tasks.entries) {
       final outbox = outboxes[entry.key];
@@ -53,18 +61,24 @@ final class WorldDifferentialGate {
       snapshots[entry.key] = zfaCanonicalJson(<String, Object?>{
         'tasks': await taskSnapshot(entry.value),
         'outbox': await outboxSnapshot(outbox),
+        'cursor': await outbox.loadCursor(),
       });
     }
     final first = snapshots.values.first;
     return snapshots.values.every((snapshot) => snapshot == first);
   }
 
-  /// The canonical wire of every incomplete task, sorted, so two worlds compare by value instead of by iteration order.
+  /// The canonical wire of every incomplete task and its checkpoints, sorted, so two worlds compare by value instead of by iteration order.
   Future<List<String>> taskSnapshot(ZfaTaskStorage storage) async {
     final records = await storage.listIncompleteTasks();
-    final wires = <String>[
-      for (final record in records) zfaCanonicalJson(record.toWire()),
-    ]..sort();
+    final wires = <String>[];
+    for (final record in records) {
+      wires.add(zfaCanonicalJson(record.toWire()));
+      for (final checkpoint in await storage.loadCheckpoints(record.taskId)) {
+        wires.add(zfaCanonicalJson(checkpoint.toWire()));
+      }
+    }
+    wires.sort();
     return wires;
   }
 

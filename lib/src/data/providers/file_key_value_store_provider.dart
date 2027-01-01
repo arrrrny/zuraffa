@@ -92,6 +92,14 @@ final class FileKeyValueStoreProvider implements KeyValueStore {
   }
 
   Future<Result<void, AppFailure>> _write(String key, Object? value) async {
+    if (_disposed) {
+      return Result<void, AppFailure>.err(
+        AppFailure.storage(
+          message: 'FileKeyValueStoreProvider has been disposed',
+          code: 'key_value_store.disposed',
+        ),
+      );
+    }
     try {
       await put(collection, key, <String, Object?>{'key': key, 'value': value});
       _writes[key] = (_writes[key] ?? 0) + 1;
@@ -129,12 +137,15 @@ final class FileKeyValueStoreProvider implements KeyValueStore {
   @override
   ZfaSignal<Object?> watch(String key) {
     if (_disposed) {
-      throw StateError('FileKeyValueStoreProvider has been disposed');
+      throw const ZfaMisuseError(
+        'FileKeyValueStoreProvider has been disposed',
+        fixHint: 'Stop watching after dispose or open a new provider',
+      );
     }
     final existing = _watchers.remove(key);
     final signal = existing ?? ZfaSignal<Object?>(this, _cache?[key]);
     while (_watchers.length >= _maxWatchers) {
-      _watchers.remove(_watchers.keys.first);
+      _watchers.remove(_watchers.keys.first)?.dispose();
     }
     _watchers[key] = signal;
     if (_cache == null || existing != null) {
@@ -156,7 +167,7 @@ final class FileKeyValueStoreProvider implements KeyValueStore {
   ///
   /// Later reads, writes and hydrations never touch a disposed
   /// signal, and [watch] on a disposed provider throws a
-  /// [StateError].
+  /// [ZfaMisuseError].
   void dispose() {
     _disposed = true;
     for (final signal in _watchers.values) {

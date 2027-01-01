@@ -126,6 +126,13 @@ final class FaultInjectingOutboxStorage implements ZfaOutboxStorage {
     return _faults[op]?.length ?? 0;
   }
 
+  /// Clears every queued fault and resets [calls] and [faultLog] to empty.
+  void resetFaults() {
+    _faults.clear();
+    _calls.clear();
+    _faultLog.clear();
+  }
+
   Future<_ArmedFault?> _take(ZfaOutboxStorageOp op) async {
     _calls.add(op);
     final queue = _faults[op];
@@ -136,6 +143,8 @@ final class FaultInjectingOutboxStorage implements ZfaOutboxStorage {
     }
     if (fault.signal != null) {
       await fault.signal!;
+      _faultLog.add('${op.name}:hang');
+      return null;
     }
     if (fault.torn) {
       _faultLog.add('${op.name}:tornWrite');

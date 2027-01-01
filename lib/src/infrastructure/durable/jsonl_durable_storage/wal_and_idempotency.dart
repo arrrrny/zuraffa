@@ -14,7 +14,7 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
     required String ownerId,
     required int newLeaseExpiresAtMillis,
   }) {
-    return _serialized(() async {
+    return serialized(() async {
       final existing = _idempotency[requestId];
       if (existing == null ||
           existing.status != ZfaIdempotencyStatus.inFlight ||
@@ -31,14 +31,15 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
   }
 
   Future<void> commit(ZfaIdempotencyRecord record) {
-    return _serialized(() async {
-      await _append('idem', 'upsert', record.requestId, record.toWire());
-      _idempotency[record.requestId] = record;
+    return serialized(() async {
+      final committed = record.copyWith(status: ZfaIdempotencyStatus.committed);
+      await _append('idem', 'upsert', record.requestId, committed.toWire());
+      _idempotency[record.requestId] = committed;
     });
   }
 
   Future<void> release(String requestId, {required String ownerId}) {
-    return _serialized(() async {
+    return serialized(() async {
       final existing = _idempotency[requestId];
       if (existing == null ||
           existing.status != ZfaIdempotencyStatus.inFlight ||
@@ -51,13 +52,13 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
   }
 
   Future<int> compactExpired({required int beforeMillis}) {
-    return _serialized(() async {
+    return serialized(() async {
       final doomed = <String>[];
       for (final entry in _idempotency.entries) {
         final record = entry.value;
         if (record.status == ZfaIdempotencyStatus.committed &&
-            record.completedAtMillis != null &&
-            record.completedAtMillis! < beforeMillis) {
+            (record.completedAtMillis == null ||
+                record.completedAtMillis! < beforeMillis)) {
           doomed.add(entry.key);
         }
       }
@@ -70,7 +71,7 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
   }
 
   Future<void> append(ZfaWalRecord record) {
-    return _serialized(() async {
+    return serialized(() async {
       await _append('wal', 'upsert', record.recordId, record.toWire());
       if (record.sequence > _walMaxSequence) {
         _walMaxSequence = record.sequence;
@@ -83,11 +84,22 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
     String recordId, {
     Map<String, Object?>? commitMetadata,
   }) {
-    return _serialized(() async {
+    return serialized(() async {
       final existing = _journal[recordId];
       if (existing == null) return;
       final committed = existing.copyWith(status: ZfaWalStatus.committed);
-      await _append('wal', 'upsert', recordId, committed.toWire());
+      if (commitMetadata == null) {
+        _commitMetadata.remove(recordId);
+        await _append('wal', 'commit', recordId, <String, Object?>{
+          'commitMetadata': null,
+        });
+        _journal[recordId] = committed;
+        return;
+      }
+      await _append('wal', 'commit', recordId, <String, Object?>{
+        'commitMetadata': commitMetadata,
+      });
+      _commitMetadata[recordId] = commitMetadata;
       _journal[recordId] = committed;
     });
   }
@@ -103,7 +115,13 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
   }
 
   Future<void> compactThrough(int sequenceNumber) {
-    return _serialized(() async {
+    return serialized(() async {
+      // Compaction is inclusive through [sequenceNumber] for EVERY record at or
+      // below it, pending included: the shared contract (zuraffa_core's journal
+      // conformance suite, and the SQLite backend which deletes rows without a
+      // status filter) drops all of them. A pending record below the compact point
+      // is superseded by the same id's later commit or is dead, and keeping it would
+      // diverge the JSONL log from the SQL store on the same contract.
       final doomed = _journal.values
           .where((r) => r.sequence <= sequenceNumber)
           .map((r) => r.recordId)
@@ -156,35 +174,40 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
   }
 
   Future<void> _replay() async {
-    final lines = await _readLines();
-    final lastContentIndex = lines.lastIndexWhere(
-      (line) => line.trim().isNotEmpty,
-    );
+    String? pending;
+    int pendingLine = 0;
+    int lineNumber = 0;
     var discardedTornTail = false;
-    for (var index = 0; index < lines.length; index++) {
-      final trimmed = lines[index].trim();
-      if (trimmed.isEmpty) continue;
+
+    void applyLine(String line, int number, bool isLast) {
       Object? decoded;
       try {
-        decoded = jsonDecode(trimmed);
+        decoded = jsonDecode(line.trim());
       } on FormatException {
         // A torn last write: the crash-interrupted tail is discarded, the
         // committed prefix replays exactly.
-        if (index == lastContentIndex) {
+        if (isLast) {
           discardedTornTail = true;
-          continue;
+          return;
         }
         throw AppFailure.storage(
           message:
-              'Corrupt durable record at line ${index + 1} of '
+              'Corrupt durable record at line $number of '
               '${_file.path}: not JSON',
           code: 'storage.corrupt_record',
         );
       }
       if (decoded is! Map<String, Object?>) {
+        // A crash-truncated trailing line that parses as valid JSON (e.g. "123")
+        // is a torn tail, not corruption: discard it and return. A non-Map
+        // before the last content line is still corruption and throws below.
+        if (isLast) {
+          discardedTornTail = true;
+          return;
+        }
         throw AppFailure.storage(
           message:
-              'Corrupt durable record at line ${index + 1} of '
+              'Corrupt durable record at line $number of '
               '${_file.path}: not an envelope object',
           code: 'storage.corrupt_record',
         );
@@ -195,7 +218,7 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
       if (kind is! String || op is! String || id is! String) {
         throw AppFailure.storage(
           message:
-              'Corrupt durable record at line ${index + 1} of '
+              'Corrupt durable record at line $number of '
               '${_file.path}: envelope without kind/op/id',
           code: 'storage.corrupt_record',
         );
@@ -204,7 +227,7 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
       if (wire is! Map<String, Object?>) {
         throw AppFailure.storage(
           message:
-              'Corrupt durable record "$id" at line ${index + 1} of '
+              'Corrupt durable record "$id" at line $number of '
               '${_file.path}: envelope without a wire map',
           code: 'storage.corrupt_record',
         );
@@ -214,12 +237,34 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
       } on Object catch (error) {
         throw AppFailure.storage(
           message:
-              'Corrupt durable record "$id" at line ${index + 1} of '
+              'Corrupt durable record "$id" at line $number of '
               '${_file.path}: $error',
           code: 'storage.corrupt_record',
         );
       }
     }
+
+    try {
+      await for (final line in await _readLines()) {
+        lineNumber++;
+        if (line.trim().isEmpty) continue;
+        if (pending != null) applyLine(pending, pendingLine, false);
+        pending = line;
+        pendingLine = lineNumber;
+      }
+    } on FormatException {
+      // Invalid UTF-8 from the strict decoder (the JSON Parse exceptions are
+      // already converted inside applyLine, so anything reaching here is bytes).
+      throw AppFailure.storage(
+        message:
+            'Corrupt durable record in ${_file.path}: invalid UTF-8 '
+            '--> fix: restore the log or rewrite the store from a known-good '
+            'copy.',
+        code: 'storage.corrupt_record',
+      );
+    }
+    if (pending != null) applyLine(pending, pendingLine, true);
+
     _walMaxSequence = _journal.values.fold<int>(
       0,
       (max, r) => r.sequence > max ? r.sequence : max,
@@ -245,8 +290,19 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
       for (final e in _idempotency.entries) {
         lines.add(_encodeEnvelope('idem', 'upsert', e.key, e.value.toWire()));
       }
+      // Prune metadata for records compaction removed, so a reused id can never
+      // be re-emitted with a stale commit envelope (#2093).
+      _commitMetadata.removeWhere((key, _) => !_journal.containsKey(key));
       for (final e in _journal.entries) {
         lines.add(_encodeEnvelope('wal', 'upsert', e.key, e.value.toWire()));
+        final metadata = _commitMetadata[e.key];
+        if (metadata != null) {
+          lines.add(
+            _encodeEnvelope('wal', 'commit', e.key, <String, Object?>{
+              'commitMetadata': metadata,
+            }),
+          );
+        }
       }
       for (final e in _outbox.entries) {
         lines.add(_encodeEnvelope('out', 'upsert', e.key, e.value.toWire()));
@@ -264,12 +320,22 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
           }),
         );
       }
-      final tmp = File('${_file.path}.tmp');
-      await tmp.writeAsString(
-        lines.join('\n') + (lines.isEmpty ? '' : '\n'),
-        flush: true,
+      final tmp = File(
+        '${_file.path}.$_rewriteIsolateTag.${_rewriteSeq++}.tmp',
       );
-      await tmp.rename(_file.path);
+      try {
+        await tmp.writeAsString(
+          lines.join('\n') + (lines.isEmpty ? '' : '\n'),
+          flush: true,
+        );
+        await tmp.rename(_file.path);
+      } finally {
+        try {
+          if (await tmp.exists()) await tmp.delete();
+        } on FileSystemException {
+          // Cleanup is best effort: never mask the rewrite/rename failure.
+        }
+      }
     } finally {
       _leaveInFlight();
     }

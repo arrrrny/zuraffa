@@ -26,22 +26,28 @@ final class FileFlightRecorderArchive implements ZfaFlightRecorderArchive {
 
   static int _tempSeq = 0;
 
+  static final int _isolateTag = identityHashCode(Object());
+
   @override
   List<ZfaFlightRecord> read() {
     if (!file.existsSync()) return const <ZfaFlightRecord>[];
-    final records = <ZfaFlightRecord>[];
-    for (final line in file.readAsLinesSync()) {
-      if (line.trim().isEmpty) continue;
-      try {
-        final decoded = jsonDecode(line);
-        if (decoded is! Map<String, Object?>) continue;
-        final parsed = ZfaFlightRecord.fromWire(decoded);
-        if (parsed is BoundaryOk<ZfaFlightRecord>) records.add(parsed.value);
-      } on FormatException {
-        continue;
+    try {
+      final records = <ZfaFlightRecord>[];
+      for (final line in file.readAsLinesSync()) {
+        if (line.trim().isEmpty) continue;
+        try {
+          final decoded = jsonDecode(line);
+          if (decoded is! Map<String, Object?>) continue;
+          final parsed = ZfaFlightRecord.fromWire(decoded);
+          if (parsed is BoundaryOk<ZfaFlightRecord>) records.add(parsed.value);
+        } on FormatException {
+          continue;
+        }
       }
+      return records;
+    } on FileSystemException {
+      return const <ZfaFlightRecord>[];
     }
-    return records;
   }
 
   @override
@@ -57,7 +63,9 @@ final class FileFlightRecorderArchive implements ZfaFlightRecorderArchive {
     }
     final content = kept.reversed.join('\n');
     file.parent.createSync(recursive: true);
-    final temp = File('${file.parent.path}/.zfa-$pid-${_tempSeq++}.tmp');
+    final temp = File(
+      '${file.parent.path}/.zfa-$pid-$_isolateTag-${_tempSeq++}.tmp',
+    );
     try {
       temp.writeAsStringSync(content.isEmpty ? '' : '$content\n');
       temp.renameSync(file.path);
@@ -125,9 +133,14 @@ final class ZfaFlightRecorderProvider {
     final stamp = bundle.createdAt.millisecondsSinceEpoch;
     var file = File('${directory.path}/zfa-$stamp.zfa.trace.json');
     var suffix = 1;
-    while (file.existsSync()) {
-      file = File('${directory.path}/zfa-$stamp-$suffix.zfa.trace.json');
-      suffix++;
+    while (true) {
+      try {
+        file.createSync(exclusive: true);
+        break;
+      } on PathExistsException {
+        file = File('${directory.path}/zfa-$stamp-$suffix.zfa.trace.json');
+        suffix++;
+      }
     }
     file.writeAsStringSync(bundle.toTraceJson());
     return file;

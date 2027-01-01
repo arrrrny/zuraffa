@@ -10,15 +10,19 @@ mixin _OutboxPart on _JournalWalPart {
   }
 
   Future<void> upsert(ZfaOutboxEntry entry) {
-    return _serialized(() async {
-      await _append('out', 'upsert', entry.entryId, entry.toWire());
-      final previous = _outbox[entry.entryId];
-      if (previous != null) {
-        _dropOutboxKey(previous);
+    return serialized(() async {
+      final previousRow = _db.select(
+        'SELECT wire FROM durable_outbox WHERE id = ?',
+        <Object?>[entry.entryId],
+      );
+      if (previousRow.isNotEmpty) {
+        final previous = ZfaOutboxEntry.fromWire(
+          _decodeWire(previousRow.first['wire']! as String),
+        ).getOrThrow();
+        dropOutboxKey(previous);
       }
-      _outbox[entry.entryId] = entry;
-      _delivered.remove(entry.entryId);
-      _indexOutboxEntry(entry);
+      await _append('out', 'upsert', entry.entryId, entry.toWire());
+      indexOutboxEntry(entry);
     });
   }
 
@@ -27,14 +31,29 @@ mixin _OutboxPart on _JournalWalPart {
     Map<String, Object?> entityKeyWire,
   ) async {
     final entryId =
-        _entryIdByKey[entityType]?[zfaPrincipalKeyWireDigest(entityKeyWire)];
+        entryIdByKey[entityType]?[zfaPrincipalKeyWireDigest(entityKeyWire)];
     if (entryId == null) return null;
-    return _outbox[entryId];
+    final row = _db.select(
+      'SELECT wire FROM durable_outbox WHERE id = ?',
+      <Object?>[entryId],
+    );
+    if (row.isEmpty) return null;
+    return ZfaOutboxEntry.fromWire(_decodeWire(row.first['wire']! as String))
+        .getOrThrow();
   }
 
   Future<List<ZfaOutboxEntry>> readPending() async {
+    final rows = _db.select(
+      'SELECT wire FROM durable_outbox WHERE delivered = 0',
+    );
     final pending =
-        _outbox.values.where((e) => !_delivered.contains(e.entryId)).toList()
+        rows
+            .map(
+              (r) =>
+                  ZfaOutboxEntry.fromWire(_decodeWire(r['wire']! as String))
+                      .getOrThrow(),
+            )
+            .toList()
           ..sort((a, b) {
             final byTime = a.createdAtMillis.compareTo(b.createdAtMillis);
             return byTime != 0 ? byTime : a.entryId.compareTo(b.entryId);
@@ -43,26 +62,42 @@ mixin _OutboxPart on _JournalWalPart {
   }
 
   Future<List<ZfaOutboxEntry>> readDue(int nowMillis, {int? limit}) async {
+    final rows = _db.select(
+      'SELECT wire FROM durable_outbox '
+      'WHERE delivered = 0 '
+      "AND (json_extract(wire, '\$.nextRetryAtMillis') IS NULL "
+      "OR CAST(json_extract(wire, '\$.nextRetryAtMillis') AS INTEGER) <= ?)",
+      <Object?>[nowMillis],
+    );
     final due =
-        _outbox.values.where((e) => !_delivered.contains(e.entryId)).where((e) {
-          final retryAt = e.nextRetryAtMillis;
-          return retryAt == null || retryAt <= nowMillis;
-        }).toList()..sort((a, b) {
-          final byTime = a.createdAtMillis.compareTo(b.createdAtMillis);
-          return byTime != 0 ? byTime : a.entryId.compareTo(b.entryId);
-        });
+        rows
+            .map(
+              (r) =>
+                  ZfaOutboxEntry.fromWire(_decodeWire(r['wire']! as String))
+                      .getOrThrow(),
+            )
+            .toList()
+          ..sort((a, b) {
+            final byTime = a.createdAtMillis.compareTo(b.createdAtMillis);
+            return byTime != 0 ? byTime : a.entryId.compareTo(b.entryId);
+          });
     return List<ZfaOutboxEntry>.unmodifiable(
       limit == null ? due : due.take(limit),
     );
   }
 
   Future<void> markDelivered(String entryId) {
-    return _serialized(() async {
-      final entry = _outbox[entryId];
-      if (entry == null || _delivered.contains(entryId)) return;
+    return serialized(() async {
+      final row = _db.select(
+        'SELECT wire FROM durable_outbox WHERE id = ? AND delivered = 0',
+        <Object?>[entryId],
+      );
+      if (row.isEmpty) return;
+      final entry = ZfaOutboxEntry.fromWire(
+        _decodeWire(row.first['wire']! as String),
+      ).getOrThrow();
       await _append('out', 'deliver', entryId, const <String, Object?>{});
-      _delivered.add(entryId);
-      _dropOutboxKey(entry);
+      dropOutboxKey(entry);
     });
   }
 
@@ -72,37 +107,44 @@ mixin _OutboxPart on _JournalWalPart {
     required int nextRetryAtMillis,
     required String lastError,
   }) {
-    return _serialized(() async {
+    return serialized(() async {
       for (final entryId in entryIds) {
-        final entry = _outbox[entryId];
-        if (entry == null || _delivered.contains(entryId)) continue;
+        final row = _db.select(
+          'SELECT wire FROM durable_outbox WHERE id = ? AND delivered = 0',
+          <Object?>[entryId],
+        );
+        if (row.isEmpty) continue;
+        final entry = ZfaOutboxEntry.fromWire(
+          _decodeWire(row.first['wire']! as String),
+        ).getOrThrow();
         final stamped = entry.copyWith(
           attemptCount: entry.attemptCount + attemptDelta,
           nextRetryAtMillis: nextRetryAtMillis,
           lastError: lastError,
         );
         await _append('out', 'upsert', entryId, stamped.toWire());
-        _outbox[entryId] = stamped;
       }
     });
   }
 
   Future<void> compactDelivered() {
-    return _serialized(() async {
-      final removed = <String, ZfaOutboxEntry>{
-        for (final id in _delivered) id: ?_outbox[id],
-      };
-      _outbox.removeWhere((id, _) => _delivered.contains(id));
-      _delivered.clear();
-      try {
-        await _rewrite();
-      } on Object {
-        // The rewrite is the durable half: a failure restores the in-memory entries
-        // so RAM never claims a compaction the file does not hold.
-        _outbox.addAll(removed);
-        _delivered.addAll(removed.keys);
-        rethrow;
-      }
+    return serialized(() async {
+      // The shared connection is a guest in a host database: a mutation while a
+      // host transaction is open would apply to RAM and be discarded by the host's
+      // rollback, so it is refused (storage.host_transaction) — #782. Every SQLite
+      // mutation body carries this guard; the split emission's outbox part must not
+      // drop it.
+      _requireAutocommit();
+      // SQLite: the outbox `delivered` column is the store, so compaction deletes
+      // the delivered rows directly. There is no `_outbox`/`_delivered` map to
+      // restore; the delete is atomic inside the savepoint, so a rollback leaves
+      // the table intact.
+      final deliveredIds = _db
+          .select('SELECT id FROM durable_outbox WHERE delivered = 1')
+          .map((r) => r['id']! as String)
+          .toList();
+      if (deliveredIds.isEmpty) return;
+      _deleteRowsById('durable_outbox', deliveredIds);
     });
   }
 
@@ -113,7 +155,7 @@ mixin _OutboxPart on _JournalWalPart {
 
   /// Commits [cursor] as the base the next pull advances from, ahead of the call returning.
   Future<void> saveCursor(String cursor) {
-    return _serialized(() async {
+    return serialized(() async {
       await _append('cursor', 'save', _cursorRecordId, <String, Object?>{
         'cursor': cursor,
       });
@@ -123,7 +165,7 @@ mixin _OutboxPart on _JournalWalPart {
 
   /// Clears the stored cursor, so the next pull asks for the whole remote state.
   Future<void> clearCursor() {
-    return _serialized(() async {
+    return serialized(() async {
       await _append(
         'cursor',
         'clear',
@@ -135,190 +177,60 @@ mixin _OutboxPart on _JournalWalPart {
   }
 }
 
-String _checkpointKey(String taskId, int phaseIndex) {
-  return '$taskId|$phaseIndex';
-}
-
-/// Claims the process-wide single-owner fence for [file] and
-/// returns the socket that holds it.
+/// Claims the process-wide single-owner fence for [file] by taking
+/// an exclusive lock on the side-owner database `<file>.lock.owner`,
+/// and returns that open database.
 ///
 /// Refused with `storage.lock_held` when another isolate or
-/// process owns the store; the token of a crashed holder is
-/// reclaimed instead.
-Future<ServerSocket> _acquireOwner(File file) async {
-  final lockFile = File('${file.path}.lock');
-  // The identity of the lock is the file, not the spelling of its path:
-  // File.absolute does not normalize, so './store.db' and 'store.db' would
-  // mint two different token prefixes. One canonical spelling keeps every
-  // claimant, probe and release on the same token.
-  final lockPath = lockFile.absolute.uri.normalizePath().toFilePath();
-  final tokenPrefix = '$lockPath.owner.';
-  for (var attempt = 0; attempt < 8; attempt++) {
-    final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-    // The owner must answer probes: a full backlog would refuse a connect and
-    // make a live claim look dead. The answer carries the lock path, so a probe
-    // can tell a claimant from an unrelated listener that reused the port of a
-    // crashed holder: a bare connect proves a listener, not a claimant.
-    socket.listen(
-      (client) {
-        try {
-          client.write(lockPath);
-        } on Object {
-          // The probe is already gone: there is no answer left to send.
-        }
-        // Drain the inbound side before half-closing: in dart:io an
-        // unsubscribed accepted Socket keeps the VM alive after the probe
-        // disconnects and the ServerSocket closes.
-        client.drain<void>().ignore();
-        // A probe that destroys its socket early fails this close in the
-        // background; ignoring that failure keeps it out of the zone as an
-        // unhandled async error.
-        client.close().ignore();
-      },
-      onError: (Object _) {
-        // A broken accepted connection says nothing about this owner and is
-        // never a reason to abort the claim.
-      },
+/// process owns the store; the OS reclaims the lock when the
+/// holder crashes, so there is no stale token to reclaim.
+Future<Database> _acquireOwner(File file) async {
+  final lockPath = File('${file.path}.lock').absolute.uri
+      .normalizePath()
+      .toFilePath();
+  final ownerPath = '$lockPath.owner';
+  // The owner-DB open is inside the boundary too: an unwritable store
+  // directory makes sqlite3.open fail with a raw SqliteException(14), which
+  // must not leak past the facade — the store refuses to open with the same
+  // typed storage.lock_held as the contention path (#2619).
+  Database owner;
+  try {
+    owner = sqlite3.open(ownerPath);
+  } on Object {
+    throw AppFailure.storage(
+      message:
+          'SqliteDurableStorage.open refused: the single-owner lock is already held for '
+          '$file --> fix: close the current handle before '
+          'opening another.',
+      code: 'storage.lock_held',
     );
-    final token = File('$tokenPrefix${socket.port}');
-    try {
-      await token.create(exclusive: true);
-    } on FileSystemException {
-      // A leftover token already holds this exact port: take another one.
-      await socket.close();
-      continue;
-    }
-    var refused = false;
-    Duration? retryAfter;
-    var acquired = false;
-    try {
-      await for (final entity in File(lockPath).parent.list()) {
-        if (entity is! File) continue;
-        final path = entity.path;
-        if (!path.startsWith(tokenPrefix)) continue;
-        final port = int.tryParse(path.substring(tokenPrefix.length));
-        if (port == null || port == socket.port) continue;
-        if (!await _ownerAnswers(port, lockPath)) {
-          try {
-            await entity.delete();
-          } on FileSystemException {
-            // Another isolate reclaimed it first; the listing is the truth.
-          }
-          continue;
-        }
-        // A live rival. The OLDEST claim wins, so a simultaneous claim resolves
-        // to exactly one owner; an equal timestamp is retried with a fresh
-        // token instead of being decided in one pass.
-        final FileStat rivalStat;
-        try {
-          rivalStat = await entity.stat();
-        } on FileSystemException {
-          // The rival token vanished between list() and stat(): it was
-          // reclaimed, so it is no longer a rival.
-          continue;
-        }
-        // A vanished path stats as notFound with an epoch timestamp, which
-        // would sort as the OLDEST claim: skip it instead of letting a ghost
-        // outrank a live claim.
-        if (rivalStat.type == FileSystemEntityType.notFound) continue;
-        final FileStat claimStat;
-        try {
-          claimStat = await token.stat();
-        } on FileSystemException {
-          // Our own token vanished: this claim was reclaimed, so it is no
-          // longer ours to keep.
-          refused = true;
-          break;
-        }
-        if (claimStat.type == FileSystemEntityType.notFound) {
-          refused = true;
-          break;
-        }
-        final rivalCreated = rivalStat.modified;
-        final claimCreated = claimStat.modified;
-        final age = rivalCreated.compareTo(claimCreated);
-        if (age < 0) {
-          // The rival's claim predates ours: whether it is still scanning or
-          // the owner that already returned, it outranks this attempt.
-          refused = true;
-          break;
-        }
-        if (age == 0) {
-          // One filesystem tick cannot be decided in one pass: the rival may
-          // be mid-scan (both claimants must back off) or the owner that
-          // already returned (only this one must). Retry after a jittered
-          // pause with a fresh token: its later timestamp tells the two
-          // apart on the next scan, where a surviving rival is older.
-          // The pause grows with the attempt: a fixed 3-19 ms jitter can be
-          // shorter than a coarse filesystem mtime tick, repeating the tie
-          // until the attempt budget is exhausted.
-          retryAfter = Duration(
-            milliseconds: (3 + socket.port % 17) * (attempt + 1),
-          );
-          break;
-        }
-      }
-      acquired = !refused && retryAfter == null;
-    } finally {
-      if (!acquired) {
-        // Every path out of the scan releases this claim, so a rival that
-        // vanished mid-scan can never leak the token or the socket.
-        try {
-          await token.delete();
-        } on FileSystemException {
-          // Already gone: nothing to release.
-        }
-        await socket.close();
-      }
-    }
-    if (retryAfter != null) {
-      // Jitter by port: claimants that tied must not retry in lockstep.
-      await Future<void>.delayed(retryAfter);
-      continue;
-    }
-    if (acquired) return socket;
-    break;
   }
-  throw AppFailure.storage(
-    message:
-        'SqliteDurableStorage.open refused: the single-owner lock is already held for '
-        '$file --> fix: close the current handle before '
-        'opening another.',
-    code: 'storage.lock_held',
-  );
+  try {
+    owner.execute('PRAGMA locking_mode = EXCLUSIVE');
+    owner.execute('BEGIN EXCLUSIVE');
+  } on Object {
+    owner.close();
+    throw AppFailure.storage(
+      message:
+          'SqliteDurableStorage.open refused: the single-owner lock is already held for '
+          '$file --> fix: close the current handle before '
+          'opening another.',
+      code: 'storage.lock_held',
+    );
+  }
+  return owner;
 }
 
-Future<bool> _ownerAnswers(int port, String identity) async {
+/// Releases the owner database [owner] taken by
+/// [_acquireOwnerDatabase]: rolls the exclusive transaction back and
+/// disposes the connection, returning the single-owner fence.
+/// [lockFile] is part of the stable signature (it mirrors the JSONL
+/// release, which uses it for the token file); the database fence
+/// needs no file cleanup.
+Future<void> _releaseOwner(File lockFile, Database owner) async {
   try {
-    // Bounded: a stalled listener must never hang open() forever.
-    final probe = await Socket.connect(
-      InternetAddress.loopbackIPv4,
-      port,
-      timeout: const Duration(seconds: 2),
-    );
-    try {
-      final answer = await utf8
-          .decodeStream(probe)
-          .timeout(const Duration(seconds: 2), onTimeout: () => '');
-      return answer == identity;
-    } finally {
-      probe.destroy();
-    }
-  } on SocketException catch (error) {
-    final code = error.osError?.errorCode;
-    // Connection refused is the only failure that proves nobody listens on the
-    // port (111 on Linux, 61 on macOS, 10061 on Windows). Any other failure is
-    // local and transient while the owner may still be alive.
-    return code != 111 && code != 61 && code != 10061;
+    owner.execute('ROLLBACK');
+  } finally {
+    owner.close();
   }
-}
-
-Future<void> _releaseOwner(File lockFile, ServerSocket socket) async {
-  final lockPath = lockFile.absolute.uri.normalizePath().toFilePath();
-  try {
-    await File('$lockPath.owner.${socket.port}').delete();
-  } on FileSystemException {
-    // Already reclaimed: a dead port let the next owner in after a crash.
-  }
-  await socket.close();
 }
