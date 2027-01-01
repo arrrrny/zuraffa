@@ -35,11 +35,15 @@ lib/src/persistence/in_memory_store_datasource.dart 1
 lib/src/persistence/persistent_rows.dart 1
 lib/src/persistence/persistent_store_adapter.dart 1
 lib/src/persistence/sqlite_store_datasource.dart 1
-lib/src/sync/graphql_sync_transport.dart 1
-lib/src/sync/http_json_sync_transport.dart 1
-lib/src/sync/in_memory_sync_transport.dart 1
-lib/src/sync/zfa_sync_coordinator.dart 1
-lib/src/sync/zfa_sync_report.dart 1
 lib/src/testing/fault_injecting_task_storage.dart 1
 lib/src/testing/fault_injecting_outbox_storage.dart 1
 lib/src/data/providers/persisted_session_provider.dart 1
+# #2648 sync axis: census counts (mutation_test against a `true` command).
+# Provisional — same re-measure caveat as above; the gate does not consume
+# weights. These five supersede the provisional weight-1 rows #2656 added for
+# the same paths.
+lib/src/sync/graphql_sync_transport.dart 24
+lib/src/sync/http_json_sync_transport.dart 157
+lib/src/sync/in_memory_sync_transport.dart 19
+lib/src/sync/zfa_sync_coordinator.dart 6
+lib/src/sync/zfa_sync_report.dart 6

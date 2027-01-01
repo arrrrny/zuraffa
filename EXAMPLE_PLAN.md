@@ -2,7 +2,7 @@
 schema_version: 1
 repo: arrrrny/zuraffa
 layout: multi-package
-primary_package: zuraffa@8.0.0-dev.66
+primary_package: zuraffa@8.0.0-dev.72
 generated_from_commit: 6442d822f
 existing_example_status: stub
 packages:
@@ -19,9 +19,9 @@ total_requirements: 10
 ## 1. Package Mission, Ecosystem Role & Repo Rules
 
 - **Mission**: `zuraffa` is the Layer 3 pure-Dart runtime facade generated from `zuraffa_core` by `zuraffa_codegen`. It provides concrete batteries-included adapters (clock, UUID/seeded ID, SHA-256 hash, i18n, session, scheduler, file/memory key-value, SQLite/JSONL durable storage, WAL/SQLite/in-memory store data sources, HTTP/GraphQL/in-memory sync transports, isolate/socket/in-process links, flight recorder archive, isolate compute pool) plus the `zuraffa_testing.dart` fault-injection, refresh-cycle, differential-gate, and X-Ray test harness.
-- **Ecosystem role**: Layer 3 generated facade (`arrrrny/zuraffa#2259`), re-exporting `package:zuraffa_core/durable.dart`, `package:zuraffa_core/runtime.dart`, `package:zuraffa_core/testing.dart` (via `zuraffa_testing.dart`), and 18 core symbols from `package:zorphy_annotation/zorphy_annotation.dart`. Upstream deps: `crypto`, `http`, `sqlite3`, `uuid`, `zorphy_annotation: ^3.11.4`, `zuraffa_core: '>=8.0.0-dev.66 <9.0.0'`. Downstream consumer: `zuraffa_flutter` and every Zuraffa v8 application.
+- **Ecosystem role**: Layer 3 generated facade (`arrrrny/zuraffa#2259`), re-exporting `package:zuraffa_core/durable.dart`, `package:zuraffa_core/runtime.dart`, `package:zuraffa_core/testing.dart` (via `zuraffa_testing.dart`), and 18 core symbols from `package:zorphy_annotation/zorphy_annotation.dart`. Upstream deps: `crypto`, `http`, `sqlite3`, `uuid`, `zorphy_annotation: ^3.11.8`, `zuraffa_core: '>=8.0.0-dev.72 <9.0.0'`. Downstream consumer: `zuraffa_flutter` and every Zuraffa v8 application.
 - **Package & barrel inventory**:
-  - Package: `zuraffa@8.0.0-dev.66` (path `.`, SDK `^3.14.0`, zero CLI executables)
+  - Package: `zuraffa@8.0.0-dev.72` (path `.`, SDK `^3.14.0`, zero CLI executables)
   - Public barrels (2):
     - `lib/zuraffa.dart` (46 primary symbols; re-exports `zuraffa_core/durable.dart`, `zuraffa_core/runtime.dart`, and 18 symbols from `zorphy_annotation`)
     - `lib/zuraffa_testing.dart` (22 primary symbols; re-exports `zuraffa_core/testing.dart`)
@@ -85,7 +85,7 @@ dart run
 - **Public Surface Covered**: `version`, `packageVersion`, `ZfaContainer`, `ZuraffaBootstrap`, `ZfaStartupReport` (+ re-exports from `zuraffa_core/durable.dart`, `zuraffa_core/runtime.dart`, and 18 `zorphy_annotation` symbols)
 - **Scenario to Implement**: Assert `version == packageVersion`, verify re-exported core symbols (`Result`, `AppFailure`, `ZfaStore`, `ZorphyEntity`) are directly visible from `package:zuraffa/zuraffa.dart`, boot `ZuraffaBootstrap.run`, inspect `ZfaStartupReport`, fork a child `ZfaContainer`, and dispose cleanly.
 - **Assertions Required**:
-  - `version` and `packageVersion` match `8.0.0-dev.66`.
+  - `version` and `packageVersion` match `8.0.0-dev.72`.
   - `ZfaContainer.store` before bootstrap throws `ZfaMisuseError`.
   - Child container shadows overridden binding without mutating parent.
 - **Battle-Test Probes (Likely Real Gaps)**:

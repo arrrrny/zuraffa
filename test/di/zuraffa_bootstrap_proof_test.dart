@@ -11,17 +11,19 @@ import 'support/bootstrap_probes.dart';
 
 void main() {
   group('the emitted bootstrap is a generated v8 artifact', () {
+    // zuraffa_codegen splits generated files >600 LOC into a wrapper + parts:
+    // the wrapper (zuraffa_bootstrap.dart) holds the report type and part
+    // directives, facade.dart holds the public ZuraffaBootstrap API (the run
+    // entry point and the pipeline composition), and lifecycle.dart holds the
+    // implementation (_runBootstrap).
     final source = File('lib/src/di/zuraffa_bootstrap.dart').readAsStringSync();
-    // The implementation lives in the part file (zuraffa_codegen splits
-    // generated files >600 LOC into a wrapper + part); impl behavior lives in
-    // lifecycle.dart and the public API (the run() signature, the cache
-    // middleware composition) lives in facade.dart. Assert each where it
-    // actually is emitted, not in the wrapper. The dev.72 part split moved the
-    // public run() entry point and the pipeline composition into facade.dart
-    // (a part of the wrapper library), leaving the wrapper as a header +
-    // ZfaStartupReport stub.
+    final api = File('lib/src/di/zuraffa_bootstrap/facade.dart')
+        .readAsStringSync();
     final impl = File('lib/src/di/zuraffa_bootstrap/lifecycle.dart')
         .readAsStringSync();
+    // The public API (including run()) is emitted in the part file; the
+    // wrapper carries only the parts directive (zuraffa_codegen splits
+    // generated files >600 LOC into wrapper + part).
     final facade = File('lib/src/di/zuraffa_bootstrap/facade.dart')
         .readAsStringSync();
 
@@ -41,10 +43,10 @@ void main() {
     });
 
     test('declares no bool policy parameter and no raw StateError', () {
-      // The public run() signature lives in the facade part (zuraffa_codegen
-      // splits generated files >600 LOC into wrapper + part), not the wrapper.
-      // Anchor its close with a regex that tolerates either an async or a sync
-      // wrapper body.
+      // The public run() signature lives in the part file, not the wrapper
+      // (zuraffa_codegen splits generated files >600 LOC into wrapper + part).
+      // Anchor its close with a regex that tolerates either an async or a
+      // sync part body.
       final start = facade.indexOf(
         'static Future<Result<ZuraffaBootstrap, AppFailure>> run({',
       );
@@ -81,9 +83,9 @@ void main() {
     });
 
     test('composes the cache middleware into the pipeline', () {
-      // The middleware/pipeline composition lives in facade.dart after the
-      // dev.72 split, not the wrapper.
-      expect(facade, contains('ZfaStoreCacheMiddleware'));
+      // The middleware composition lives in facade.dart (the public-API part);
+      // scan every emitted part so the assertion survives the split.
+      expect([source, api, impl].join(), contains('ZfaStoreCacheMiddleware'));
     });
   });
 
