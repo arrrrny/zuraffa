@@ -146,6 +146,31 @@ void main() {
     expect(first.stops, 1);
     expect(second.stops, 1);
 
+    // The complete disposal log, in order: modules start in registration order
+    // and stop in reverse, the sync transport closes after the module stops
+    // and before the adapters, adapters dispose in reverse registration order
+    // each closing its stream first, and the storage lock is released last.
+    // Requiring the full sequence — and every event exactly once — rejects a
+    // skipped transport close, an out-of-order teardown, or a doubled close.
+    expect(log, hasLength(12));
+    expect(
+      log,
+      equals(<String>[
+        'start:first',
+        'start:second',
+        'stop:second',
+        'stop:first',
+        'closeSync',
+        'stream-close:adapterB',
+        'stream-done:adapterB',
+        'dispose:adapterB',
+        'stream-close:adapterA',
+        'stream-done:adapterA',
+        'dispose:adapterA',
+        'closeStorage:reopened',
+      ]),
+    );
+
     // Repeated dispose is a no-op: nothing disposes twice and the storage
     // close override runs only on the first dispose.
     await boot.dispose();

@@ -18,7 +18,7 @@ void main() {
     adapter = InMemoryStoreDataSource<Workout>(store, Workout.descriptor);
   });
 
-  tearDown(() => store.dispose);
+  tearDown(() => store.dispose());
 
   test('put/get/delete/clear enforce defensive copy isolation so mutating '
       'returned object does not mutate store', () async {
