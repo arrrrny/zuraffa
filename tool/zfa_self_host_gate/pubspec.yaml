@@ -111,21 +111,20 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  # Pinned to arrrrny/zuraffa_codegen commit 07501d7082cd8bae8bb2feb495286582fcb3d73e
-  # on branch fix/issue-2724-strong72 (the issue #2724 fix, on top of 5bc06914):
-  # at 5bc06914 the strong-72 emitter still deviated from the committed strict
-  # facade in three spots — _canonicalKeySlot's double-quoted body and doc
-  # rewording, _isLive using _canonicalKeySlot instead of _canonicalJson, and
-  # the #2691 record-based adapter decode instead of the committed simple
-  # closure. 07501d70 corrects all three, so re-emitting the facade at this pin
-  # is byte-identical to the committed lib with no facade drift (verified: full
-  # lib diff empty) and the pin keeps the committed lib byte-identical to the
-  # emitter (see `zfa self-host verify --strict`). A git ref, never a path
-  # override (CI has no sibling checkouts).
+  # Pinned to arrrrny/zuraffa_codegen commit 1c8c2dd8 (tip of the strong
+  # branch fix/issue-2691-strong-72, the #2691 strong emitter). This commit
+  # keeps the strong adapter — the #2691 record-input pool form with the static
+  # _decodePooled/_decodeStrict helpers — and emits the committed strong facade
+  # byte-identically (`zfa self-host verify --strict` green, full lib diff
+  # empty). The earlier pin 07501d70 on fix/issue-2724-strong72 reverted that
+  # adapter to the plain capturing closure, which regresses #2691 and drifts
+  # against the merged strong facade, so it is not used. A git commit ref,
+  # never a branch name or path override (CI has no sibling checkouts; a sha
+  # is fail-closed).
   zuraffa_codegen:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen
-      ref: 07501d7082cd8bae8bb2feb495286582fcb3d73e
+      ref: 1c8c2dd8
   zuraffa_core: 8.0.0-dev.72
 # The facade targets zuraffa_core 8.0.0-dev.72 (its published core), so the
 # gate resolves zuraffa_codegen against that SAME core. #2691: the facade
