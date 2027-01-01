@@ -16,7 +16,10 @@ void main() {
     // generated files >600 LOC into a wrapper + part); impl behavior lives in
     // lifecycle.dart and the public API (the run() signature, the cache
     // middleware composition) lives in facade.dart. Assert each where it
-    // actually is emitted, not in the wrapper.
+    // actually is emitted, not in the wrapper. The dev.72 part split moved the
+    // public run() entry point and the pipeline composition into facade.dart
+    // (a part of the wrapper library), leaving the wrapper as a header +
+    // ZfaStartupReport stub.
     final impl = File('lib/src/di/zuraffa_bootstrap/lifecycle.dart')
         .readAsStringSync();
     final facade = File('lib/src/di/zuraffa_bootstrap/facade.dart')
@@ -51,10 +54,10 @@ void main() {
       expect(close, isNotNull, reason: 'run signature not closed');
       final runSignature = facade.substring(start, start + close!.start);
       expect(runSignature, isNot(contains(RegExp(r'\bbool\b'))));
-      // The split spread the implementation across facade.dart and
-      // lifecycle.dart (the wrapper now holds only types); the
-      // prohibited-error guard must scan ALL THREE generated parts, or a
-      // StateError/UnsupportedError added to any of them would slip past.
+      // The split moved the run entry into facade.dart and the body into
+      // lifecycle.dart; the prohibited-error guard must scan EVERY emitted part,
+      // or a StateError/UnsupportedError added to facade.dart or lifecycle.dart
+      // would slip past.
       expect(source, isNot(contains('StateError')));
       expect(source, isNot(contains('UnsupportedError')));
       expect(facade, isNot(contains('StateError')));
@@ -78,7 +81,8 @@ void main() {
     });
 
     test('composes the cache middleware into the pipeline', () {
-      // The middleware composition lives in the facade part, not the wrapper.
+      // The middleware/pipeline composition lives in facade.dart after the
+      // dev.72 split, not the wrapper.
       expect(facade, contains('ZfaStoreCacheMiddleware'));
     });
   });
