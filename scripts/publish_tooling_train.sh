@@ -33,12 +33,16 @@
 #
 # Usage:
 #   scripts/publish_tooling_train.sh [--dry-run] [--only <stop>…]
-#                                    [--skip-consumers] [--no-commit] [--test]
+#                                    [--only-repo <name>] [--skip-consumers]
+#                                    [--no-commit] [--test]
 #
 #   --dry-run         print the whole plan; change nothing (no publish, no
 #                     edit, no commit, no tag).
 #   --only <stop>…    run only the named stops, in chain order:
 #                     ci, mutation-test, gate, consumers (default: all).
+#   --only-repo <name>  limit the consumer phase to one repo (repeatable via
+#                     comma: --only-repo=a,b). Default: every consumer repo
+#                     found by the fleet-wide scan.
 #   --skip-consumers  publish the chain but leave every consumer manifest
 #                     untouched.
 #   --no-commit       the consumer refresh edits and verifies but leaves the
@@ -65,22 +69,31 @@ RUN_TESTS=0
 SKIP_CONSUMERS=0
 ONLY=""
 ONLY_NEXT=0
+ONLY_REPO=""
+ONLY_REPO_NEXT=0
 for arg in "$@"; do
   case "$arg" in
-    --dry-run) DRY_RUN=1; ONLY_NEXT=0 ;;
-    --no-commit) NO_COMMIT=1; ONLY_NEXT=0 ;;
-    --test) RUN_TESTS=1; ONLY_NEXT=0 ;;
-    --skip-consumers) SKIP_CONSUMERS=1; ONLY_NEXT=0 ;;
-    --only) ONLY_NEXT=1 ;;
-    --only=*)
+    --dry-run) DRY_RUN=1; ONLY_NEXT=0; ONLY_REPO_NEXT=0 ;;
+    --no-commit) NO_COMMIT=1; ONLY_NEXT=0; ONLY_REPO_NEXT=0 ;;
+    --test) RUN_TESTS=1; ONLY_NEXT=0; ONLY_REPO_NEXT=0 ;;
+    --skip-consumers) SKIP_CONSUMERS=1; ONLY_NEXT=0; ONLY_REPO_NEXT=0 ;;
+    --only) ONLY_NEXT=1; ONLY_REPO_NEXT=0 ;;
+    --only-repo) ONLY_REPO_NEXT=1; ONLY_NEXT=0 ;;
+    --only-repo=*)
+      ONLY_REPO_NEXT=0
+      ONLY_REPO="${arg#--only-repo=}"
+      ;;
+    --only=)
       ONLY_NEXT=1
       list="$(printf '%s' "${arg#--only=}" | tr ',' ' ')"
       [ -n "$list" ] && ONLY="${ONLY:+$ONLY }$list"
       ;;
-    -*) ONLY_NEXT=0 ;;
+    -*) ONLY_NEXT=0; ONLY_REPO_NEXT=0 ;;
     *)
       if [ "$ONLY_NEXT" == "1" ]; then
         ONLY="${ONLY:+$ONLY }$arg"
+      elif [ "$ONLY_REPO_NEXT" == "1" ]; then
+        ONLY_REPO="$arg"
       else
         echo -e "${RED}unexpected operand: $arg${NC}" >&2; exit 2
       fi
@@ -219,6 +232,26 @@ refresh_package() {
   fi
 }
 
+# regen_zorphy <pkgdir> — regenerate the package's *.zorphy.dart classes so
+# they match the resolved zorphy version (publish-prep regen). Requires a
+# build.yaml (the zorphy builder is configured there). build_runner is
+# idempotent — up-to-date outputs are skipped. Fail-closed: a failed regen
+# means the publish prep is incomplete, so the train stops.
+regen_zorphy() {
+  local pkgdir="$1"
+  if [ ! -f "$pkgdir/build.yaml" ]; then
+    warn "no build.yaml in $pkgdir — skipping zorphy regen"
+    return 0
+  fi
+  if [ "$DRY_RUN" == "1" ]; then
+    say "  [dry-run] ( cd $pkgdir && dart run build_runner build --delete-conflicting-outputs )"
+    return 0
+  fi
+  ( cd "$pkgdir" && dart run build_runner build --delete-conflicting-outputs >/dev/null 2>&1 ) \
+    || die "build_runner failed in $pkgdir — publish-prep zorphy regen incomplete"
+  ok "zorphy classes regenerated in $pkgdir"
+}
+
 # commit_repo <repo-dir> <message> — commit every change in the repo and push
 # the current branch (consumer refresh lands as one chore commit per repo).
 # Idempotent: a clean tree (a re-run after a partial failure) skips instead of
@@ -269,46 +302,78 @@ want_stop mutation-test && run_stop mutation-test "$MT_DIR" zuraffa_mutation_tes
 want_stop gate && run_stop gate "$GATE_DIR" zuraffa_mutation_gate
 
 # ── the consumers ────────────────────────────────────────────────────────────
+# Data-driven fleet-wide scan: every pubspec under ~/Developer that pins a
+# tooling package OR zorphy is a consumer — no hardcoded repo list. Each
+# consumer repo is re-pinned (tooling pins), pub-get + analyze-refreshed
+# (packages with a tooling or zorphy dep), and — when a package uses zorphy
+# with a build.yaml — its *.zorphy.dart classes are REGENERATED on the
+# publish prep (build_runner is idempotent: up-to-date outputs are skipped),
+# so a zorphy version bump automatically regenerates the classes in every
+# consumer repo. One chore commit per repo (git add -A stages regenerated
+# classes too).
 if want_stop consumers && [ "$SKIP_CONSUMERS" != "1" ]; then
   CI_VER="$(pkg_version "$CI_DIR")"
   MT_VER="$(pkg_version "$MT_DIR")"
   GATE_VER="$(pkg_version "$GATE_DIR")"
-  step "consumers: re-pin to zuraffa_ci ^$CI_VER / zuraffa_mutation_test ^$MT_VER / zuraffa_mutation_gate ^$GATE_VER"
+  step "consumers: fleet-wide scan for tooling pins + zorphy consumers (ci ^$CI_VER / mutation_test ^$MT_VER / gate ^$GATE_VER)"
 
-  # zuraffa_ci's own dev pins (they can only move after gate + mutation_test
-  # are live — the cycle this script exists to break).
-  step "zuraffa_ci dev pins"
-  repin "$CI_DIR/pubspec.yaml" zuraffa_mutation_test "$MT_VER"
-  repin "$CI_DIR/pubspec.yaml" zuraffa_mutation_gate "$GATE_VER"
-  refresh_package "$CI_DIR"
-  commit_repo "$CI_DIR" "chore(deps): follow the tooling train (zuraffa_mutation_test ^$MT_VER, zuraffa_mutation_gate ^$GATE_VER)"
+  # Unique consumer repos: top-level dirs under DEV_ROOT whose pubspecs pin a
+  # tooling package or zorphy. grep -l lists only manifests WITH such a pin.
+  repos="$(
+    find "$DEV_ROOT" -maxdepth 4 -name pubspec.yaml \
+      -not -path '*/.dart_tool/*' -not -path '*/clones/*' -not -path '*/build/*' \
+      -exec grep -lE '^  (zuraffa_(ci|mutation_test|mutation_gate)|zorphy|zorphy_annotation): ' {} + 2>/dev/null \
+    | while IFS= read -r p; do echo "${p#"$DEV_ROOT"/}" | cut -d/ -f1; done | sort -u || true
+  )"
+  [ -n "$repos" ] || die "consumer scan found no tooling/zorphy pins under $DEV_ROOT"
 
-  # the zorphy monorepo: one repo, four manifests, one commit.
-  step "zorphy monorepo manifests"
-  repin "$ZORPHY_DIR/pubspec.yaml" zuraffa_ci "$CI_VER"
-  repin "$ZORPHY_DIR/pubspec.yaml" zuraffa_mutation_test "$MT_VER"
-  repin "$ZORPHY_DIR/zorphy/pubspec.yaml" zuraffa_mutation_test "$MT_VER"
-  repin "$ZORPHY_DIR/zorphy/pubspec.yaml" zuraffa_mutation_gate "$GATE_VER"
-  repin "$ZORPHY_DIR/zorphy_annotation/pubspec.yaml" zuraffa_ci "$CI_VER"
-  repin "$ZORPHY_DIR/zorphy_migrator/pubspec.yaml" zuraffa_mutation_test "$MT_VER"
-  repin "$ZORPHY_DIR/zorphy_migrator/pubspec.yaml" zuraffa_mutation_gate "$GATE_VER"
-  refresh_package "$ZORPHY_DIR"
-  refresh_package "$ZORPHY_DIR/zorphy"
-  refresh_package "$ZORPHY_DIR/zorphy_annotation"
-  refresh_package "$ZORPHY_DIR/zorphy_migrator"
-  commit_repo "$ZORPHY_DIR" "chore(deps): follow the tooling train (zuraffa_ci ^$CI_VER, zuraffa_mutation_test ^$MT_VER, zuraffa_mutation_gate ^$GATE_VER)"
+  if [ -n "$ONLY_REPO" ]; then
+    ONLY_REPO="${ONLY_REPO//,/ }"
+    wanted=" $ONLY_REPO "
+    repos="$(for r in $repos; do case "$wanted" in *" $r "*) echo "$r" ;; esac; done || true)"
+  fi
 
-  # the kernel and codegen consume the same tooling chain; same pins, same
-  # refresh. More fleet consumers can be added here in the same shape.
-  for consumer in zuraffa_core zuraffa_codegen; do
-    cdir="$DEV_ROOT/$consumer"
-    [ -d "$cdir" ] || die "missing consumer repo: $cdir"
-    step "$consumer manifests"
-    repin "$cdir/pubspec.yaml" zuraffa_ci "$CI_VER"
-    repin "$cdir/pubspec.yaml" zuraffa_mutation_test "$MT_VER"
-    repin "$cdir/pubspec.yaml" zuraffa_mutation_gate "$GATE_VER"
-    refresh_package "$cdir"
-    commit_repo "$cdir" "chore(deps): follow the tooling train (zuraffa_ci ^$CI_VER, zuraffa_mutation_test ^$MT_VER, zuraffa_mutation_gate ^$GATE_VER)"
+  for repo in $repos; do
+    rdir="$DEV_ROOT/$repo"
+    branch="$(git -C "$rdir" branch --show-current 2>/dev/null || true)"
+    if [ "$branch" != "master" ]; then
+      warn "skipping $repo (on '${branch:-not a git repo}') — in-flight work is never repinned"
+      continue
+    fi
+    step "$repo manifests"
+    # Process substitution (not a pipe) so die/exit inside the loop is
+    # fail-closed — a piped while loop runs in a subshell and would swallow it.
+    while IFS= read -r pubspec; do
+      pkgdir="$(dirname "$pubspec")"
+      has_tooling=0
+      has_zorphy=0
+      for pkg in zuraffa_ci zuraffa_mutation_test zuraffa_mutation_gate; do
+        case "$pkg" in
+          zuraffa_ci) ver="$CI_VER" ;;
+          zuraffa_mutation_test) ver="$MT_VER" ;;
+          zuraffa_mutation_gate) ver="$GATE_VER" ;;
+        esac
+        if grep -qE "^  $pkg: " "$pubspec"; then
+          repin "$pubspec" "$pkg" "$ver"
+          has_tooling=1
+        fi
+      done
+      if grep -qE '^  zorphy(_annotation)?: ' "$pubspec"; then
+        has_zorphy=1
+      fi
+      # Refresh only packages that actually consume something being trained;
+      # unrelated packages keep their lockfiles untouched.
+      if [ "$has_tooling" == "1" ] || [ "$has_zorphy" == "1" ]; then
+        refresh_package "$pkgdir"
+      fi
+      # Publish-prep zorphy regen: a zorphy consumer with a build.yaml gets
+      # its classes regenerated against the resolved zorphy version.
+      if [ "$has_zorphy" == "1" ]; then
+        regen_zorphy "$pkgdir"
+      fi
+    done < <(find "$rdir" -maxdepth 3 -name pubspec.yaml \
+      -not -path '*/.dart_tool/*' -not -path '*/build/*' 2>/dev/null)
+    commit_repo "$rdir" "chore(deps): tooling train consumer refresh + zorphy class regen"
   done
 fi
 
