@@ -57,6 +57,69 @@ Map<String, int> weightsTable(String text) {
   return table;
 }
 
+// --- issue #2656: the enumerated production surface ------------------
+
+/// The four scope directories the issue #2656 additions name.
+const List<String> _scopeDirs = [
+  'lib/src/persistence',
+  'lib/src/di',
+  'lib/src/sync',
+  'lib/src/infrastructure/durable',
+];
+
+/// The eight core runtime files the issue #2656 lists by path.
+const List<String> _coreRuntimeFiles = [
+  'lib/src/sync/http_json_sync_transport.dart',
+  'lib/src/persistence/persistent_store_adapter.dart',
+  'lib/src/di/zuraffa_bootstrap.dart',
+  'lib/src/persistence/persistent_rows.dart',
+  'lib/src/testing/fault_injecting_task_storage.dart',
+  'lib/src/testing/fault_injecting_outbox_storage.dart',
+  'lib/src/persistence/in_memory_store_datasource.dart',
+  'lib/src/data/providers/persisted_session_provider.dart',
+];
+
+/// A barrel-only file re-exports without implementing: after stripping
+/// comments and directives, nothing but directives remains. The issue's
+/// non-goal excludes barrel-only exports from the scope, so they must not
+/// enter the census.
+bool _isBarrelOnly(String path) {
+  final src = File('$_root/$path').readAsStringSync();
+  final stripped = src
+      .replaceAll(RegExp(r'/\*.*?\*/', dotAll: true), '')
+      .replaceAll(RegExp(r'//[^\n]*'), '');
+  return stripped.split('\n').every((line) {
+    final t = line.trim();
+    return t.isEmpty ||
+        t.startsWith('import ') ||
+        t.startsWith('export ') ||
+        t.startsWith('part ') ||
+        t.startsWith('part of');
+  });
+}
+
+/// Every non-barrel Dart file under [dirs], repo-relative.
+Set<String> _nonBarrelUnder(List<String> dirs) {
+  final files = <String>{};
+  for (final dir in dirs) {
+    final root = Directory('$_root/$dir');
+    if (!root.existsSync()) continue;
+    for (final entity in root.listSync(recursive: true)) {
+      if (entity is! File || !entity.path.endsWith('.dart')) continue;
+      final rel = entity.path.substring('$_root/'.length);
+      if (!_isBarrelOnly(rel)) files.add(rel);
+    }
+  }
+  return files;
+}
+
+/// The issue #2656 enumerated production surface: every non-barrel file
+/// under the four scope dirs plus the eight core runtime files.
+Set<String> _enumeratedSurface() => {
+  ..._nonBarrelUnder(_scopeDirs),
+  ..._coreRuntimeFiles,
+};
+
 void main() {
   final String scope = _read('mutation-scope.xml');
   final Set<String> targets = scopeTargets(scope);
@@ -109,6 +172,55 @@ void main() {
           reason: '${entry.key} has a stale or zero count: ${entry.value}',
         );
       }
+    });
+  });
+
+  group('issue #2656: the enumerated production surface is guarded', () {
+    test('every non-barrel file under the four scope dirs is in the scope', () {
+      final unscoped = _nonBarrelUnder(
+        _scopeDirs,
+      ).where((path) => !targets.contains(path)).toList()..sort();
+      expect(
+        unscoped,
+        isEmpty,
+        reason:
+            'non-barrel scope files missing from mutation-scope.xml: '
+            '$unscoped',
+      );
+    });
+
+    test('every listed core runtime file is in the scope', () {
+      final missing =
+          _coreRuntimeFiles.where((path) => !targets.contains(path)).toList()
+            ..sort();
+      expect(
+        missing,
+        isEmpty,
+        reason: 'core runtime files missing from mutation-scope.xml: $missing',
+      );
+    });
+
+    test('every enumerated surface path exists on disk', () {
+      final missing =
+          _enumeratedSurface().where((path) => !_exists(path)).toList()..sort();
+      expect(
+        missing,
+        isEmpty,
+        reason: 'enumerated surface paths missing from disk: $missing',
+      );
+    });
+
+    test('guarded ratio over the enumerated surface is >= 0.70', () {
+      final surface = _enumeratedSurface();
+      final guarded = surface.where(targets.contains).length;
+      final ratio = guarded / surface.length;
+      expect(
+        ratio,
+        greaterThanOrEqualTo(0.70),
+        reason:
+            'guarded ${guarded}/${surface.length} '
+            '${(ratio * 100).toStringAsFixed(1)}% < 70%',
+      );
     });
   });
 }

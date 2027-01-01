@@ -106,4 +106,66 @@ void main() {
       expect(patches.keys, <String>['new']);
     });
   });
+
+  group('InMemorySyncTransport cursor validation and history', () {
+    test('an out-of-range or malformed cursor is rejected with the documented message', () async {
+      final transport = InMemorySyncTransport<Workout, String>();
+      await transport.push(<String, ZorphyPatch<Workout>>{
+        'w1': WorkoutPatch().withId('a'),
+      }, idempotencyKey: 'b1');
+
+      for (final cursor in <String>['v999', 'v-1', 'vXX']) {
+        final result = await transport.remotePatches(cursor: cursor);
+        final failure =
+            (result as Err<ZfaSyncPull<Workout, String>, AppFailure>).failure;
+        expect(
+          failure.message,
+          'the in-memory remote no longer holds $cursor',
+          reason: 'cursor $cursor',
+        );
+      }
+    });
+
+    test(
+      'a valid cursor within history returns the delta and is accepted',
+      () async {
+        final transport = InMemorySyncTransport<Workout, String>();
+        await transport.push(<String, ZorphyPatch<Workout>>{
+          'w1': WorkoutPatch().withId('a'),
+        }, idempotencyKey: 'b1');
+        await transport.push(<String, ZorphyPatch<Workout>>{
+          'w2': WorkoutPatch().withId('b'),
+        }, idempotencyKey: 'b2');
+
+        final ok = (await transport.remotePatches(
+          cursor: 'v0',
+        )) as Ok<ZfaSyncPull<Workout, String>, AppFailure>;
+        expect(ok.value.patches.keys, <String>['w1', 'w2']);
+      },
+    );
+
+    test('a push lands in the remote so a full pull sees it', () async {
+      final transport = InMemorySyncTransport<Workout, String>();
+      await transport.push(<String, ZorphyPatch<Workout>>{
+        'w1': WorkoutPatch().withId('a'),
+      }, idempotencyKey: 'b1');
+
+      final ok =
+          (await transport.remotePatches())
+              as Ok<ZfaSyncPull<Workout, String>, AppFailure>;
+      expect(ok.value.patches.keys, <String>['w1']);
+    });
+
+    test('a seed lands in the history so a delta from v0 sees it', () async {
+      final transport = InMemorySyncTransport<Workout, String>();
+      transport.seed(<String, ZorphyPatch<Workout>>{
+        'w1': WorkoutPatch().withId('s'),
+      });
+
+      final ok = (await transport.remotePatches(
+        cursor: 'v0',
+      )) as Ok<ZfaSyncPull<Workout, String>, AppFailure>;
+      expect(ok.value.patches.keys, <String>['w1']);
+    });
+  });
 }

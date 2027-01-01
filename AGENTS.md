@@ -165,7 +165,7 @@ remember from an older guide.
 dart pub get --no-example                 # resolve (pubspec.lock is committed)
 dart format lib test
 dart analyze lib test                    # or the paths you touched
-dart run tools/run_fast_suite.dart <test file or dir>   # serial fast tier; owns the cap
+dart run tools/run_fast_suite.dart <test file or dir>   # bounded-parallel fast tier (cap 2); owns the cap
 ./scripts/local_ci.sh                    # the repository's real gate
 scripts/zfa <command>                    # the zfa CLI (compiled, no JIT)
 ```
@@ -173,14 +173,16 @@ scripts/zfa <command>                    # the zfa CLI (compiled, no JIT)
 - Run a slice, not the whole suite, unless you are the merge task. Derive the
   slice from your diff: the `test/**` mirror of every changed `lib/**` file,
   plus the test files that name the changed symbols.
-- The fast tier is SERIAL in this repo: `tools/run_fast_suite.dart` pins
-  `-j 1` and refuses a parallel request (package:test lets a CLI `-j` override
-  the configured concurrency SILENTLY). 15+ fast-lane suites still read the
-  process-global `Directory.current`, so `-j 2` reintroduces cross-suite CWD
-  contamination (#1994/#2221). Do NOT pass `-j 2` to `dart test` here. This
+- The fast tier runs bounded PARALLEL at `-j 2` in this repo:
+  `tools/run_fast_suite.dart` defaults to the fleet cap and refuses a
+  parallel request above the bound — run the fast tier through the tool,
+  since `dart test` takes a CLI `-j` override silently and would bypass its
+  cap. #2659 removed the last process-global `Directory.current` writers, so
+  the parallel default is safe (the #1994/#2221 serial revert is superseded
+  for the default); `--serial` (`-j 1`) remains the debugging lane. This
   bullet takes precedence over the fleet `test-concurrency` block below: its
-  `dart test -j 2` example is the fleet-wide default, and this repo's fast
-  tier is serial.
+  `dart test -j 2` example is the fleet-wide default, and this repo's
+  sanctioned fast tier is the tool, which pins and caps the concurrency.
 - `dart analyze` at the repo root also reports pre-existing issues in
   `specs/**/tdd/red_repro.dart` (a spec red-repro artifact) and in dead
   `scripts/` helpers. They are outside this package's surface: do not "fix"
@@ -200,6 +202,35 @@ scripts/zfa <command>                    # the zfa CLI (compiled, no JIT)
 - The five framework repositories release as ONE train:
   `release-train.json` declares the stops and `scripts/release_train.sh`
   sequences them (see `docs/release-train.md`).
+
+## API golden regeneration after a dev-train reorganization
+
+`api.txt` and `api_deps.txt` are generated golden files
+(`scripts/check_api.sh`, resolver `package:api_summary` in
+`tool/api_summary_gate`). They record the resolved public surface **including
+dependency file paths and their resolved versions**, so a caret consumer that
+adopts a new dev train must regenerate them in the same change — a golden that
+still names a pre-reorganization path reds the gate:
+
+```
+# reproduce: resolve the caret to the new dev train, then check the stale golden
+rm -f pubspec.lock && dart pub get      # adopts the newest dev in the range
+bash scripts/check_api.sh               # red: golden predates the reorganization
+# fix: regenerate and commit the golden with the dependency bump
+bash scripts/check_api.sh --write
+```
+
+Observed on `zuraffa_core` 8.0.0-dev.75: `ZfaWatch` moved from
+`zfa_type_registry.dart` to `zfa_watch.dart`, and signatures changed
+(`zfaCanonicalJson` gained an optional `maxDepth`, `tryCompareAppVersions`
+became nullable), so a dev.72-named golden reds against dev.75. The facade
+itself stays on its locked dev.72 and must NOT adopt dev.75 until the core
+durable-task regressions on dev.75 (kill/resume/at-least-once-publish) are
+fixed — `dart test` on dev.75 reds 4 durable-task tests for that reason,
+independent of the api golden (see #2715). The guard
+`test/release/issue_2715_api_golden_current_test.dart` enforces the invariant
+that `api.txt` records the locked dependency version, so a stale golden fails
+fast instead of drifting.
 
 ## Generation contract: the v8 Zorphy-first workflow
 

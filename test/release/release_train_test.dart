@@ -572,7 +572,31 @@ void main() {
         contains('lockstep_release_gate.sh'),
         contains('--gate parity'),
         contains('--version \${VERSION}'),
+        contains('update_fleet.sh'),
+        contains('\${VERSION}'),
+        contains('--check'),
+        contains('ZURAFFA_DEV_ROOT="\${DEV_ROOT}"'),
       ),
+    );
+
+    // The fleet command must carry the published version itself: the parity
+    // command's ${VERSION} must not satisfy this assertion (finding on #2702).
+    final finalGate = manifest['final'] as String;
+    final fleetStart = finalGate.indexOf('update_fleet.sh');
+    expect(
+      fleetStart,
+      greaterThanOrEqualTo(0),
+      reason: 'final gate must invoke update_fleet.sh',
+    );
+    expect(
+      finalGate.substring(fleetStart),
+      contains('\${VERSION}'),
+      reason: 'update_fleet.sh must receive the published \${VERSION}',
+    );
+    expect(
+      finalGate.substring(fleetStart),
+      contains('--check'),
+      reason: 'update_fleet.sh must run in --check mode',
     );
   });
 
@@ -594,4 +618,120 @@ void main() {
     expect(result.stderr, contains('did not appear'));
     expect(result.stderr, isNot(contains('Traceback')));
   });
+
+  /// Hermetic train fixture: a relative dev-root (`siblings` under [work]) with
+  /// the three standard stop checkouts, and a manifest whose final gate is
+  /// [finalGate] (writing to $GATE_LOG). The gate log is separate from the
+  /// stops' log so an assertion is not confounded by stop release lines.
+  Future<ProcessResult> runTrainFixture(
+    Directory work, {
+    required String finalGate,
+    required List<String> extraArgs,
+    Map<String, String> extraEnv = const {},
+  }) async {
+    final siblings = Directory('${work.path}/siblings')..createSync();
+    for (final repo in ['zuraffa_core', 'zuraffa_codegen', 'zuraffa']) {
+      Directory('${siblings.path}/$repo').createSync();
+      File('${siblings.path}/$repo/pubspec.yaml')
+          .writeAsStringSync('name: $repo\nversion: $version\n');
+    }
+    final manifest = File('${work.path}/release-train.json');
+    manifest.writeAsStringSync(
+      const JsonEncoder.withIndent('  ').convert({
+        'line': '8.0.0-dev',
+        'final': finalGate,
+        'stops': [
+          for (final repo in ['zuraffa_core', 'zuraffa_codegen', 'zuraffa'])
+            {
+              'repo': repo,
+              'package': repo,
+              'dir': '\${DEV_ROOT}/$repo',
+              'release': 'printf "%s\\n" $repo >> "\$TRAIN_LOG"',
+            },
+        ],
+      }),
+    );
+    File('${work.path}/train.log').writeAsStringSync('');
+    File('${work.path}/gate.log').writeAsStringSync('');
+    return Process.run(
+      'bash',
+      [
+        '${Directory.current.path}/scripts/release_train.sh',
+        '--manifest',
+        manifest.path,
+        ...extraArgs,
+      ],
+      workingDirectory: work.path,
+      environment: {
+        'PATH': Platform.environment['PATH'] ?? '/usr/local/bin:/usr/bin:/bin',
+        'HOME': work.path,
+        'TRAIN_LOG': '${work.path}/train.log',
+        'GATE_LOG': '${work.path}/gate.log',
+        'POLL_SECONDS': '0',
+        ...extraEnv,
+      },
+    );
+  }
+
+  test('D: a relative --dev-root is absolutized before the manifest and the final gate', () async {
+    final work = Directory(
+      Directory.systemTemp
+          .createTempSync('release-train-devroot-')
+          .resolveSymbolicLinksSync(),
+    );
+    addTearDown(() => work.deleteSync(recursive: true));
+
+    final result = await runTrainFixture(
+      work,
+      finalGate: 'printf "%s" "\${DEV_ROOT}" >> "\$GATE_LOG"',
+      extraArgs: ['--version', version, '--dev-root', 'siblings', '--no-wait'],
+    );
+
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+    final gateLines = File('${work.path}/gate.log').readAsLinesSync();
+    expect(
+      gateLines,
+      contains('${work.path}/siblings'),
+      reason:
+          'the final gate must receive the absolutized dev-root, not the '
+          'relative "siblings" (it would look in a different directory than '
+          'the one just released): $gateLines',
+    );
+  });
+
+  test(
+    'A: the final gate receives the selected stops as required checkouts',
+    () async {
+      final work = Directory(
+        Directory.systemTemp
+            .createTempSync('release-train-required-')
+            .resolveSymbolicLinksSync(),
+      );
+      addTearDown(() => work.deleteSync(recursive: true));
+
+      final result = await runTrainFixture(
+        work,
+        finalGate: 'printf "%s" "\$ZURAFFA_FLEET_REQUIRED" >> "\$GATE_LOG"',
+        extraArgs: [
+          '--version',
+          version,
+          '--dev-root',
+          '${work.path}/siblings',
+          '--no-wait',
+        ],
+      );
+
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+      final joined = File('${work.path}/gate.log').readAsStringSync();
+      for (final repo in ['zuraffa_core', 'zuraffa_codegen', 'zuraffa']) {
+        expect(
+          joined,
+          contains(repo),
+          reason:
+              'the final gate must receive $repo as a required checkout: '
+              '${File('${work.path}/gate.log').readAsStringSync()}',
+        );
+      }
+    },
+  );
 }

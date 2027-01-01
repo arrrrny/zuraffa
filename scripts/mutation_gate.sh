@@ -61,6 +61,10 @@ SHARD_I=-1
 SHARD_N=0
 EMIT_SHARD=""
 EMIT_OUT=""
+# Per-run bound for the emitted shard manifests' <command> timeouts, in
+# seconds. Empty = leave each manifest's own timeout value untouched. Set by
+# --command-timeout or by the package-level MUTATION_COMMAND_TIMEOUT.
+COMMAND_TIMEOUT="${MUTATION_COMMAND_TIMEOUT:-}"
 
 # Parses "<i>/<n>" into the global pair; anything else is a hard error.
 parse_shard() {
@@ -140,10 +144,33 @@ while [ $# -gt 0 ]; do
             # Bound each mutant's test command in the manifest this run emits, so a
             # machine sweeping several shards at once does not turn verdicts into
             # timeouts. Falls back to $MUTATION_COMMAND_TIMEOUT in the package.
-            args+=(--command-timeout "$2"); shift 2 ;;
+            # Requires a positive integer; anything else exits 2 (fail closed)
+            # instead of being silently ignored or crashing on an unbound value.
+            if [ $# -lt 2 ]; then
+                echo "mutation_gate: --command-timeout requires a positive integer seconds value" >&2
+                exit 2
+            fi
+            if ! [[ "$2" =~ ^[1-9][0-9]*$ ]]; then
+                echo "mutation_gate: --command-timeout expects a positive integer seconds, got '$2'" >&2
+                exit 2
+            fi
+            COMMAND_TIMEOUT="$2"
+            shift 2
+            ;;
         *) echo "mutation_gate: unknown argument: $1" >&2; exit 2 ;;
     esac
 done
+
+# Validate the resolved bound (flag or environment) once every argument has
+# been parsed and before any manifest is emitted. The flag already carries a
+# validated positive integer and overrides the environment value; a bare
+# environment value is copied verbatim above, so an invalid one (non-integer
+# or XML-sensitive) would otherwise be emitted verbatim into the manifest —
+# breaking the XML or being silently accepted. Empty means no bound (no-op).
+if [ -n "$COMMAND_TIMEOUT" ] && ! [[ "$COMMAND_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
+    echo "mutation_gate: COMMAND_TIMEOUT expects a positive integer seconds, got '$COMMAND_TIMEOUT'" >&2
+    exit 2
+fi
 
 # --list-scope: print the scope's file targets and fail on any entry that names
 # nothing on disk. The test command's paths are checked too: a scope whose
@@ -198,10 +225,15 @@ if [ -n "$EMIT_SHARD" ]; then
         echo "mutation_gate: FAIL — $SCOPE_FILE packs multiple <file> entries on one line; emit needs one entry per line." >&2
         exit 1
     fi
-    GATE_OWNED="$owned" awk '
+    GATE_OWNED="$owned" GATE_TIMEOUT="$COMMAND_TIMEOUT" awk '
         BEGIN {
             n = split(ENVIRON["GATE_OWNED"], arr, "\n")
             for (k = 1; k <= n; k++) if (arr[k] != "") keep[arr[k]] = 1
+        }
+        /<command / && ENVIRON["GATE_TIMEOUT"] != "" {
+            gsub(/timeout="[0-9]*"/, "timeout=\"" ENVIRON["GATE_TIMEOUT"] "\"")
+            print
+            next
         }
         /<file>/ {
             path = $0

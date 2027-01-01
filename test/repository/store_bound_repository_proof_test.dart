@@ -212,57 +212,57 @@ void main() {
       }
     });
 
-    test(
-      'the registration binds the descriptor and hydrates its rows',
-      () async {
-        final dir = await Directory.systemTemp.createTemp(
-          'zuraffa-registration-',
-        );
-        addTearDown(() => dir.delete(recursive: true));
-        final rows = FileWalRows(directoryPath: dir.path);
+    test('the registration binds the descriptor and hydrates its rows', () async {
+      final dir = await Directory.systemTemp.createTemp(
+        'zuraffa-registration-',
+      );
+      addTearDown(() => dir.delete(recursive: true));
+      final rows = FileWalRows(directoryPath: dir.path);
 
-        // Seed one persisted row through a first adapter, so the registration
-        // has something to hydrate into its fresh store.
-        final seed = SqliteStoreDataSource<Listing>(
-          newStore(),
-          Listing.descriptor,
-          rows: rows,
-        );
-        final entity = listing('acme', 'sku-1');
-        await seed.upsert(entity);
-        await seed.dispose();
+      // Seed one persisted row through a first adapter, so the registration
+      // has something to hydrate into its fresh store.
+      final seed = SqliteStoreDataSource<Listing>(
+        newStore(),
+        Listing.descriptor,
+        rows: rows,
+      );
+      final entity = listing('acme', 'sku-1');
+      await seed.upsert(entity);
+      await seed.dispose();
 
-        final container = ZfaContainer(
-          registry: ZfaTypeRegistry(),
-          store: null,
-          outboxStorage: InMemoryOutboxStorage(),
-          reactionBus: ZfaReactionBus(),
-        );
-        final repository = await registerListing(
-          container,
-          rows: rows,
-          outbox: newOutbox(),
-        );
-        addTearDown(repository.dispose);
+      final container = ZfaContainer(
+        registry: ZfaTypeRegistry(),
+        store: null,
+        outboxStorage: InMemoryOutboxStorage(),
+        reactionBus: ZfaReactionBus(),
+      );
+      final repository = await registerListing(
+        container,
+        rows: rows,
+        outbox: newOutbox(),
+      );
+      addTearDown(repository.dispose);
 
-        expect(repository.adapter, isA<SqliteStoreDataSource<Listing>>());
-        expect(container.registry.typeNames, contains('Listing'));
-        expect(
-          container.requireStore().readAll<Listing>(Listing.descriptor),
-          <Listing>[entity],
-        );
+      expect(repository.adapter, isA<SqliteStoreDataSource<Listing>>());
+      expect(container.registry.typeNames, contains('Listing'));
+      expect(
+        container.requireStore().readAll<Listing>(Listing.descriptor),
+        <Listing>[entity],
+      );
 
-        final saved = await repository.save(
-          listing('acme', 'sku-2'),
-          ZfaContext.root(),
-        );
-        expect(saved.isOk, isTrue);
-        expect(
-          container.requireStore().readAll<Listing>(Listing.descriptor),
-          hasLength(2),
-        );
-      },
-    );
+      final saved = await repository.save(
+        listing('acme', 'sku-2'),
+        ZfaContext.root(),
+      );
+      // Exact payload, not a bare isOk: the saved entity must equal the exact
+      // Listing (principal key sellerId/sku + title/price), and the store must
+      // hold exactly two rows (#2661 anti-mask).
+      expect(saved.valueOrNull, listing('acme', 'sku-2'));
+      expect(
+        container.requireStore().readAll<Listing>(Listing.descriptor),
+        hasLength(2),
+      );
+    });
 
     test('the registration throws when its hydrate fails', () async {
       final container = ZfaContainer(
@@ -425,7 +425,7 @@ void main() {
         addTearDown(adapter.dispose);
 
         final seeded = listing('acme', 'sku-seed');
-        expect((await adapter.upsert(seeded)).isOk, isTrue);
+        expect((await adapter.upsert(seeded)).valueOrNull, seeded);
         final seedKey = Listing.descriptor.zfaPrincipalKeyOf(seeded);
 
         // One persistent batch: upsert a new Listing and delete the seeded
@@ -436,7 +436,14 @@ void main() {
           b.upsert<Listing>(Listing.descriptor, listing('acme', 'sku-new'));
           b.delete<Listing>(Listing.descriptor, seedKey);
         });
-        expect(applied.isOk, isTrue, reason: 'batch should commit and flush');
+        // Exact batch payload: both writes applied (upsert + delete), not a
+        // bare isOk (#2661 anti-mask).
+        expect(applied.valueOrNull, isNotNull);
+        expect(
+          applied.valueOrNull!.applied,
+          2,
+          reason: 'batch should commit and flush both writes',
+        );
 
         // Reload from durable rows through a fresh adapter over the same
         // rows and assert both writes landed: the upsert present, the
@@ -566,6 +573,43 @@ void main() {
       );
     });
 
+    test(
+      'a store upsert failure surfaces as a typed StorageFailure, not a throw '
+      '(the negative sibling of a successful save)',
+      () async {
+        // A real file-WAL store whose first durable put fails: the bound store
+        // throws, and the repository must surface that typed failure instead of
+        // masking it as Ok or a raw error (#2661 anti-mask negative sibling).
+        final failingRows = FailingNthRows(failOnPut: 1);
+        final failingAdapter = FileWalStoreDataSource<Listing>(
+          newStore(),
+          Listing.descriptor,
+          rows: failingRows,
+        );
+        addTearDown(failingAdapter.dispose);
+        final failingRepository = StoreListingDataSource(
+          failingAdapter,
+          outbox: newOutbox(),
+        );
+        addTearDown(failingRepository.dispose);
+
+        final result = await failingRepository.save(
+          listing('acme', 'sku-1'),
+          ZfaContext.root(),
+        );
+
+        expect(
+          result.isErr,
+          isTrue,
+          reason: 'the failing store must not answer Ok',
+        );
+        final failure = result.errorOrNull!;
+        expect(failure, isA<StorageFailure>());
+        expect(failure.code, 'store.upsert.unsupported');
+        expect(failure.message, contains('upsert failed'));
+      },
+    );
+
     test('a save of an existing entity enqueues its delta', () async {
       final before = listing('acme', 'sku-1');
       await repository.save(before, ZfaContext.root());
@@ -604,7 +648,7 @@ void main() {
       expect(await failingOutbox.pendingCount, 0);
 
       final retried = await localRepository.save(after, ZfaContext.root());
-      expect(retried.isOk, isTrue);
+      expect(retried.valueOrNull, after);
       expect(await failingOutbox.pendingCount, 1);
       final drain = (await failingOutbox.resolve(
         <Object, ZorphyPatch<Listing>>{},
@@ -732,7 +776,8 @@ void main() {
           Listing.descriptor,
           rows: rows,
         );
-        final write = adapter.upsert(listing('acme', 'sku-1'));
+        final entity = listing('acme', 'sku-1');
+        final write = adapter.upsert(entity);
         await rows.entered;
 
         var settled = false;
@@ -757,7 +802,7 @@ void main() {
         await pumpEventQueue();
         expect(settled, isTrue);
         expect(settleError, isNull);
-        expect((await write).isOk, isTrue);
+        expect((await write).valueOrNull, entity);
       },
     );
 
