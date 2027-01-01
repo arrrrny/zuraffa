@@ -46,11 +46,27 @@
     <file>lib/src/infrastructure/durable/jsonl_durable_storage/task_records.dart</file>
     <file>lib/src/infrastructure/durable/jsonl_durable_storage/wal_and_idempotency.dart</file>
     <file>lib/src/di/zuraffa_bootstrap/lifecycle.dart</file>
+    <!-- #2656: persistence/DI/sync/durable core runtime files — the 8 listed
+         core runtime files plus every non-barrel file under the four scope
+         dirs (barrels excluded per the non-goal). -->
+    <file>lib/src/di/zfa_container.dart</file>
+    <file>lib/src/di/zuraffa_bootstrap.dart</file>
+    <file>lib/src/di/zuraffa_bootstrap/facade.dart</file>
+    <file>lib/src/infrastructure/durable/jsonl_durable_storage.dart</file>
+    <file>lib/src/infrastructure/durable/sqlite_durable_storage.dart</file>
+    <file>lib/src/persistence/file_wal_store_datasource.dart</file>
+    <file>lib/src/persistence/in_memory_store_datasource.dart</file>
+    <file>lib/src/persistence/persistent_rows.dart</file>
+    <file>lib/src/persistence/persistent_store_adapter.dart</file>
+    <file>lib/src/persistence/sqlite_store_datasource.dart</file>
     <file>lib/src/sync/graphql_sync_transport.dart</file>
     <file>lib/src/sync/http_json_sync_transport.dart</file>
     <file>lib/src/sync/in_memory_sync_transport.dart</file>
     <file>lib/src/sync/zfa_sync_coordinator.dart</file>
     <file>lib/src/sync/zfa_sync_report.dart</file>
+    <file>lib/src/testing/fault_injecting_task_storage.dart</file>
+    <file>lib/src/testing/fault_injecting_outbox_storage.dart</file>
+    <file>lib/src/data/providers/persisted_session_provider.dart</file>
   </files>
   <commands>
     <!--
