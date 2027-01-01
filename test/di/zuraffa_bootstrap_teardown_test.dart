@@ -273,27 +273,40 @@ void main() {
     });
 
     test('the emitted field and run() parameter spell Object?', () {
-      final source = File('lib/src/di/zuraffa_bootstrap.dart')
+      // zuraffa_codegen splits generated files >600 LOC into a wrapper + parts:
+      // the wrapper (zuraffa_bootstrap.dart) holds the report type and part
+      // directives, facade.dart holds the public ZuraffaBootstrap API (the
+      // public syncTransport field and the run entry point), and lifecycle.dart
+      // holds the implementation. Read the public-API part for the two
+      // spellings; the dynamic guard still scans every emitted part.
+      final wrapper = File('lib/src/di/zuraffa_bootstrap.dart')
           .readAsStringSync();
-      final fieldLine = source
+      final api = File('lib/src/di/zuraffa_bootstrap/facade.dart')
+          .readAsStringSync();
+      final impl = File('lib/src/di/zuraffa_bootstrap/lifecycle.dart')
+          .readAsStringSync();
+      final fieldLine = api
           .split('\n')
           .firstWhere(
             (line) => line.trimLeft().startsWith('final ZfaSyncTransport<'),
             orElse: () => '',
           );
       expect(fieldLine, contains('ZorphyEntityBase<Object?>, Object?>?'));
-      final start = source.indexOf(
+      final start = api.indexOf(
         'static Future<Result<ZuraffaBootstrap, AppFailure>> run({',
       );
       expect(start, isNonNegative, reason: 'run signature not found');
       final close = RegExp(r'\}\)\s*(?:async\s*)?\{')
-          .firstMatch(source.substring(start));
+          .firstMatch(api.substring(start));
       expect(close, isNotNull, reason: 'run signature not closed');
       expect(
-        source.substring(start, start + close!.start),
+        api.substring(start, start + close!.start),
         contains('ZfaSyncTransport<ZorphyEntityBase<Object?>, Object?>? sync,'),
       );
-      expect(source, isNot(contains('ZorphyEntityBase<dynamic>')));
+      expect(
+        [wrapper, api, impl].join(),
+        isNot(contains('ZorphyEntityBase<dynamic>')),
+      );
     });
   });
 }
