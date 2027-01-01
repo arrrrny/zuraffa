@@ -21,9 +21,9 @@ void main() {
         .readAsStringSync();
     final impl = File('lib/src/di/zuraffa_bootstrap/lifecycle.dart')
         .readAsStringSync();
-    // The dev.72 part split moved the public run() entry point and the pipeline
-    // composition into facade.dart (a part of the wrapper library), leaving the
-    // wrapper as a header + ZfaStartupReport stub.
+    // The public API (including run()) is emitted in the part file; the
+    // wrapper carries only the parts directive (zuraffa_codegen splits
+    // generated files >600 LOC into wrapper + part).
     final facade = File('lib/src/di/zuraffa_bootstrap/facade.dart')
         .readAsStringSync();
 
@@ -43,9 +43,10 @@ void main() {
     });
 
     test('declares no bool policy parameter and no raw StateError', () {
-      // After the dev.72 part split the public run() signature lives in
-      // facade.dart, not the wrapper stub. Anchor its close with a
-      // regex that tolerates either an async or a sync wrapper body.
+      // The public run() signature lives in the part file, not the wrapper
+      // (zuraffa_codegen splits generated files >600 LOC into wrapper + part).
+      // Anchor its close with a regex that tolerates either an async or a
+      // sync part body.
       final start = facade.indexOf(
         'static Future<Result<ZuraffaBootstrap, AppFailure>> run({',
       );
