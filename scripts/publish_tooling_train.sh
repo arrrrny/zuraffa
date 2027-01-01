@@ -315,7 +315,8 @@ if want_stop consumers && [ "$SKIP_CONSUMERS" != "1" ]; then
   CI_VER="$(pkg_version "$CI_DIR")"
   MT_VER="$(pkg_version "$MT_DIR")"
   GATE_VER="$(pkg_version "$GATE_DIR")"
-  step "consumers: fleet-wide scan for tooling pins + zorphy consumers (ci ^$CI_VER / mutation_test ^$MT_VER / gate ^$GATE_VER)"
+  ZORPHY_VER="$(pkg_version "$ZORPHY_DIR/zorphy")"
+  step "consumers: fleet-wide scan for tooling pins + zorphy consumers (ci ^$CI_VER / mutation_test ^$MT_VER / gate ^$GATE_VER / zorphy ^$ZORPHY_VER)"
 
   # Unique consumer repos: top-level dirs under DEV_ROOT whose pubspecs pin a
   # tooling package or zorphy. grep -l lists only manifests WITH such a pin.
@@ -358,9 +359,12 @@ if want_stop consumers && [ "$SKIP_CONSUMERS" != "1" ]; then
           has_tooling=1
         fi
       done
-      if grep -qE '^  zorphy(_annotation)?: ' "$pubspec"; then
-        has_zorphy=1
-      fi
+      for pkg in zorphy zorphy_annotation; do
+        if grep -qE "^  $pkg: " "$pubspec"; then
+          repin "$pubspec" "$pkg" "$ZORPHY_VER"
+          has_zorphy=1
+        fi
+      done
       # Refresh only packages that actually consume something being trained;
       # unrelated packages keep their lockfiles untouched.
       if [ "$has_tooling" == "1" ] || [ "$has_zorphy" == "1" ]; then
