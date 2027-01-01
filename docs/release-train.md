@@ -48,6 +48,11 @@ invocation. `release-train.json` now declares the line in one place and
   `--pub-api`, pub.dev), and the optional `final` whole-line gate that runs
   after the last stop (it names `${VERSION}`, so the parity gate certifies the
   line the train released instead of re-reading a checkout's `pubspec.yaml`).
+  The shipped gate then runs `update_fleet.sh <version> --check` with
+  `ZURAFFA_DEV_ROOT=${DEV_ROOT}`, so fleet carets and package metadata cannot
+  remain outside the line that the train just published. This is a structural
+  check, not a rewrite: consumer repositories adopt the exact latest train
+  through `zci deps latest` or the reusable workflow's `enforce-latest` input.
   A run that recorded a manual stop (`--skip-manual`) skips that gate — the
   line is not certified — and reports `INCOMPLETE` instead of `PASS`;
   `--dry-run` prints the same decision.
