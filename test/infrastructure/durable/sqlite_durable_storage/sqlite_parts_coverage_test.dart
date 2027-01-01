@@ -344,7 +344,9 @@ void main() {
         final idsNow = (await storage.readDue(now))
             .map((e) => e.entryId)
             .toList();
-        expect(idsNow, contains('e1'));
+        // exact: the future-retry entry e2 must not appear; a broken retry
+        // filter that returns it fails this assertion
+        expect(idsNow, <String>['e1']);
         final idsLater = (await storage.readDue(now + 200000))
             .map((e) => e.entryId)
             .toList();
@@ -456,7 +458,7 @@ void main() {
       );
       expect(await storage.load('req1'), isNotNull);
       expect(await storage.load('missing'), isNull);
-      // renew by the owner extends the lease
+      // renew by the owner extends the lease, and the stored record shows it
       expect(
         await storage.renew(
           requestId: 'req1',
@@ -465,11 +467,28 @@ void main() {
         ),
         isTrue,
       );
-      // compactExpired runs and keeps the live record (its exact sweep
-      // criterion is the storage's business; the call covers the path)
+      final renewed = await storage.load('req1');
+      expect(renewed, isNotNull);
+      expect(renewed!.leaseExpiresAtMillis, now + 120000);
+      // compactExpired sweeps committed records older than the cutoff and
+      // keeps every in-flight record — an expired lease does not make one
+      // eligible (req2's lease is long past; it is still inFlight)
+      await storage.commit(
+        rec(
+          'old-committed',
+          'o1',
+          now + 60000,
+          ZfaIdempotencyStatus.committed,
+        ).copyWith(completedAtMillis: now - 5000),
+      );
       final removed = await storage.compactExpired(beforeMillis: now);
-      expect(removed, greaterThanOrEqualTo(0));
-      expect(await storage.load('req1'), isNotNull);
+      expect(removed, 1);
+      expect(await storage.load('old-committed'), isNull);
+      expect(await storage.load('req1'), isNotNull); // renewed inFlight, kept
+      expect(
+        await storage.load('req2'),
+        isNotNull,
+      ); // expired-lease inFlight, kept
       // release drops the in-flight record
       await storage.release('req1', ownerId: 'o1');
       expect(await storage.load('req1'), isNull);

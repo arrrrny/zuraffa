@@ -172,19 +172,27 @@ void main() {
     test(
       'runs the program once per world with the matching storages',
       () async {
-        final seen = <String>[];
-        await gate.runDurable(
-          tasks: <String, ZfaTaskStorage>{
-            'InMemory': InMemoryTaskStorage(),
-            'SQLite': InMemoryTaskStorage(),
+        final expectedTasks = <String, ZfaTaskStorage>{
+          'InMemory': InMemoryTaskStorage(),
+          'SQLite': InMemoryTaskStorage(),
+        };
+        final expectedOutboxes = <String, ZfaOutboxStorage>{
+          'InMemory': InMemoryOutboxStorage(),
+          'SQLite': InMemoryOutboxStorage(),
+        };
+        final calls = <String>[];
+        final verdict = await gate.runDurable(
+          tasks: expectedTasks,
+          outboxes: expectedOutboxes,
+          program: (world, tasks, outboxes) async {
+            calls.add(world);
+            expect(tasks, same(expectedTasks[world]));
+            expect(outboxes, same(expectedOutboxes[world]));
           },
-          outboxes: <String, ZfaOutboxStorage>{
-            'InMemory': InMemoryOutboxStorage(),
-            'SQLite': InMemoryOutboxStorage(),
-          },
-          program: (world, tasks, outboxes) async => seen.add(world),
         );
-        expect(seen, containsAll(<String>['InMemory', 'SQLite']));
+        expect(calls, hasLength(2)); // exactly one invocation per world
+        expect(calls, containsAll(<String>['InMemory', 'SQLite']));
+        expect(verdict, isTrue); // equal, empty stores → parity
       },
     );
   });

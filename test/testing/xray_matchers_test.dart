@@ -4,12 +4,11 @@
 // the helper itself.
 //
 // Note on matchesXrayUiTree: its public signature types the EXPECTED argument
-// as Map<String, Object?>, so the `expected is List` / scalar-expected branches
-// of the private _xrayMatches recursion are not reachable through the public
-// entry; this file exercises every reachable branch (expected is a Map, against
-// a Map/List/scalar actual) and leaves only that one unreachable recursion
-// arm uncovered, which is a property of the published signature, not a gap in
-// these tests.
+// as Map<String, Object?>. Map values may themselves be lists or scalars, so
+// the `expected is List` and scalar arms of the private _xrayMatches recursion
+// ARE reachable through the public entry — a nested list value recurses into
+// the list branch (see the nested-list test below). This file exercises every
+// branch; nothing is unreachable by the published signature.
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart' show AppFailure;
 import 'package:zuraffa/zuraffa_testing.dart';
@@ -299,6 +298,33 @@ void main() {
     test('a scalar actual does not match a Map expected', () {
       expect(matchesXrayUiTree('x', <String, Object?>{'a': 1}), isFalse);
       expect(matchesXrayUiTree(null, <String, Object?>{'a': 1}), isFalse);
+    });
+
+    test('a nested list expected value reaches the list branch', () {
+      final actual = <String, Object?>{
+        'children': <Object?>[
+          <String, Object?>{'name': 'a'},
+          <String, Object?>{'name': 'b'},
+        ],
+      };
+      expect(
+        matchesXrayUiTree(actual, <String, Object?>{
+          'children': <Object?>[
+            <String, Object?>{'name': 'a'},
+            <String, Object?>{'name': 'b'},
+          ],
+        }),
+        isTrue,
+      );
+      // a length mismatch on the nested list is still a mismatch
+      expect(
+        matchesXrayUiTree(actual, <String, Object?>{
+          'children': <Object?>[
+            <String, Object?>{'name': 'a'},
+          ],
+        }),
+        isFalse,
+      );
     });
   });
 }

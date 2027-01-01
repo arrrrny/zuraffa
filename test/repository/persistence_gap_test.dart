@@ -234,9 +234,14 @@ void main() {
         expect(emissions.last, hasLength(1)); // affecting write re-emits
 
         // A write outside the filter leaves the window unchanged: dedupe.
+        final emissionsBefore = emissions.length;
         expect((await adapter.upsert(listing('other', 'sku-9'))).isOk, isTrue);
         await settle();
-        expect(emissions.last, hasLength(1)); // unchanged window not re-emitted
+        expect(
+          emissions.length,
+          emissionsBefore,
+        ); // no duplicate snapshot emitted
+        expect(emissions.last, hasLength(1)); // window content unchanged
       },
     );
 
@@ -260,9 +265,14 @@ void main() {
       await settle();
       expect(emissions.last, hasLength(1));
 
+      final emissionsBefore = emissions.length;
       expect((await adapter.upsert(listing('other', 'sku-9'))).isOk, isTrue);
       await settle();
-      expect(emissions.last, hasLength(1)); // dedupe
+      expect(
+        emissions.length,
+        emissionsBefore,
+      ); // dedupe: no duplicate snapshot emitted
+      expect(emissions.last, hasLength(1)); // window content unchanged
     });
   });
 
