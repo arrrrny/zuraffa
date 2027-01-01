@@ -212,60 +212,57 @@ void main() {
       }
     });
 
-    test(
-      'the registration binds the descriptor and hydrates its rows',
-      () async {
-        final dir = await Directory.systemTemp.createTemp(
-          'zuraffa-registration-',
-        );
-        addTearDown(() => dir.delete(recursive: true));
-        final rows = FileWalRows(directoryPath: dir.path);
+    test('the registration binds the descriptor and hydrates its rows', () async {
+      final dir = await Directory.systemTemp.createTemp(
+        'zuraffa-registration-',
+      );
+      addTearDown(() => dir.delete(recursive: true));
+      final rows = FileWalRows(directoryPath: dir.path);
 
-        // Seed one persisted row through a first adapter, so the registration
-        // has something to hydrate into its fresh store.
-        final seed = SqliteStoreDataSource<Listing>(
-          newStore(),
-          Listing.descriptor,
-          rows: rows,
-        );
-        final entity = listing('acme', 'sku-1');
-        await seed.upsert(entity);
-        await seed.dispose();
+      // Seed one persisted row through a first adapter, so the registration
+      // has something to hydrate into its fresh store.
+      final seed = SqliteStoreDataSource<Listing>(
+        newStore(),
+        Listing.descriptor,
+        rows: rows,
+      );
+      final entity = listing('acme', 'sku-1');
+      await seed.upsert(entity);
+      await seed.dispose();
 
-        final container = ZfaContainer(
-          registry: ZfaTypeRegistry(),
-          store: null,
-          outboxStorage: InMemoryOutboxStorage(),
-          reactionBus: ZfaReactionBus(),
-        );
-        final repository = await registerListing(
-          container,
-          rows: rows,
-          outbox: newOutbox(),
-        );
-        addTearDown(repository.dispose);
+      final container = ZfaContainer(
+        registry: ZfaTypeRegistry(),
+        store: null,
+        outboxStorage: InMemoryOutboxStorage(),
+        reactionBus: ZfaReactionBus(),
+      );
+      final repository = await registerListing(
+        container,
+        rows: rows,
+        outbox: newOutbox(),
+      );
+      addTearDown(repository.dispose);
 
-        expect(repository.adapter, isA<SqliteStoreDataSource<Listing>>());
-        expect(container.registry.typeNames, contains('Listing'));
-        expect(
-          container.requireStore().readAll<Listing>(Listing.descriptor),
-          <Listing>[entity],
-        );
+      expect(repository.adapter, isA<SqliteStoreDataSource<Listing>>());
+      expect(container.registry.typeNames, contains('Listing'));
+      expect(
+        container.requireStore().readAll<Listing>(Listing.descriptor),
+        <Listing>[entity],
+      );
 
-        final saved = await repository.save(
-          listing('acme', 'sku-2'),
-          ZfaContext.root(),
-        );
-        // Exact payload, not a bare isOk: the saved entity must equal the exact
-        // Listing (principal key sellerId/sku + title/price), and the store must
-        // hold exactly two rows (#2661 anti-mask).
-        expect(saved.valueOrNull, listing('acme', 'sku-2'));
-        expect(
-          container.requireStore().readAll<Listing>(Listing.descriptor),
-          hasLength(2),
-        );
-      },
-    );
+      final saved = await repository.save(
+        listing('acme', 'sku-2'),
+        ZfaContext.root(),
+      );
+      // Exact payload, not a bare isOk: the saved entity must equal the exact
+      // Listing (principal key sellerId/sku + title/price), and the store must
+      // hold exactly two rows (#2661 anti-mask).
+      expect(saved.valueOrNull, listing('acme', 'sku-2'));
+      expect(
+        container.requireStore().readAll<Listing>(Listing.descriptor),
+        hasLength(2),
+      );
+    });
 
     test('the registration throws when its hydrate fails', () async {
       final container = ZfaContainer(
