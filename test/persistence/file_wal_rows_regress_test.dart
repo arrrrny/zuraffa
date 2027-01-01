@@ -21,6 +21,21 @@ import 'package:zuraffa/zuraffa.dart';
 
 Directory _tmp() => Directory.systemTemp.createTempSync('fwrows_');
 
+/// A custom key whose `toJson` emits keys in a deliberately non-sorted order
+/// (`b` before `a`): the store must canonicalize the slot so `erase` finds it.
+class _UnorderedKey {
+  Map<String, Object?> toJson() => {'b': 2, 'a': 1};
+}
+
+Future<void> rows_put(Directory dir, Object key, Map<String, Object?> row) =>
+    FileWalRows(directoryPath: dir.path).put('c', key, row);
+
+Future<List<Map<String, Object?>>> rows_rows(Directory dir) =>
+    FileWalRows(directoryPath: dir.path).rows('c');
+
+Future<bool> rows_erase(Directory dir, Object key) =>
+    FileWalRows(directoryPath: dir.path).erase('c', key);
+
 Future<File> _write(Directory dir, String collection, List<int> bytes) async {
   final file = File('${dir.path}/${Uri.encodeComponent(collection)}.wal');
   await file.writeAsBytes(bytes);
@@ -111,14 +126,19 @@ void main() {
     () async {
       final dir = _tmp();
       addTearDown(() => dir.deleteSync(recursive: true));
-      // The padding pushes the emoji past the 4096-byte read chunk so the
-      // incremental decoder must reassemble the multibyte character.
-      final pad = List.filled(5000, 'x').join();
+      // The emoji's UTF-8 bytes must straddle the 4096-byte read chunk so the
+      // incremental decoder reassembles the character across the boundary.
+      // Pad so the emoji starts exactly at offset 4095 (bytes 4095-4098 cross
+      // the 4096 boundary). The old padding (5000) left the emoji at ~5042,
+      // entirely past the boundary, so the test never exercised reassembly.
+      const prefix = '{"key":"a","row":{"v":1,"pad":"';
+      final padLen = 4095 - prefix.length;
+      final pad = List.filled(padLen, 'x').join();
       await _write(
         dir,
         'c',
         utf8.encode(
-          '{"key":"a","row":{"v":1,"pad":"$pad","emoji":"\ud83d\ude00"}}\n'
+          '$prefix$pad","emoji":"\ud83d\ude00"}}\n'
           '{"key":"b","row":{"v":2}}\n',
         ),
       );
@@ -127,6 +147,26 @@ void main() {
       expect(live.map((r) => r['v']), containsAll([1, 2]));
       final withEmoji = live.firstWhere((r) => r['v'] == 1);
       expect(withEmoji['emoji'], '\ud83d\ude00');
+    },
+  );
+
+  test(
+    'custom key with an unordered toJson persists and erases by canonical slot',
+    () async {
+      final dir = _tmp();
+      addTearDown(() => dir.deleteSync(recursive: true));
+      // A custom key whose toJson emits keys in a non-sorted order; the store
+      // must canonicalize the slot so a later erase() finds the live row.
+      final key = _UnorderedKey();
+      await rows_put(dir, key, {'v': 1});
+      final live = await rows_rows(dir);
+      expect(live.map((r) => r['v']), contains(1));
+      await rows_erase(dir, key);
+      expect(
+        (await rows_rows(dir)).map((r) => r['v']),
+        isNot(contains(1)),
+        reason: 'erase() must resolve the canonical slot of a custom key',
+      );
     },
   );
 }

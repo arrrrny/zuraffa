@@ -103,7 +103,7 @@ final class FileWalRows implements PersistentStoreRows {
   @override
   Future<bool> erase(String collection, Object key) async {
     return _serialized(collection, () async {
-      if (!await _isLive(collection, _canonicalJson(key))) return false;
+      if (!await _isLive(collection, _canonicalKeySlot(key))) return false;
       await _append(collection, <String, Object?>{'key': key, 'erased': true});
       return true;
     });
@@ -284,11 +284,11 @@ final class FileWalRows implements PersistentStoreRows {
       }
       final row = record['row'];
       if (row is Map) {
-        latest[_canonicalJson(record['key'])] = <String, Object?>{
+        latest[_canonicalKeySlot(record['key'])] = <String, Object?>{
           for (final entry in record.entries) '${entry.key}': entry.value,
         };
       } else if (record['erased'] == true && !record.containsKey('row')) {
-        latest.remove(_canonicalJson(record['key']));
+        latest.remove(_canonicalKeySlot(record['key']));
       } else {
         throw WalCorruption(
           collection: collection,
@@ -383,6 +383,42 @@ final class FileWalRows implements PersistentStoreRows {
     return jsonEncode(value);
   }
 
+  /// The canonical slot [key] is bucketed under.
+  ///
+  /// Maps are sorted by their encoded key and composite values are
+  /// encoded recursively, so a reordered composite Map addresses the
+  /// same slot as the same Map in another insertion order; an Enum
+  /// and a DateTime keep their canonical form. Everything else keeps
+  /// `jsonEncode`'s exact text, so rows written under the old slot
+  /// are still found.
+
+  String _canonicalKeySlot(Object? key) {
+    if (key is Map) {
+      final entries = <MapEntry<String, String>>[
+        for (final entry in key.entries)
+          MapEntry<String, String>(
+            jsonEncode(entry.key.toString()),
+            _canonicalKeySlot(entry.value),
+          ),
+      ]..sort((a, b) => a.key.compareTo(b.key));
+      final parts = <String>[];
+      for (final entry in entries) {
+        parts.add(entry.key + ':' + entry.value);
+      }
+      return '{' + parts.join(',') + '}';
+    }
+    if (key is List) {
+      return '[' + key.map(_canonicalKeySlot).join(',') + ']';
+    }
+    if (key is Enum) {
+      return jsonEncode(key.name);
+    }
+    if (key is DateTime) {
+      return jsonEncode(key.toIso8601String());
+    }
+    return _canonicalJson(jsonDecode(jsonEncode(key)));
+  }
+
   /// Whether [slot]'s newest record is a live row.
   ///
   /// The segment is walked backwards from its tail and the walk stops at the key's newest record, so erasing a key that was just written reads one record, not the whole segment. The slot is compared canonicalized, so a composite Map key matches regardless of insertion order. A line that is not valid UTF-8 is a torn or prefix byte artifact and is skipped (the #192/#418 erase leniency); a valid-UTF-8 line that does not decode, or a record with no 'key' or a row that is neither a Map nor an explicit tombstone, raises [WalCorruption] instead of being skipped, matching [_fold].
@@ -464,6 +500,10 @@ final class FileWalRows implements PersistentStoreRows {
           line = utf8.decode(bytes.reversed.toList(), allowMalformed: true);
           validUtf8 = false;
         }
+        if (line.isNotEmpty && line.codeUnitAt(line.length - 1) == 0x0D) {
+          line = line.substring(0, line.length - 1);
+        }
+        if (line.isEmpty) return false;
         return visit(line, offset, validUtf8);
       }
 
@@ -484,7 +524,30 @@ final class FileWalRows implements PersistentStoreRows {
         }
         end = start;
       }
-      if (pending.isNotEmpty) visitLine(pending, pendingLow);
+      if (pending.isNotEmpty) {
+        final raw = utf8.decode(
+          pending.reversed.toList(),
+          allowMalformed: false,
+        );
+        final stripped = raw.endsWith("\r")
+            ? raw.substring(0, raw.length - 1)
+            : raw;
+        var complete = false;
+        if (stripped.isNotEmpty) {
+          try {
+            final rec = jsonDecode(stripped);
+            complete =
+                rec is Map &&
+                rec.containsKey("key") &&
+                (rec["row"] is Map ||
+                    (rec["erased"] == true && !rec.containsKey("row")));
+          } on FormatException {
+            complete = false;
+          }
+        }
+        if (complete) visit(stripped, pendingLow, true);
+        // invalid unterminated final: skip so _append repairs (#403)
+      }
     } finally {
       await reader.close();
     }
