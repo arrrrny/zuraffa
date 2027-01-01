@@ -451,6 +451,20 @@ final class FileWalRows implements PersistentStoreRows {
       return true;
     });
     if (corruptLine != null) {
+      final size = await segment.length();
+      if (corruptOffset! + utf8.encode(corruptLine!).length == size) {
+        // Torn tail — an unterminated final line from a crash — is
+        // recoverable, not corruption: truncate it back to the last
+        // complete record and re-walk, so erase recovers the tail before
+        // appending the tombstone instead of throwing (issue #2704).
+        final handle = await segment.open(mode: FileMode.append);
+        try {
+          await handle.truncate(corruptOffset!);
+        } finally {
+          await handle.close();
+        }
+        return _isLive(collection, slot);
+      }
       final prefix = await segment.open();
       int lineNumber;
       try {
