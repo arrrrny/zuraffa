@@ -11,10 +11,14 @@ import 'support/bootstrap_probes.dart';
 
 void main() {
   group('the emitted bootstrap is a generated v8 artifact', () {
+    // zuraffa_codegen splits generated files >600 LOC into a wrapper + parts:
+    // the wrapper (zuraffa_bootstrap.dart) holds the report type and part
+    // directives, facade.dart holds the public ZuraffaBootstrap API (the run
+    // entry point and the pipeline composition), and lifecycle.dart holds the
+    // implementation (_runBootstrap).
     final source = File('lib/src/di/zuraffa_bootstrap.dart').readAsStringSync();
-    // The implementation lives in the part file (zuraffa_codegen splits
-    // generated files >600 LOC into a wrapper + part); assert impl behavior
-    // there and the public API in the wrapper.
+    final api = File('lib/src/di/zuraffa_bootstrap/facade.dart')
+        .readAsStringSync();
     final impl = File('lib/src/di/zuraffa_bootstrap/lifecycle.dart')
         .readAsStringSync();
     // The public API (including run()) is emitted in the part file; the
@@ -79,8 +83,9 @@ void main() {
     });
 
     test('composes the cache middleware into the pipeline', () {
-      // The pipeline composition lives in facade.dart after the dev.72 split.
-      expect(facade, contains('ZfaStoreCacheMiddleware'));
+      // The middleware composition lives in facade.dart (the public-API part);
+      // scan every emitted part so the assertion survives the split.
+      expect([source, api, impl].join(), contains('ZfaStoreCacheMiddleware'));
     });
   });
 
