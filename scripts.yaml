@@ -24,7 +24,7 @@ format:
   check:
     (command): dart format --set-exit-if-changed lib test
 
-# The fast tier's sanctioned entrypoint: it owns the serial cap (AGENTS.md).
+# The fast tier's sanctioned entrypoint: it owns the fast-tier concurrency cap (AGENTS.md).
 test:
   (command): dart run tools/run_fast_suite.dart
 

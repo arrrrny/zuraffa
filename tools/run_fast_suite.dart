@@ -1,9 +1,11 @@
-// The fast tier's sanctioned entrypoint (issue #1994; serial again since the
-// post-#2221 base repair — see `fastSuiteConcurrency`).
+// The fast tier's sanctioned entrypoint (issue #1994; bounded parallel at the
+// fleet cap since #2659 removed the last process-global `Directory.current`
+// WRITERS/assignments — the remaining references are read-only readers —
+// see `fastSuiteConcurrency`).
 //
 // WHY THIS EXISTS
 // ---------------
-// The fast tier runs SERIAL by default (restored after #2221 — see the
+// The fast tier runs bounded PARALLEL by default (since #2659 — see the
 // `fastSuiteConcurrency` doc), and either way the cap lives HERE, not
 // only in dart_test.yaml:
 //
@@ -33,12 +35,14 @@
 // the concurrency levels #2221 names, each observing only its own files,
 // output and exit status.
 //
-// So the default is now the SERIAL lane (`-j 1`) — #2221's bounded-parallel
-// default was reverted because the reader-hermeticity migration is incomplete
-// (15+ fast-lane suites still read the process-global `Directory.current`, and
-// `CwdMutex` serializes only the writer windows). A parallel request above the
-// bound is still REFUSED — unbounded parallelism stays off the table on shared
-// hosts (fleet guard: cap 2).
+// So the default is bounded PARALLEL at the fleet cap (`-j 2`) — #2659 removed
+// the last process-global `Directory.current` WRITERS/assignments (zero
+// writers repo-wide; the remaining references are read-only readers in the
+// sync/release tests, and the release slice is green under `-j 4`), superseding
+// #2221's serial revert for the default. A parallel
+// request above the bound is still REFUSED — unbounded parallelism stays off
+// the table on shared hosts (fleet guard: cap 2). `--serial` remains `-j 1`
+// for debugging.
 //
 // WHAT IT RUNS
 // ------------
@@ -80,20 +84,18 @@
 // under the B5 census (test/tier_integrity_test.dart).
 import 'dart:io';
 
-/// The concurrency the fast tier runs at by default. SERIAL since the
-/// post-#2221 base repair: #2221 flipped the default to bounded parallel
-/// (`-j 2`) on the premise that the process-global CWD/exitCode causes were
-/// gone (pins B15/B16/B17), but 15+ fast-lane suites still resolve the
-/// package root through the process-global `Directory.current` and a reader
-/// that does not hold the `CwdMutex`/`CwdGuard` lock observes a writer's
-/// chdir window — so the parallel default reds the base nondeterministically.
-/// The fleet's shared-host guard caps a parallel request at this value; the
-/// default and `--serial` are both `-j 1` until the reader-hermeticity
-/// migration is complete.
-const int fastSuiteConcurrency = 1;
+/// The concurrency the fast tier runs at by default. Bounded PARALLEL at the
+/// fleet cap (`-j 2`) since #2659: that issue removed the last process-global
+/// `Directory.current` readers (the 12 release/sync suites — verified zero
+/// writers repo-wide and the release slice green under `-j 4`), so the
+/// reader-hermeticity migration that forced #2221's serial default is complete
+/// for the fast tier. The fleet's shared-host guard caps a parallel request at
+/// this value; `--serial` remains `-j 1` for debugging.
+const int fastSuiteConcurrency = 2;
 
 /// The serial debug lane's concurrency (issue #2221: "retain serial as a
-/// debugging option").
+/// debugging option"). Unchanged — the default moved to parallel, the debug
+/// lane stays serial.
 const int fastSuiteSerialConcurrency = 1;
 
 /// The tag selector CI's `dart_core` lane runs: the `flutter` tier is
@@ -109,7 +111,8 @@ String concurrencyRefusal(int requested) =>
     '''
 run_fast_suite: REFUSING concurrency=$requested.
 
-The fast tier is BOUNDED at -j $fastSuiteConcurrency (issue #2221): the
+The fast tier is BOUNDED at -j $fastSuiteConcurrency (the fleet shared-host
+   cap; parallel since #2659 removed the last Directory.current WRITERS/assignments — read-only readers remain — and the causes are migrated to explicit seams): the
 process-global CWD/exitCode causes are gone from the fast lane (migrated
 to explicit workingDirectory/projectRoot seams, the per-isolate exit
 snapshot and resolved-executable children — pins B15/B16/B17), and the
@@ -136,30 +139,48 @@ or --serial for the debugging lane), or run a single suite directly:
 /// `--concurrency N` and `--concurrency=N`. The RAW text is returned so
 /// an unparsable value is reported instead of silently ignored.
 ///
+/// The LAST `-j`/`--concurrency` wins — the same value `package:test` keeps
+/// for repeated options (see `fastSuiteCommand`, whose appended `-j` is last
+/// so it wins). Reading only the first made `-j 2 -j 1` run with two workers
+/// and silently ignore the caller's final `-j 1` (CodeRabbit review on
+/// #2671). The cap check and the appended `-j` both read this one effective
+/// value, so they cannot disagree.
+///
 /// A flag with NO value (a trailing `-j`) returns the empty string — a
 /// bad value, not "no concurrency requested". Reporting "not requested"
 /// would let the next token be swallowed as the option's value, so
 /// `--exclude-tags` would become the value of `-j` and the tag selector
 /// would fall through as a positional path.
 String? requestedConcurrencyArg(List<String> args) {
+  String? result;
   for (var i = 0; i < args.length; i++) {
     final arg = args[i];
     if (arg == '-j' || arg == '--concurrency') {
-      if (i + 1 >= args.length) return '';
+      if (i + 1 >= args.length) {
+        result = ''; // trailing flag with no value: a bad value
+        continue;
+      }
       // The next token must be the VALUE: a token that is itself a flag
       // (`--exclude-tags`) means the option has no value at all, and
       // swallowing the flag would take the tag selector as the value.
-      if (args[i + 1].startsWith('--')) return '';
-      return args[i + 1];
+      if (args[i + 1].startsWith('--')) {
+        result = '';
+        continue;
+      }
+      result = args[i + 1];
+      i++; // consume the value so it is not re-read as a positional
+      continue;
     }
     if (arg.startsWith('-j') && arg.length > 2) {
-      return arg.substring(2);
+      result = arg.substring(2);
+      continue;
     }
     if (arg.startsWith('--concurrency=')) {
-      return arg.substring('--concurrency='.length);
+      result = arg.substring('--concurrency='.length);
+      continue;
     }
   }
-  return null;
+  return result;
 }
 
 /// The preset requested on the command line, or null when the invocation
@@ -188,15 +209,24 @@ String? requestedPresetArg(List<String> args) {
 /// plus the CI lane's tag selector and the explicit concurrency flag.
 ///
 /// The concurrency flag is EXPLICIT on purpose: an implicit default is
-/// exactly what a fleet-wide `-j 4` overrides. It comes LAST so the cap
-// wins over any `-j` the caller passed (package:test keeps the last
-/// value). [serial] selects the debugging lane (`-j 1`).
-List<String> fastSuiteCommand(List<String> args, {bool serial = false}) => [
+/// exactly what a fleet-wide `-j 4` overrides. It comes LAST so it wins
+/// over any duplicate `-j` in [args] (package:test keeps the last value).
+/// [concurrency] is the effective, already-validated concurrency: the
+/// caller's request when it supplied one (1…fastSuiteConcurrency), else
+/// [serial] selects `-j 1`, else `fastSuiteConcurrency`. A request above
+/// the cap is refused in `decideFastSuite` before this is called, so the
+/// appended value never exceeds the bound and never overrides a valid
+/// lower request (an explicit `-j 1` must survive — no hardcoded cap).
+List<String> fastSuiteCommand(
+  List<String> args, {
+  bool serial = false,
+  int? concurrency,
+}) => [
   ...args,
   '--exclude-tags',
   fastSuiteExcludeTags,
   '-j',
-  '${serial ? fastSuiteSerialConcurrency : fastSuiteConcurrency}',
+  '${concurrency ?? (serial ? fastSuiteSerialConcurrency : fastSuiteConcurrency)}',
 ];
 
 /// The `dart test` argv the entrypoint executes: the `test` subcommand
@@ -279,10 +309,21 @@ FastSuiteDecision decideFastSuite(List<String> args) {
     );
   }
 
+  // The caller's validated request (1…fastSuiteConcurrency) wins over the
+  // default; `--serial` selects 1; no request uses the fast-tier default.
+  // An explicit `-j 1` must survive: the appended `-j` carries the effective
+  // value, not a hardcoded cap, or a serial request would be silently
+  // overridden by a parallel one.
+  final effectiveConcurrency = serial
+      ? fastSuiteSerialConcurrency
+      : (raw != null
+            ? (int.tryParse(raw) ?? fastSuiteConcurrency)
+            : fastSuiteConcurrency);
   return FastSuiteDecision.run(
     fastSuiteCommand(
       args.isEmpty ? ['test'] : args.where((a) => a != '--serial').toList(),
       serial: serial,
+      concurrency: effectiveConcurrency,
     ),
   );
 }
