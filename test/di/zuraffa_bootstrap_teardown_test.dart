@@ -273,36 +273,29 @@ void main() {
     });
 
     test('the emitted field and run() parameter spell Object?', () {
-      // The field and run() parameter live in the facade.dart part after the
-      // part-split (#2611/#1866); the .dart wrapper is a stub. Scan the full
-      // generated library so the field, the run() parameter, and the
-      // no-dynamic guard resolve to the code that actually carries them.
+      // The generated facade was part-split in dev.72: the public field and
+      // run() signature live in facade.dart, not the wrapper file.
       final source = File('lib/src/di/zuraffa_bootstrap/facade.dart')
           .readAsStringSync();
-      final wrapper = File('lib/src/di/zuraffa_bootstrap.dart')
-          .readAsStringSync();
-      final impl = File('lib/src/di/zuraffa_bootstrap/lifecycle.dart')
-          .readAsStringSync();
-      final library = '$wrapper\n$source\n$impl';
-      final fieldLine = library
+      final fieldLine = source
           .split('\n')
           .firstWhere(
             (line) => line.trimLeft().startsWith('final ZfaSyncTransport<'),
             orElse: () => '',
           );
       expect(fieldLine, contains('ZorphyEntityBase<Object?>, Object?>?'));
-      final start = library.indexOf(
+      final start = source.indexOf(
         'static Future<Result<ZuraffaBootstrap, AppFailure>> run({',
       );
       expect(start, isNonNegative, reason: 'run signature not found');
       final close = RegExp(r'\}\)\s*(?:async\s*)?\{')
-          .firstMatch(library.substring(start));
+          .firstMatch(source.substring(start));
       expect(close, isNotNull, reason: 'run signature not closed');
       expect(
-        library.substring(start, start + close!.start),
+        source.substring(start, start + close!.start),
         contains('ZfaSyncTransport<ZorphyEntityBase<Object?>, Object?>? sync,'),
       );
-      expect(library, isNot(contains('ZorphyEntityBase<dynamic>')));
+      expect(source, isNot(contains('ZorphyEntityBase<dynamic>')));
     });
   });
 }
