@@ -22,6 +22,8 @@ final class AppVersionGateProvider implements AppVersionPolicySource {
 
   static int _tempSeq = 0;
 
+  static final int _isolateTag = identityHashCode(Object());
+
   @override
   Future<Result<ZfaAppVersionPolicy?, AppFailure>> fetch() {
     return fetchPolicy();
@@ -43,7 +45,9 @@ final class AppVersionGateProvider implements AppVersionPolicySource {
 
   void write(ZfaAppVersionPolicy policy) {
     file.parent.createSync(recursive: true);
-    final temp = File('${file.parent.path}/.zfa-$pid-${_tempSeq++}.tmp');
+    final temp = File(
+      '${file.parent.path}/.zfa-$pid-$_isolateTag-${_tempSeq++}.tmp',
+    );
     try {
       temp.writeAsStringSync(jsonEncode(policy.toWire()));
       temp.renameSync(file.path);
