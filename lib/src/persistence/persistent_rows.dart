@@ -419,6 +419,42 @@ final class FileWalRows implements PersistentStoreRows {
     return _canonicalJson(jsonDecode(jsonEncode(key)));
   }
 
+  /// The canonical slot [key] is bucketed under.
+  ///
+  /// Maps are sorted by their encoded key and composite values are
+  /// encoded recursively, so a reordered composite Map addresses the
+  /// same slot as the same Map in another insertion order; an Enum
+  /// and a DateTime keep their canonical form. Everything else keeps
+  /// `jsonEncode`'s exact text, so rows written under the old slot
+  /// are still found.
+
+  String _canonicalKeySlot(Object? key) {
+    if (key is Map) {
+      final entries = <MapEntry<String, String>>[
+        for (final entry in key.entries)
+          MapEntry<String, String>(
+            jsonEncode(entry.key.toString()),
+            _canonicalKeySlot(entry.value),
+          ),
+      ]..sort((a, b) => a.key.compareTo(b.key));
+      final parts = <String>[];
+      for (final entry in entries) {
+        parts.add(entry.key + ':' + entry.value);
+      }
+      return '{' + parts.join(',') + '}';
+    }
+    if (key is List) {
+      return '[' + key.map(_canonicalKeySlot).join(',') + ']';
+    }
+    if (key is Enum) {
+      return jsonEncode(key.name);
+    }
+    if (key is DateTime) {
+      return jsonEncode(key.toIso8601String());
+    }
+    return _canonicalJson(jsonDecode(jsonEncode(key)));
+  }
+
   /// Whether [slot]'s newest record is a live row.
   ///
   /// The segment is walked backwards from its tail and the walk stops at the key's newest record, so erasing a key that was just written reads one record, not the whole segment. The slot is compared canonicalized, so a composite Map key matches regardless of insertion order. A line that is not valid UTF-8 is a torn or prefix byte artifact and is skipped (the #192/#418 erase leniency); a valid-UTF-8 line that does not decode, or a record with no 'key' or a row that is neither a Map nor an explicit tombstone, raises [WalCorruption] instead of being skipped, matching [_fold].

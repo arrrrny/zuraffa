@@ -107,16 +107,16 @@
 # facade is re-emitted against zuraffa_core 8.0.0-dev.72. `verify --strict`
 # is byte-identical against the re-emitted tree.
 #
-# Pinned to zuraffa_codegen commit 3be15aaf for #2679 (fix/issue-2680):
-# the #2679 facade re-emit needs the retain-pending emitter from
-# "fix(emit): persist commitMetadata in markCommitted and retain pending WAL
-# records in compactThrough" (3be15aaf, on zuraffa_codegen master). No
-# published dev version carries it — verified, the latest published
-# 8.0.0-dev.74 emits a DIFFERENT facade (10 files differ from the re-emitted
-# tree) while 3be15aaf reproduces it byte-for-byte — so a published pin
-# cannot express the required emitter. The facade is re-emitted against
-# zuraffa_core 8.0.0-dev.72 (unchanged); with 3be15aaf `verify --strict` is
-# byte-identical against the re-emitted tree.
+# Pinned to zuraffa_codegen commit 6f2424b4 for #2680 (fix/issue-2680):
+# C = 3be15aaf (the #2679 retain-pending emitter) + the #2650 ZfaContainer
+# re-export shim + the #2680 canonical custom-key emitter
+# ("fix(self_host): normalize custom keys through JSON in _canonicalKeySlot").
+# No single commit carries all three: 3be15aaf lacks the shim and the
+# canonical key fix; 82b96f65 has canonical but regresses the #2679 jsonl
+# compactThrough pending retention and sits on a refactored base. C is pushed
+# to arrrrny/zuraffa_codegen@fix/issue-2680-canonical-emitter. The facade is
+# re-emitted against zuraffa_core 8.0.0-dev.72 (unchanged); with C
+# `verify --strict` is byte-identical against the re-emitted tree.
 name: zfa_self_host_gate
 publish_to: none
 environment:
@@ -125,21 +125,11 @@ dependencies:
   zuraffa_codegen:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen.git
-      ref: 3be15aaf76eab44c12e39c2883845c0ee7ff84c4
+      ref: 6f2424b491e6979e1d73a9f7e55b71f6b75ae35d
   zuraffa_core: 8.0.0-dev.72
 # The facade targets zuraffa_core 8.0.0-dev.72 (its published core), so the
-# gate resolves zuraffa_codegen 3be15aaf against that SAME core. Pinned as
+# gate resolves zuraffa_codegen 6f2424b4 (C) against that SAME core. Pinned as
 # regular dependencies, not dependency_overrides: the manifest registry law
 # bans overrides of pub.dev-only packages — arrrrny/zuraffa#2633. The git pin
 # is sha-exact for the reason in the note above (no published zuraffa_codegen
-# carries the retain-pending emitter).
-#
-# Not carried here: master pins this gate to the #2691 strong facade-decode
-# branch fix/issue-2691-strong-72 (1c8c2dd8a). That branch does not contain
-# the retain-pending emitter commit 3be15aaf, and 3be15aaf does not contain
-# the strong fix — the two are divergent on zuraffa_codegen master, and no
-# single commit carries both. This branch's facade was re-emitted against
-# 3be15aaf and only that commit reproduces it byte-for-byte (strong72 would
-# re-red the self-host gate), so this branch pins 3be15aaf and deliberately
-# does not carry the #2691 strong pin; master retains its own strong pin on
-# the branch that has the #2691 facade changes.
+# carries the retain-pending emitter + shim + canonical key fix together).
