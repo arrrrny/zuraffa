@@ -103,7 +103,7 @@ final class FileWalRows implements PersistentStoreRows {
   @override
   Future<bool> erase(String collection, Object key) async {
     return _serialized(collection, () async {
-      if (!await _isLive(collection, _canonicalKeySlot(key))) return false;
+      if (!await _isLive(collection, _canonicalJson(key))) return false;
       await _append(collection, <String, Object?>{'key': key, 'erased': true});
       return true;
     });
@@ -284,11 +284,11 @@ final class FileWalRows implements PersistentStoreRows {
       }
       final row = record['row'];
       if (row is Map) {
-        latest[_canonicalKeySlot(record['key'])] = <String, Object?>{
+        latest[_canonicalJson(record['key'])] = <String, Object?>{
           for (final entry in record.entries) '${entry.key}': entry.value,
         };
       } else if (record['erased'] == true && !record.containsKey('row')) {
-        latest.remove(_canonicalKeySlot(record['key']));
+        latest.remove(_canonicalJson(record['key']));
       } else {
         throw WalCorruption(
           collection: collection,
@@ -380,43 +380,16 @@ final class FileWalRows implements PersistentStoreRows {
       ];
       return "[" + parts.join(",") + "]";
     }
-    return jsonEncode(value);
-  }
-
-  /// The canonical slot [key] is bucketed under.
-  ///
-  /// Maps are sorted by their encoded key and composite values are
-  /// encoded recursively, so a reordered composite Map addresses the
-  /// same slot as the same Map in another insertion order; an Enum
-  /// and a DateTime keep their canonical form. Everything else keeps
-  /// `jsonEncode`'s exact text, so rows written under the old slot
-  /// are still found.
-
-  String _canonicalKeySlot(Object? key) {
-    if (key is Map) {
-      final entries = <MapEntry<String, String>>[
-        for (final entry in key.entries)
-          MapEntry<String, String>(
-            jsonEncode(entry.key.toString()),
-            _canonicalKeySlot(entry.value),
-          ),
-      ]..sort((a, b) => a.key.compareTo(b.key));
-      final parts = <String>[];
-      for (final entry in entries) {
-        parts.add(entry.key + ':' + entry.value);
-      }
-      return '{' + parts.join(',') + '}';
+    if (value is Enum) {
+      return jsonEncode(value.name);
     }
-    if (key is List) {
-      return '[' + key.map(_canonicalKeySlot).join(',') + ']';
+    if (value is DateTime) {
+      return jsonEncode(value.toIso8601String());
     }
-    if (key is Enum) {
-      return jsonEncode(key.name);
+    if (value is String || value is num || value is bool || value == null) {
+      return jsonEncode(value);
     }
-    if (key is DateTime) {
-      return jsonEncode(key.toIso8601String());
-    }
-    return _canonicalJson(jsonDecode(jsonEncode(key)));
+    return _canonicalJson(jsonDecode(jsonEncode(value)));
   }
 
   /// Whether [slot]'s newest record is a live row.
@@ -500,10 +473,6 @@ final class FileWalRows implements PersistentStoreRows {
           line = utf8.decode(bytes.reversed.toList(), allowMalformed: true);
           validUtf8 = false;
         }
-        if (line.isNotEmpty && line.codeUnitAt(line.length - 1) == 0x0D) {
-          line = line.substring(0, line.length - 1);
-        }
-        if (line.isEmpty) return false;
         return visit(line, offset, validUtf8);
       }
 
@@ -524,30 +493,7 @@ final class FileWalRows implements PersistentStoreRows {
         }
         end = start;
       }
-      if (pending.isNotEmpty) {
-        final raw = utf8.decode(
-          pending.reversed.toList(),
-          allowMalformed: false,
-        );
-        final stripped = raw.endsWith("\r")
-            ? raw.substring(0, raw.length - 1)
-            : raw;
-        var complete = false;
-        if (stripped.isNotEmpty) {
-          try {
-            final rec = jsonDecode(stripped);
-            complete =
-                rec is Map &&
-                rec.containsKey("key") &&
-                (rec["row"] is Map ||
-                    (rec["erased"] == true && !rec.containsKey("row")));
-          } on FormatException {
-            complete = false;
-          }
-        }
-        if (complete) visit(stripped, pendingLow, true);
-        // invalid unterminated final: skip so _append repairs (#403)
-      }
+      if (pending.isNotEmpty) visitLine(pending, pendingLow);
     } finally {
       await reader.close();
     }
