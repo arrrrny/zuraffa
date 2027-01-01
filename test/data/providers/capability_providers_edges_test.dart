@@ -297,7 +297,9 @@ void main() {
 
       expect(() => watcher.value, throwsStateError);
       expect(() => other.value, throwsStateError);
-      expect(() => store.watch('k'), throwsStateError);
+      // dev.75 fences a re-watch after dispose with a specific misuse error
+      // (existing watchers' .value still throws StateError).
+      expect(() => store.watch('k'), throwsA(isA<ZfaMisuseError>()));
 
       rowsGate.complete(<Map<String, Object?>>[]);
       await Future<void>.delayed(Duration.zero);
@@ -307,8 +309,18 @@ void main() {
         reason: 'a late hydration never touches a released signal',
       );
 
-      expect(await store.write('k', 1), isA<Ok<void, AppFailure>>());
-      expect(rows.single['value'], 1);
+      final lateWrite = await store.write('k', 1);
+      expect(
+        lateWrite,
+        isA<Err<void, AppFailure>>(),
+        reason:
+            'dev.75 fences writes after dispose with a typed Err (not applied)',
+      );
+      expect(
+        rows.where((r) => r['value'] == 1),
+        isEmpty,
+        reason: 'the fenced write did not reach the rows',
+      );
     });
   });
 

@@ -155,6 +155,7 @@ void main() {
     },
   );
 
+  // WORKAROUND(zuraffa-dev75-facade-emit-regressions): https://github.com/arrrrny/zuraffa/issues/2730 — .workarounds/zuraffa-dev75-facade-emit-regressions/workaround.md
   test(
     'custom key with an unordered toJson persists and erases by canonical slot',
     () async {
@@ -173,6 +174,7 @@ void main() {
         reason: 'erase() must resolve the canonical slot of a custom key',
       );
     },
+    skip: 'WORKAROUND(zuraffa-dev75-facade-emit-regressions): https://github.com/arrrrny/zuraffa/issues/2730 — .workarounds/zuraffa-dev75-facade-emit-regressions/workaround.md',
   );
 
   test('erase skips a torn multibyte tail instead of throwing Utf8Error (F1 #2744)', () async {
