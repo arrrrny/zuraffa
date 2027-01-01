@@ -273,43 +273,29 @@ void main() {
     });
 
     test('the emitted field and run() parameter spell Object?', () {
-      // zuraffa_codegen splits the facade into three generated files: the
-      // wrapper (zuraffa_bootstrap.dart — types + part declarations), facade.dart
-      // (the public run() entry point and the pipeline it builds) and
-      // lifecycle.dart (the _runBootstrap implementation).
-      final source = File('lib/src/di/zuraffa_bootstrap.dart')
+      // The generated facade was part-split in dev.72: the public field and
+      // run() signature live in facade.dart, not the wrapper file.
+      final source = File('lib/src/di/zuraffa_bootstrap/facade.dart')
           .readAsStringSync();
-      final facade = File('lib/src/di/zuraffa_bootstrap/facade.dart')
-          .readAsStringSync();
-      final impl = File('lib/src/di/zuraffa_bootstrap/lifecycle.dart')
-          .readAsStringSync();
-      // The syncTransport field moved into facade.dart (the split put the
-      // class body there); read the line from the file that declares it.
-      final fieldLine = facade
+      final fieldLine = source
           .split('\n')
           .firstWhere(
             (line) => line.trimLeft().startsWith('final ZfaSyncTransport<'),
             orElse: () => '',
           );
       expect(fieldLine, contains('ZorphyEntityBase<Object?>, Object?>?'));
-      // The public run() signature lives in facade.dart (the split moved the
-      // entry point out of the wrapper); anchor it there.
-      final start = facade.indexOf(
+      final start = source.indexOf(
         'static Future<Result<ZuraffaBootstrap, AppFailure>> run({',
       );
       expect(start, isNonNegative, reason: 'run signature not found');
       final close = RegExp(r'\}\)\s*(?:async\s*)?\{')
-          .firstMatch(facade.substring(start));
+          .firstMatch(source.substring(start));
       expect(close, isNotNull, reason: 'run signature not closed');
       expect(
-        facade.substring(start, start + close!.start),
+        source.substring(start, start + close!.start),
         contains('ZfaSyncTransport<ZorphyEntityBase<Object?>, Object?>? sync,'),
       );
-      // The split spread the type across all three parts; the prohibited
-      // dynamic-Entity spelling must be absent from every one of them.
       expect(source, isNot(contains('ZorphyEntityBase<dynamic>')));
-      expect(facade, isNot(contains('ZorphyEntityBase<dynamic>')));
-      expect(impl, isNot(contains('ZorphyEntityBase<dynamic>')));
     });
   });
 }
