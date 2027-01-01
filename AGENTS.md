@@ -203,6 +203,35 @@ scripts/zfa <command>                    # the zfa CLI (compiled, no JIT)
   `release-train.json` declares the stops and `scripts/release_train.sh`
   sequences them (see `docs/release-train.md`).
 
+## API golden regeneration after a dev-train reorganization
+
+`api.txt` and `api_deps.txt` are generated golden files
+(`scripts/check_api.sh`, resolver `package:api_summary` in
+`tool/api_summary_gate`). They record the resolved public surface **including
+dependency file paths and their resolved versions**, so a caret consumer that
+adopts a new dev train must regenerate them in the same change — a golden that
+still names a pre-reorganization path reds the gate:
+
+```
+# reproduce: resolve the caret to the new dev train, then check the stale golden
+rm -f pubspec.lock && dart pub get      # adopts the newest dev in the range
+bash scripts/check_api.sh               # red: golden predates the reorganization
+# fix: regenerate and commit the golden with the dependency bump
+bash scripts/check_api.sh --write
+```
+
+Observed on `zuraffa_core` 8.0.0-dev.75: `ZfaWatch` moved from
+`zfa_type_registry.dart` to `zfa_watch.dart`, and signatures changed
+(`zfaCanonicalJson` gained an optional `maxDepth`, `tryCompareAppVersions`
+became nullable), so a dev.72-named golden reds against dev.75. The facade
+itself stays on its locked dev.72 and must NOT adopt dev.75 until the core
+durable-task regressions on dev.75 (kill/resume/at-least-once-publish) are
+fixed — `dart test` on dev.75 reds 4 durable-task tests for that reason,
+independent of the api golden (see #2715). The guard
+`test/release/issue_2715_api_golden_current_test.dart` enforces the invariant
+that `api.txt` records the locked dependency version, so a stale golden fails
+fast instead of drifting.
+
 ## Generation contract: the v8 Zorphy-first workflow
 
 Zuraffa v8 is Zorphy v3-first. Entities are declared with the five Zorphy v3

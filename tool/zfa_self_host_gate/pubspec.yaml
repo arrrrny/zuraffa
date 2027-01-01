@@ -128,6 +128,11 @@ dependencies:
       ref: 07501d7082cd8bae8bb2feb495286582fcb3d73e
   zuraffa_core: 8.0.0-dev.72
 # The facade targets zuraffa_core 8.0.0-dev.72 (its published core), so the
-# gate resolves zuraffa_codegen 8.0.0-dev.72 against that SAME core. Pinned
-# as regular dependencies, not dependency_overrides: the manifest registry
-# law bans overrides of pub.dev-only packages — arrrrny/zuraffa#2633.
+# gate resolves zuraffa_codegen against that SAME core. #2691: the facade
+# decode is the strong form (record input + static _decodePooled tear-off,
+# capturing nothing), which the released 8.0.0-dev.72 closure does not emit,
+# so the gate is git-pinned to the strong fix branch
+# fix/issue-2691-strong-72 of arrrrny/zuraffa_codegen (master PR #2637 carries
+# the same strong form) until a strong 8.0.0-dev.N publishes. Pinned as a
+# regular git dependency, not dependency_overrides: the manifest registry law
+# bans overrides of pub.dev-only packages — arrrrny/zuraffa#2633.
