@@ -405,9 +405,9 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "82b96f65db5fb88b55092b6adc421de4976ea188"
-      resolved-ref: "82b96f65db5fb88b55092b6adc421de4976ea188"
-      url: "https://github.com/arrrrny/zuraffa_codegen"
+      ref: "fix/issue-2691-strong-72"
+      resolved-ref: a741b409495a1f46b8c2a5b506b92387bf14af61
+      url: "https://github.com/arrrrny/zuraffa_codegen.git"
     source: git
     version: "8.0.0-dev.72"
   zuraffa_core:
