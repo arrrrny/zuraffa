@@ -76,11 +76,12 @@ void main() {
       );
       expect(executions, <String>['r1']);
 
-      // Duplicate key from a DIFFERENT owner after commit: the claim is
-      // rejected, the cached result is returned, and the handler does not
-      // re-execute.
+      // Duplicate key from a DIFFERENT owner after commit AND after the first
+      // lease expired (the lease ended at now+30000): the claim is rejected
+      // by the committed-status condition alone — not by live-lease exclusion
+      // — the cached result is returned, and the handler does not re-execute.
       expect(
-        await runIdempotent(storage, 'r1', 'owner-b', now, executions),
+        await runIdempotent(storage, 'r1', 'owner-b', now + 30001, executions),
         'value-r1',
       );
       expect(executions, <String>[

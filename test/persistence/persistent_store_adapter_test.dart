@@ -115,7 +115,7 @@ void main() {
       expect((await reopened.load()).valueOrNull!.single.sku, 'sku-b');
     });
 
-    test('corrupt payload returns typed StorageFailure instead of throwing uncaught FormatException', () async {
+    test('corrupt payload returns typed BoundaryViolationFailure instead of throwing uncaught FormatException', () async {
       final dir = await Directory.systemTemp.createTemp('pst_adapter_corrupt_');
       addTearDown(() => dir.delete(recursive: true));
 
@@ -146,6 +146,9 @@ void main() {
       // The strict decode turns the corrupt row into a typed boundary
       // violation (the explicit schema error) — the await returns a Result,
       // it does not throw a raw FormatException out of the adapter.
+      // BoundaryViolationFailure is a sibling of StorageFailure under the
+      // sealed AppFailure union (both extend AppFailure directly), so the
+      // strict-decode seam yields the boundary violation itself here.
       final loaded = await adapter.load();
       expect(
         loaded.isErr,
