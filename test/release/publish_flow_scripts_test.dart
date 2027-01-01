@@ -243,7 +243,7 @@ void main() {
       },
     );
 
-    test('fails when the inventory directory cannot be entered', () async {
+    test('fails when the inventory target is a regular file, not a directory (root-proof ENOTDIR fixture)', () async {
       final devRoot = emptyDevRoot();
       final sync =
           File(
@@ -256,19 +256,14 @@ void main() {
       File('${devRoot.path}/zuraffa/pubspec.yaml')
         ..createSync(recursive: true)
         ..writeAsStringSync('name: zuraffa\nversion: 8.0.0-dev.44\n');
-      // The directory EXISTS (so the `-d` diagnostic passes) but cannot be
-      // entered: a failed `cd` in the publish subshell must stop the run, not
-      // fall through to a dry-run in the caller's directory.
-      final core = Directory('${devRoot.path}/zuraffa_core')
-        ..createSync(recursive: true);
-      File('${core.path}/pubspec.yaml')
-          .writeAsStringSync('name: zuraffa_core\nversion: 8.0.0-dev.44\n');
-      Process.runSync('chmod', ['000', core.path]);
-      addTearDown(() => Process.runSync('chmod', ['755', core.path]));
-      if (Process.runSync('id', ['-u']).stdout.toString().trim() == '0') {
-        markTestSkipped('directory permissions do not bind root');
-        return;
-      }
+      // Root-proof fixture: the zuraffa_core inventory target is a regular
+      // FILE, not a directory, so the pubspec under it (whose parent is this
+      // regular file) is ENOTDIR for every uid. No chmod is involved, so this
+      // asserts the fail-closed path under root too — unlike chmod 000, which
+      // root bypasses (verified: root enters a chmod-000 directory).
+      File('${devRoot.path}/zuraffa_core')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('name: zuraffa_core\nversion: 8.0.0-dev.44\n');
 
       final log = '${root.path}/dart.log';
       final result = await Process.run(
@@ -286,6 +281,7 @@ void main() {
       final output = '${result.stdout}${result.stderr}';
       expect(result.exitCode, isNot(0), reason: output);
       expect(output, isNot(contains('fleet publish complete')), reason: output);
+      expect(output, contains('zuraffa_core'), reason: output);
       final dirs = File(log).existsSync()
           ? File(log).readAsLinesSync()
           : const <String>[];
@@ -923,11 +919,9 @@ void main() {
       // file text must contain ZERO occurrences of the root-skip call. That
       // call is what hid the fail-closed path when CI runs as root (#2662);
       // a chmod'd directory skips under root, so the skip must never return.
-      const _needle =
-          'markTest'
-          'Skipped(';
+      const needle = 'markTest' 'Skipped(';
       final self = File('test/release/publish_flow_scripts_test.dart');
-      final occurrences = self.readAsStringSync().split(_needle).length - 1;
+      final occurrences = self.readAsStringSync().split(needle).length - 1;
       expect(
         occurrences,
         0,
