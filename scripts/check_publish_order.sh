@@ -90,7 +90,7 @@ resolvable() {
 name: zuraffa_publish_order_probe
 publish_to: none
 environment:
-  sdk: ^3.11.0
+  sdk: ^3.14.0
 dependencies:
   $pkg: $ver
 EOF

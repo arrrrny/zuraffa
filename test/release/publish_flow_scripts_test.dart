@@ -916,4 +916,111 @@ void main() {
       expect(output, contains('check clean'), reason: output);
     });
   });
+
+  group('scripts/publish.sh version sed and self-host verify strict (#2645)', () {
+    test('the lib/src/version.dart sed rewrites the const String line on both branches', () {
+      final script = File('scripts/publish.sh').readAsStringSync();
+      // Every sed that rewrites lib/src/version.dart (one per OSTYPE branch)
+      // is extracted and run with the real sed against the real file. The
+      // unanchored pattern `^const version = '.*'` never matches the
+      // `const String version = '...'` line the generator emits, so a
+      // standalone version bump would leave the constant stale and the
+      // bump-drift guard would refuse the publish.
+      final programs = [
+        for (final m in RegExp(
+          r"sed -i(?: '')? \x22(s/[^\x22]*)\x22 lib/src/version\.dart",
+        ).allMatches(script))
+          m.group(1)!,
+      ];
+      expect(
+        programs,
+        hasLength(2),
+        reason:
+            'expected one version.dart sed per OSTYPE branch in scripts/publish.sh, found ${programs.length}',
+      );
+
+      final current = RegExp(
+        r"^const String version = '([^']*)';",
+        multiLine: true,
+      ).firstMatch(File('lib/src/version.dart').readAsStringSync())!.group(1)!;
+      for (final program in programs) {
+        // The script expands $VERSION inside double quotes; the test binds it.
+        final concrete = program.replaceAll(r'$VERSION', '9.9.9');
+        final fixture = File('${root.path}/version.dart')
+          ..writeAsStringSync(File('lib/src/version.dart').readAsStringSync());
+        final result = Process.runSync('sed', [concrete, fixture.path]);
+        expect(
+          result.exitCode,
+          0,
+          reason: 'sed failed on "$concrete": ${result.stderr}',
+        );
+        expect(
+          result.stdout,
+          contains("const String version = '9.9.9';"),
+          reason:
+              'sed program "$concrete" did not rewrite the const String version '
+              'line — the pattern must be anchored to "const String version = ..." '
+              'as lib/src/version.dart:11 carries it; output was: ${result.stdout}',
+        );
+        expect(
+          result.stdout,
+          isNot(contains("const String version = '$current';")),
+          reason:
+              'sed program "$concrete" left the old version line in place: ${result.stdout}',
+        );
+      }
+    });
+
+    test('self-host verify runs --strict on both the skip echo and the real call', () {
+      final script = File('scripts/publish.sh').readAsStringSync();
+      // The generated-output freshness gate must run strict like
+      // .github/workflows/ci.yaml:106 and scripts/lockstep_release_gate.sh:349 —
+      // a non-strict run misses stray extra files under lib/.
+      final invocations = [
+        for (final m in RegExp(
+          r"scripts/zfa self-host verify([^\x22\n]*)",
+        ).allMatches(script))
+          m.group(1)!,
+      ];
+      expect(
+        invocations,
+        hasLength(2),
+        reason:
+            'expected the verify call and its skip echo in scripts/publish.sh',
+      );
+      for (final tail in invocations) {
+        expect(
+          tail,
+          contains('--strict'),
+          reason:
+              'self-host verify invocation missing --strict: scripts/zfa self-host verify$tail',
+        );
+      }
+    });
+
+    test('all three scratch probes declare sdk: ^3.14.0 and no stale ^3.11.0', () {
+      // The three release probe scripts generate scratch consumer/pubspec files
+      // that resolve against the package; they must carry the same SDK floor
+      // as pubspec.yaml (^3.14.0), not the older ^3.11.0.
+      for (final path in [
+        'scripts/publish.sh',
+        'scripts/check_publish_order.sh',
+        'scripts/lockstep_release_gate.sh',
+      ]) {
+        final script = File(path).readAsStringSync();
+        expect(
+          script,
+          isNot(contains('sdk: ^3.11.0')),
+          reason:
+              '$path still declares the stale probe SDK sdk: ^3.11.0 (pubspec.yaml requires ^3.14.0)',
+        );
+        expect(
+          script,
+          contains('sdk: ^3.14.0'),
+          reason:
+              '$path scratch probe does not declare the package SDK sdk: ^3.14.0',
+        );
+      }
+    });
+  });
 }

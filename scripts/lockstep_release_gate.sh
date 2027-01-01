@@ -284,7 +284,7 @@ name: zuraffa_clean_consumer
 description: The clean-consumer resolve gate of the lockstep release.
 publish_to: none
 environment:
-  sdk: ^3.11.0
+  sdk: ^3.14.0
 dependencies:
   zuraffa: ^$TARGET_VERSION
 EOF
