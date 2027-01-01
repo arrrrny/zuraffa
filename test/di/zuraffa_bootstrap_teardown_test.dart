@@ -273,9 +273,8 @@ void main() {
     });
 
     test('the emitted field and run() parameter spell Object?', () {
-      // zuraffa_codegen splits generated files >600 LOC into a wrapper + part;
-      // the syncTransport field and the run() signature live in the facade part
-      // (zuraffa_codegen#1866), not in the 42-line wrapper, so read the part.
+      // The generated facade was part-split in dev.72: the public field and
+      // run() signature live in facade.dart, not the wrapper file.
       final source = File('lib/src/di/zuraffa_bootstrap/facade.dart')
           .readAsStringSync();
       final fieldLine = source
