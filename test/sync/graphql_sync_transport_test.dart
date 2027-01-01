@@ -281,4 +281,24 @@ void main() {
       await expectLater(transport.close(), completes);
     });
   });
+
+  group('GraphQLSyncTransport non-list entries', () {
+    test(
+      'a non-list entries value is a boundary failure naming non-list entries',
+      () async {
+        final transport = _transport(
+          (document, variables) async => <String, Object?>{
+            'syncPull': <String, Object?>{'entries': 42},
+          },
+        );
+
+        final failure =
+            (await transport.remotePatches()
+                    as Err<ZfaSyncPull<Workout, String>, AppFailure>)
+                .failure;
+        expect(failure.code, 'sync.graphql.pull');
+        expect(failure.message, 'syncPull answered a non-list entries');
+      },
+    );
+  });
 }
