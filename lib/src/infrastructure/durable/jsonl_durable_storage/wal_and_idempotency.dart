@@ -105,7 +105,11 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
   Future<void> compactThrough(int sequenceNumber) {
     return _serialized(() async {
       final doomed = _journal.values
-          .where((r) => r.sequence <= sequenceNumber)
+          .where(
+            (r) =>
+                r.sequence <= sequenceNumber &&
+                r.status != ZfaWalStatus.pending,
+          )
           .map((r) => r.recordId)
           .toList();
       final removed = <String, ZfaWalRecord>{};

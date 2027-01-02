@@ -103,7 +103,7 @@ final class FileWalRows implements PersistentStoreRows {
   @override
   Future<bool> erase(String collection, Object key) async {
     return _serialized(collection, () async {
-      if (!await _isLive(collection, _canonicalKeySlot(key))) return false;
+      if (!await _isLive(collection, _canonicalJson(key))) return false;
       await _append(collection, <String, Object?>{'key': key, 'erased': true});
       return true;
     });
@@ -284,11 +284,11 @@ final class FileWalRows implements PersistentStoreRows {
       }
       final row = record['row'];
       if (row is Map) {
-        latest[_canonicalKeySlot(record['key'])] = <String, Object?>{
+        latest[_canonicalJson(record['key'])] = <String, Object?>{
           for (final entry in record.entries) '${entry.key}': entry.value,
         };
       } else if (record['erased'] == true && !record.containsKey('row')) {
-        latest.remove(_canonicalKeySlot(record['key']));
+        latest.remove(_canonicalJson(record['key']));
       } else {
         throw WalCorruption(
           collection: collection,
@@ -380,43 +380,16 @@ final class FileWalRows implements PersistentStoreRows {
       ];
       return "[" + parts.join(",") + "]";
     }
-    return jsonEncode(value);
-  }
-
-  /// The canonical slot [key] is bucketed under.
-  ///
-  /// Maps are sorted by their encoded key and composite values are
-  /// encoded recursively, so a reordered composite Map addresses the
-  /// same slot as the same Map in another insertion order; an Enum
-  /// and a DateTime keep their canonical form. Everything else keeps
-  /// `jsonEncode`'s exact text, so rows written under the old slot
-  /// are still found.
-
-  String _canonicalKeySlot(Object? key) {
-    if (key is Map) {
-      final entries = <MapEntry<String, String>>[
-        for (final entry in key.entries)
-          MapEntry<String, String>(
-            jsonEncode(entry.key.toString()),
-            _canonicalKeySlot(entry.value),
-          ),
-      ]..sort((a, b) => a.key.compareTo(b.key));
-      final parts = <String>[];
-      for (final entry in entries) {
-        parts.add(entry.key + ':' + entry.value);
-      }
-      return '{' + parts.join(',') + '}';
+    if (value is Enum) {
+      return jsonEncode(value.name);
     }
-    if (key is List) {
-      return '[' + key.map(_canonicalKeySlot).join(',') + ']';
+    if (value is DateTime) {
+      return jsonEncode(value.toIso8601String());
     }
-    if (key is Enum) {
-      return jsonEncode(key.name);
+    if (value is String || value is num || value is bool || value == null) {
+      return jsonEncode(value);
     }
-    if (key is DateTime) {
-      return jsonEncode(key.toIso8601String());
-    }
-    return _canonicalJson(jsonDecode(jsonEncode(key)));
+    return _canonicalJson(jsonDecode(jsonEncode(value)));
   }
 
   /// Whether [slot]'s newest record is a live row.
@@ -529,7 +502,10 @@ final class FileWalRows implements PersistentStoreRows {
         try {
           raw = utf8.decode(pending.reversed.toList(), allowMalformed: false);
         } on FormatException {
-          // torn multibyte tail: skip so _append repairs
+          // Invalid UTF-8 in the final pending line (a newline-less tail, or
+          // the first line when the backward walk exhausts a chunk): treat as
+          // incomplete and skip so _append repairs (#403), mirroring the
+          // lenient visitLine path above.
           raw = '';
         }
         final stripped = raw.endsWith("\r")
@@ -549,7 +525,10 @@ final class FileWalRows implements PersistentStoreRows {
           }
         }
         if (complete) visit(stripped, pendingLow, true);
-        // invalid unterminated final: skip so _append repairs
+        // The block governs the last line read in backward order — the
+        // newline-less tail, or the first line when the walk exhausts a chunk
+        // — not only a "final" line; an undecodable one is skipped as
+        // incomplete so _append repairs (#403).
       }
     } finally {
       await reader.close();
