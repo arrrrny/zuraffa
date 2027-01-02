@@ -143,6 +143,8 @@ final class FaultInjectingOutboxStorage implements ZfaOutboxStorage {
     }
     if (fault.signal != null) {
       await fault.signal!;
+      _faultLog.add('${op.name}:hang');
+      return null;
     }
     if (fault.torn) {
       _faultLog.add('${op.name}:tornWrite');
