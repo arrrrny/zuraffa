@@ -98,7 +98,7 @@ void main() {
             expect(
               refused,
               isA<StorageFailure>().having(
-                (f) => (f as StorageFailure).code,
+                (f) => f.code,
                 'code',
                 'storage.lock_held',
               ),
@@ -156,7 +156,7 @@ void main() {
           expect(
             b,
             isA<StorageFailure>().having(
-              (f) => (f as StorageFailure).code,
+              (f) => f.code,
               'code',
               'storage.lock_held',
             ),
