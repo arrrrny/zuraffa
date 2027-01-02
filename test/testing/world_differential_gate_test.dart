@@ -1,17 +1,35 @@
 // Coverage for the Layer 3 WorldDifferentialGate proof harness
 // (lib/src/testing/world_differential_gate.dart), the next-tranche testing
 // artifact named by issue #2701. These tests drive the real public API; the
-// file is generated facade surface and is not edited here.
+// gate itself is generated facade surface and is not edited here — this
+// hand-written suite is adapted to the generated gate's current signature,
+// which carries each world's outcome as a `ZfaDiffOutcome` (passed flag plus
+// payload) rather than a bare payload.
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
 import 'package:zuraffa/zuraffa_testing.dart';
 
 /// The canonical worlds a parity verdict is judged over — `isParity` requires
-/// exactly this key set, no more and no fewer.
+/// exactly this key set, no more and no fewer. Mirrors the generated gate's
+/// `WorldDifferentialGate.worlds` (zuraffa_core 8.0.0-dev.77): three worlds,
+/// `Hive` no longer part of the canonical set.
 const List<String> kWorlds = <String>['InMemory', 'SQLite', 'FileWal'];
 
-Map<String, Object?> _parity(Object? Function(String world) perWorld) =>
-    <String, Object?>{for (final w in kWorlds) w: perWorld(w)};
+/// The same worlds as gate outcomes: each payload wrapped by the gate's own
+/// `ZfaDiffOutcome.of`, so the suite feeds `isParity` the shape it now takes.
+Map<String, ZfaDiffOutcome> _parity(Object? Function(String world) perWorld) =>
+    <String, ZfaDiffOutcome>{
+      for (final w in kWorlds) w: ZfaDiffOutcome.of(() => perWorld(w)),
+    };
+
+/// Comparable view of an outcomes map: `ZfaDiffOutcome` has no value `==`, so
+/// parity comparisons normalize to (world, passed, payload), sorted by world so
+/// the comparison itself is order-independent.
+List<Object?> _signatures(Map<String, ZfaDiffOutcome> outcomes) =>
+    outcomes.entries
+        .map((e) => [e.key, e.value.passed, e.value.payload])
+        .toList()
+      ..sort((a, b) => (a[0] as String).compareTo(b[0] as String));
 
 void main() {
   final gate = WorldDifferentialGate();
@@ -21,7 +39,10 @@ void main() {
       'runs every binding and answers each world payload keyed by world',
       () {
         final outcomes = gate.run({'InMemory': () => 1, 'SQLite': () => 2});
-        expect(outcomes, {'InMemory': 1, 'SQLite': 2});
+        expect(outcomes['InMemory']!.passed, isTrue);
+        expect(outcomes['InMemory']!.payload, 1);
+        expect(outcomes['SQLite']!.passed, isTrue);
+        expect(outcomes['SQLite']!.payload, 2);
       },
     );
 
@@ -34,24 +55,28 @@ void main() {
         });
         // The broken world never crashes the gate; it is contained as its error
         // payload and is distinguishable from the healthy world.
-        expect(outcomes['InMemory'], 1);
+        expect(outcomes['InMemory']!.passed, isTrue);
+        expect(outcomes['InMemory']!.payload, 1);
         expect(outcomes.containsKey('SQLite'), isTrue);
-        expect(outcomes['SQLite'], isNot(1));
+        expect(outcomes['SQLite']!.passed, isFalse);
+        expect(outcomes['SQLite']!.payload, isA<StateError>());
       },
     );
 
     test('is order-independent over the bindings map', () {
       final a = gate.run({
         'InMemory': () => 'a',
+        'Hive': () => 'b',
         'SQLite': () => 'c',
         'FileWal': () => 'd',
       });
       final b = gate.run({
         'FileWal': () => 'd',
         'SQLite': () => 'c',
+        'Hive': () => 'b',
         'InMemory': () => 'a',
       });
-      expect(a, b);
+      expect(_signatures(a), _signatures(b));
     });
   });
 
@@ -74,33 +99,33 @@ void main() {
     });
 
     test('false when a canonical world is missing', () {
-      final missing = <String, Object?>{
-        'InMemory': 1,
-        'SQLite': 1,
+      final two = <String, ZfaDiffOutcome>{
+        'InMemory': ZfaDiffOutcome.of(() => 1),
+        'SQLite': ZfaDiffOutcome.of(() => 1),
       }; // no FileWal
-      expect(gate.isParity(missing), isFalse);
+      expect(gate.isParity(two), isFalse);
     });
 
     test(
-      'false when the key set has an extra world beyond the canonical three',
+      'false when the key set has an extra world beyond the canonical four',
       () {
         expect(
           gate.isParity({
-            'InMemory': 1,
-            'SQLite': 1,
-            'FileWal': 1,
-            'Extra': 1, // extra key beyond the canonical worlds
+            'InMemory': ZfaDiffOutcome.of(() => 1),
+            'SQLite': ZfaDiffOutcome.of(() => 1),
+            'FileWal': ZfaDiffOutcome.of(() => 1),
+            'Hive2': ZfaDiffOutcome.of(() => 1), // extra world beyond canonical
           }),
           isFalse,
         );
-        expect(gate.isParity(<String, Object?>{}), isFalse);
+        expect(gate.isParity(<String, ZfaDiffOutcome>{}), isFalse);
       },
     );
 
     test('compares nested collections structurally, not by identity', () {
       // Two distinct but structurally-equal nested collections must read as
       // parity; `==` on a List/Map is identity, so this exercises the recursive
-      // deep-equality across all three canonical worlds.
+      // deep-equality across all four canonical worlds.
       expect(
         gate.isParity(
           _parity(
