@@ -133,16 +133,27 @@
 # (arrrrny/zuraffa_codegen@850747b0, branch fix/issue-2766-dev81) for the
 # #2737 re-emit: the input-status-preserving emitter this PR's facade carries.
 # Move zuraffa_codegen back to the hosted 8.0.0-dev.82 release once that ships.
+#
+# Raised to the #2805 split emitter (arrrrny/zuraffa_codegen@f9d6ddd,
+# branch fix/issue-2800) for the #2787 re-emit: this codegen emits
+# lib/src/persistence/persistent_rows.dart as root+part
+# (persistent_rows.dart 115 + persistent_rows_part.dart 535, each <=600 LOC),
+# repairing the red base that blocked every PR (zuラaffa #2787). The split
+# exists only on this dev.83-line emitter, so the re-emit also carries the
+# codegen's current idempotency emit (2 wal_and_idempotency.dart files);
+# verify --strict is byte-identical against the re-emitted tree. Move
+# zuraffa_codegen to zuラaffa_codegen master once #2805 merges.
 name: zfa_self_host_gate
 publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
 # Regular dependency (not an override — #2633 bans overriding pub.dev-only
-  # packages), pinned to the #2766 dev.81 codegen fix, same pattern as the
-  # prior zuraffa_codegen git-commit pin (d4802d1c, #2746).
+  # packages), pinned to the #2805 dev.83 split-codegen fix (persistent_rows
+  # root+part, each <=600 LOC) for the #2787 re-emit, same pattern as the
+  # prior zuraffa_codegen git-commit pins (d4802d1c #2746, 850747b0 #2766).
   zuraffa_codegen:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen
-      ref: 850747b0a9dc2538559d9fcc6499bd36b0c165ad
+      ref: f9d6ddd586f8ed66d54ec46ed09ae16c62ac6b2c
   zuraffa_core: 8.0.0-dev.82

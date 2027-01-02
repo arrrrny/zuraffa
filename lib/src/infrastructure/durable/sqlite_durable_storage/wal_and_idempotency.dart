@@ -48,7 +48,8 @@ mixin _JournalWalPart on _Helpers {
 
   Future<void> commit(ZfaIdempotencyRecord record) {
     return serialized(() async {
-      await _append('idem', 'upsert', record.requestId, record.toWire());
+      final committed = record.copyWith(status: ZfaIdempotencyStatus.committed);
+      await _append('idem', 'upsert', record.requestId, committed.toWire());
     });
   }
 

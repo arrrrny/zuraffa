@@ -33,6 +33,7 @@ lib/src/infrastructure/durable/sqlite_durable_storage.dart 1
 lib/src/persistence/file_wal_store_datasource.dart 1
 lib/src/persistence/in_memory_store_datasource.dart 1
 lib/src/persistence/persistent_rows.dart 1
+lib/src/persistence/persistent_rows_part.dart 1
 lib/src/persistence/persistent_store_adapter.dart 1
 lib/src/persistence/sqlite_store_datasource.dart 1
 lib/src/testing/fault_injecting_task_storage.dart 1
