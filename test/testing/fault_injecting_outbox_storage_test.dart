@@ -37,8 +37,12 @@ void main() {
         await delegate.enqueue(_outbox(entryId: 'entry-2'));
 
         final before = await delegate.readPending();
-        final countsBefore = {
-          for (final e in before) e.entryId: e.attemptCount,
+        // Snapshot each entry's full stamped wire value, keyed by entryId,
+        // so a partial stamp (attemptCount unchanged but nextRetryAtMillis
+        // or lastError moved) cannot pass the unchanged-state check.
+        final stampsBefore = <String, (int, int?, String?)>{
+          for (final e in before)
+            e.entryId: (e.attemptCount, e.nextRetryAtMillis, e.lastError),
         };
 
         // Arm a failure on the batch op: a batch stamp is atomic, so a failed
@@ -56,12 +60,33 @@ void main() {
 
         final after = await delegate.readPending();
         expect(after, hasLength(2), reason: 'the failed batch dropped entries');
+        expect(
+          after.map((e) => e.entryId).toSet(),
+          stampsBefore.keys.toSet(),
+          reason: 'the failed batch changed the entry set',
+        );
         for (final entry in after) {
+          final stamped = stampsBefore[entry.entryId]!;
           expect(
             entry.attemptCount,
-            countsBefore[entry.entryId],
+            stamped.$1,
             reason:
-                '${entry.entryId} was partially stamped by the failed batch',
+                '${entry.entryId} attemptCount was partially stamped by the '
+                'failed batch',
+          );
+          expect(
+            entry.nextRetryAtMillis,
+            stamped.$2,
+            reason:
+                '${entry.entryId} nextRetryAtMillis was partially stamped by '
+                'the failed batch',
+          );
+          expect(
+            entry.lastError,
+            stamped.$3,
+            reason:
+                '${entry.entryId} lastError was partially stamped by the '
+                'failed batch',
           );
         }
       },

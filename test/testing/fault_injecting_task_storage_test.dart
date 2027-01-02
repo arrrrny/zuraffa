@@ -69,6 +69,14 @@ void main() {
       expect(storage.queuedFaults(ZfaTaskStorageOp.upsertTask), 1);
       expect(storage.calls, <ZfaTaskStorageOp>[ZfaTaskStorageOp.upsertTask]);
 
+      // Fire one failure first so faultLog is populated: reset must clear a
+      // non-empty history, not an empty one that passes without clearing.
+      await expectLater(storage.loadTask('task-1'), throwsA(same(_boom)));
+      expect(storage.faultLog, <String>['loadTask:fail']);
+      // Other faults stay queued: 2 loadTask + 1 upsertTask.
+      expect(storage.queuedFaults(ZfaTaskStorageOp.loadTask), 2);
+      expect(storage.queuedFaults(ZfaTaskStorageOp.upsertTask), 1);
+
       storage.resetFaults();
 
       expect(storage.queuedFaults(ZfaTaskStorageOp.loadTask), 0);
