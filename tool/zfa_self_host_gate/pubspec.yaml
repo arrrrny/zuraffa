@@ -111,27 +111,25 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  # Pinned to arrrrny/zuraffa_codegen commit 1c8c2dd8 (tip of the strong
-  # branch fix/issue-2691-strong-72, the #2691 strong emitter). This commit
-  # keeps the strong adapter — the #2691 record-input pool form with the static
-  # _decodePooled/_decodeStrict helpers — and emits the committed strong facade
-  # byte-identically (`zfa self-host verify --strict` green, full lib diff
-  # empty). The earlier pin 07501d70 on fix/issue-2724-strong72 reverted that
-  # adapter to the plain capturing closure, which regresses #2691 and drifts
-  # against the merged strong facade, so it is not used. A git commit ref,
-  # never a branch name or path override (CI has no sibling checkouts; a sha
-  # is fail-closed).
+  # Pinned to arrrrny/zuraffa_codegen commit ca3fffd7 (82b96f65 + the #2691
+  # strong-72 safe-closure patch + the #703 fail-closed schemaVersion block):
+  # it emits the isolate-safe _decodeStrict/_decodePooled closure (#2123) AND
+  # the #703 fail-closed schemaVersion guard, on the dev.72 core the facade
+  # targets. A git commit sha, never a branch name (fail-closed; CI has no
+  # sibling checkouts). NOTE: ca3fffd7 emits persistent_rows on the
+  # _canonicalKeySlot form; master's _canonicalJson is the #2667 routing-correct
+  # refinement — see the re-emit verification before landing.
   zuraffa_codegen:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen
-      ref: 1c8c2dd8
+      ref: ca3fffd760cd91768653bf4710b1134ebac7e77c
   zuraffa_core: 8.0.0-dev.72
 # The facade targets zuraffa_core 8.0.0-dev.72 (its published core), so the
-# gate resolves zuraffa_codegen against that SAME core. #2691: the facade
+# gate resolves zuraffa_codegen against that SAME core. #2691/#2706: the facade
 # decode is the strong form (record input + static _decodePooled tear-off,
-# capturing nothing), which the released 8.0.0-dev.72 closure does not emit,
-# so the gate is git-pinned to the strong fix branch
-# fix/issue-2691-strong-72 of arrrrny/zuraffa_codegen (master PR #2637 carries
-# the same strong form) until a strong 8.0.0-dev.N publishes. Pinned as a
-# regular git dependency, not dependency_overrides: the manifest registry law
-# bans overrides of pub.dev-only packages — arrrrny/zuraffa#2633.
+# capturing nothing) plus the #703 fail-closed schemaVersion guard, which the
+# released 8.0.0-dev.72 closure does not emit, so the gate is git-pinned to
+# ca3fffd7 (strong + #703, dev.72-compatible) until a strong 8.0.0-dev.N
+# publishing it does. Pinned as a regular git dependency, not
+# dependency_overrides: the manifest registry law bans overrides of
+# pub.dev-only packages — arrrrny/zuraffa#2633.

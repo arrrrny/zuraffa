@@ -76,6 +76,26 @@ final class InMemoryStoreDataSource<T extends ZorphyEntityBase<Object?>>
   >(ZorphyEntityDescriptor<E> descriptor, Map<String, Object?> raw) {
     final current = descriptor.schemaVersion;
     final rawVersion = raw['schemaVersion'];
+    // A non-int non-null `schemaVersion` is corrupt, not an older version:
+    // fail closed here instead of coercing it to v1 and letting `migrateWire`
+    // rewrite the record with `current` (issue #703).
+    if (rawVersion != null && rawVersion is! int) {
+      return Result<E, AppFailure>.err(
+        AppFailure.boundaryViolation(
+          message:
+              'decode failed for ${descriptor.typeName}: /schemaVersion must be an int, got ${rawVersion.runtimeType}',
+          violations: <FieldViolation>[
+            FieldViolation(
+              path: '/schemaVersion',
+              expected: 'an int',
+              actual: '${rawVersion.runtimeType}',
+              code: 'invalid_schema_version',
+            ),
+          ],
+        ),
+      );
+    }
+    // `rawVersion` is null (omitted, means v1) or an int here.
     final fromVersion = rawVersion is int ? rawVersion : 1;
     final migrate = descriptor.migrateWire;
     var effective = raw;
