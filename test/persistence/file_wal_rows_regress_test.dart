@@ -174,4 +174,78 @@ void main() {
       );
     },
   );
+
+  test('erase skips a torn multibyte tail instead of throwing Utf8Error (F1 #2744)', () async {
+    final dir = _tmp();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    // One complete row, then a trailing fragment that is a valid-record
+    // prefix truncated mid-multibyte-character (no trailing newline, invalid
+    // UTF-8). erase() must skip the torn tail and repair via _append instead
+    // of throwing Utf8Error out of the erase path.
+    final bytes = <int>[
+      ...utf8.encode('{"key":"a","row":{"v":1}}\n'),
+      ...utf8.encode('{"key":"b","row":{"v":"'),
+      0xF0,
+      0x9F, // start of an emoji, truncated mid-sequence -> invalid UTF-8 tail
+    ];
+    await _write(dir, 'c', bytes);
+    final rows = FileWalRows(directoryPath: dir.path);
+    await expectLater(
+      rows.erase('c', 'a'),
+      completes,
+      reason: 'erase() must not throw Utf8Error on a torn multibyte tail',
+    );
+    final live = await rows.rows('c');
+    expect(
+      live.map((r) => r['v']),
+      isNot(contains(1)),
+      reason: 'erase("a") must find and erase the live row past the torn tail',
+    );
+    expect(
+      live.map((r) => r['v']),
+      isNot(contains(2)),
+      reason: 'the torn tail must be repaired/truncated, not read as row b',
+    );
+  });
+
+  test('erase skips an invalid fragment at the walk boundary instead of throwing (F1 trailing block #2744)', () async {
+    final dir = _tmp();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    // An invalid-UTF-8 fragment at offset 0 (the _walkBackwards trailing-block
+    // fragment) followed by a valid row. Erasing a key that is not present
+    // forces the walker to the walk boundary, where the old unguarded strict
+    // decode threw Utf8Error; it must now skip the invalid fragment and
+    // report not-found instead.
+    final bytes = <int>[
+      0xF0,
+      0x9F, // truncated multibyte sequence -> invalid UTF-8 at offset 0
+      ...utf8.encode('\n{"key":"a","row":{"v":1}}\n'),
+    ];
+    await _write(dir, 'c', bytes);
+    final rows = FileWalRows(directoryPath: dir.path);
+    expect(
+      await rows.erase('c', 'missing'),
+      isFalse,
+      reason: 'erase must skip the invalid fragment and report not-found, not throw',
+    );
+  });
+
+  test('erase visits a valid complete trailing record with no newline (no regression)', () async {
+    final dir = _tmp();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    await _write(
+      dir,
+      'c',
+      utf8.encode('{"key":"a","row":{"v":1}}\n{"key":"b","row":{"v":2}}'),
+    );
+    final rows = FileWalRows(directoryPath: dir.path);
+    expect(
+      await rows.erase('c', 'b'),
+      isTrue,
+      reason: 'a valid complete trailing record without a newline must still be visited',
+    );
+    final live = await rows.rows('c');
+    expect(live.map((r) => r['v']), isNot(contains(2)));
+    expect(live.map((r) => r['v']), contains(1));
+  });
 }
