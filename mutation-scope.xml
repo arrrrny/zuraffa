@@ -58,6 +58,7 @@
     <file>lib/src/persistence/file_wal_store_datasource.dart</file>
     <file>lib/src/persistence/in_memory_store_datasource.dart</file>
     <file>lib/src/persistence/persistent_rows.dart</file>
+    <file>lib/src/persistence/persistent_rows_part.dart</file>
     <file>lib/src/persistence/persistent_store_adapter.dart</file>
     <file>lib/src/persistence/sqlite_store_datasource.dart</file>
     <file>lib/src/sync/graphql_sync_transport.dart</file>
