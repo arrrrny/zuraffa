@@ -39,12 +39,14 @@ void main() {
       final committed = rec(1, 'intent-a', 'id-X', ZfaWalStatus.pending);
       await store.append(committed);
       await store.markCommitted(committed.recordId, commitMetadata: {'k': 'v'});
-      // replacement pending upsert for the same id (sequence 2 keeps it live)
-      await store.append(rec(2, 'intent-a', 'id-X', ZfaWalStatus.pending));
-      // compact through the OLD commit only, keeping the pending replacement,
-      // which forces a retained rewrite that must not emit the stale commit
-      // envelope for id-X.
-      await store.compactThrough(1);
+      // replacement pending upsert sharing the SAME recordId (same sequence),
+      // so this is a true same-ID upsert rather than a new record
+      final replacement = rec(1, 'intent-a', 'id-X', ZfaWalStatus.pending);
+      expect(replacement.recordId, committed.recordId);
+      await store.append(replacement);
+      // compact BELOW the shared sequence to force a retained rewrite that
+      // must not emit the stale committed envelope for id-X
+      await store.compactThrough(0);
       await store.close();
 
       final reopened = await JsonlDurableStorage.open(segment);
