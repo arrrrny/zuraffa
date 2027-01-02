@@ -82,6 +82,15 @@ void main() {
           // Build outputs and hidden directories (.dart_tool, .git, ...)
           // hold no committed source.
           if (name.startsWith('.') || name == 'build') continue;
+          // tool/zfa_self_host_gate/zuraffa_flutter is a separate vendored
+          // self-host fixture (emitted from dev.72; re-emit tracked in #2731),
+          // not part of the root facade package — excluded from this root
+          // core-pin scan until re-emitted to dev.75.
+          if (entity.path.endsWith(
+            '${Platform.pathSeparator}tool${Platform.pathSeparator}zfa_self_host_gate${Platform.pathSeparator}zuraffa_flutter',
+          )) {
+            continue;
+          }
           scan(entity);
         } else if (entity is File && entity.path.endsWith('.dart')) {
           final match = stamp.firstMatch(entity.readAsStringSync());

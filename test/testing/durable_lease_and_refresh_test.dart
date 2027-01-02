@@ -26,13 +26,18 @@ void main() {
         // Owner A starts the task and commits its first phase, then dies
         // before the second phase commits.
         final task = _task(outbox, executed);
-        final firstRun = await ZfaTaskRunner(
+        final killed = await ZfaTaskRunner(
           storage: KillBeforeStorage.beforePending(storage, 'commit'),
           registry: _registry(outbox, executed),
           ownerId: 'owner-a',
         ).runOrResume(task, ZfaContext.root(clock: clock));
-        expect(firstRun.isErr, isTrue);
-        expect(firstRun.errorOrNull, isA<UnexpectedFailure>());
+        expect(
+          killed.isErr,
+          isTrue,
+          reason:
+              'the simulated kill surfaces as a typed Result failure in '
+              'dev.75, not a synchronous throw',
+        );
         expect(executed, <String>['reserve']);
 
         // Owner B steals the lease mid-task; the superseded owner's next

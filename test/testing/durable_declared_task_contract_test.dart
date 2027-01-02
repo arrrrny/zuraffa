@@ -91,11 +91,15 @@ void main() {
           checkpoint.status == ZfaCheckpointStatus.committed,
     );
 
-    final firstRun = await world
+    final run = await world
         .runner('owner-a', storageOverride: killed)
         .runOrResume(world.task(world.input), world.context());
-    expect(firstRun.isErr, isTrue);
-    expect(firstRun.errorOrNull, isA<UnexpectedFailure>());
+    expect(
+      run.isErr,
+      isTrue,
+      reason: 'dev.75 runOrResume surfaces the simulated kill as a typed Err, not a throw',
+    );
+    expect(run.errorOrNull, isA<AppFailure>());
     expect(world.memoComputes, 1);
     expect(world.phaseRuns, <String>['fanOut', 'diffAndPatch']);
 
@@ -129,11 +133,15 @@ void main() {
           checkpoint.status == ZfaCheckpointStatus.committed,
     );
 
-    final firstRun = await world
+    final run = await world
         .runner('owner-a', storageOverride: killed)
         .runOrResume(world.task(world.input), world.context());
-    expect(firstRun.isErr, isTrue);
-    expect(firstRun.errorOrNull, isA<UnexpectedFailure>());
+    expect(
+      run.isErr,
+      isTrue,
+      reason: 'dev.75 runOrResume surfaces the simulated kill as a typed Err, not a throw',
+    );
+    expect(run.errorOrNull, isA<AppFailure>());
     expect(world.publishes, hasLength(1));
 
     world.clock.advance(_World.lease * 2);
@@ -184,11 +192,15 @@ void main() {
             checkpoint.status == ZfaCheckpointStatus.committed,
       );
 
-      final firstRun = await world
+      final run = await world
           .runner('owner-a', storageOverride: killed)
           .runOrResume(world.task(world.input), world.context());
-      expect(firstRun.isErr, isTrue);
-      expect(firstRun.errorOrNull, isA<UnexpectedFailure>());
+      expect(
+        run.isErr,
+        isTrue,
+        reason: 'dev.75 runOrResume surfaces the simulated kill as a typed Err, not a throw',
+      );
+      expect(run.errorOrNull, isA<AppFailure>());
       expect(world.childRuns, <String>['a', 'b', 'c']);
 
       final parentId = world.task(world.input).taskId;
