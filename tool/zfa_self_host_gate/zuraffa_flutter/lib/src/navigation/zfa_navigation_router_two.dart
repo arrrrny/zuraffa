@@ -163,7 +163,7 @@ extension _ZfaRouterDelegateActions on ZfaRouterDelegate {
     try {
       final redirected = await _redirect(
         _resolve('$location$query').state,
-        context,
+        context.withoutCancellation(),
       );
       if (_disposed ||
           generation != _navigationGeneration ||
@@ -180,6 +180,18 @@ extension _ZfaRouterDelegateActions on ZfaRouterDelegate {
         return;
       }
       _currentTab = _tabIndexFor(redirectedState) ?? _currentTab;
+      final shell = _shellOf(redirectedState);
+      if (shell != null) {
+        final existing = _stack.indexWhere(
+          (entry) => _shellOf(entry.state) == shell,
+        );
+        if (existing >= 0) {
+          _stack.removeRange(existing + 1, _stack.length);
+          _stack[existing] = _StackEntry(_stack[existing].id, redirectedState);
+          _notify();
+          return;
+        }
+      }
       _stack[_stack.length - 1] = _StackEntry(_stack.last.id, redirectedState);
       _notify();
     } on Object catch (error, stackTrace) {
@@ -240,6 +252,93 @@ extension _ZfaRouterDelegateActions on ZfaRouterDelegate {
         final tab = destination.tabs[index];
         if (tab.name == name) {
           return _NamedMatch(_tabPatterns[tab]!, index);
+        }
+      }
+    }
+    return null;
+  }
+
+  Future<void> _replayDeepLinks() async {
+    if (_disposed) {
+      return;
+    }
+    if (_replaying) {
+      return;
+    }
+    _replaying = true;
+    try {
+      while (!_disposed) {
+        final ready = isReady;
+        if (ready != null && !ready()) {
+          return;
+        }
+        final next = _deepLinks.take();
+        if (next == null) {
+          return;
+        }
+        await setNewRoutePath(next);
+      }
+    } finally {
+      _replaying = false;
+    }
+  }
+
+  void _buildLiteralMaps() {
+    final literalPaths = <String>{};
+    for (final destination in _destinations) {
+      if (!destination.path.contains(":")) literalPaths.add(destination.path);
+      for (final tab in destination.tabs) {
+        if (!tab.path.contains(":")) literalPaths.add(tab.path);
+      }
+    }
+    _literalFirstAny = <String, ZfaDestination>{};
+    _literalFirstShell = <String, ZfaDestination>{};
+    for (final path in literalPaths) {
+      for (final destination in _destinations) {
+        final matches =
+            _destinationPatterns[destination]!.match(path) != null ||
+            destination.tabs.any((t) => _tabPatterns[t]!.match(path) != null);
+        if (matches) _literalFirstAny.putIfAbsent(path, () => destination);
+        if (destination.isTabShell && matches) {
+          _literalFirstShell.putIfAbsent(path, () => destination);
+        }
+      }
+    }
+  }
+
+  ZfaDestination? _shellOf(ZfaRouteState state) {
+    final fast = _literalFirstShell[state.location];
+    if (fast != null) {
+      return fast;
+    }
+    for (final destination in _destinations) {
+      if (!destination.isTabShell) {
+        continue;
+      }
+      if (_destinationPatterns[destination]!.match(state.location) != null) {
+        return destination;
+      }
+      for (final tab in destination.tabs) {
+        if (_tabPatterns[tab]!.match(state.location) != null) {
+          return destination;
+        }
+      }
+    }
+    return null;
+  }
+
+  ZfaDestination? _destinationFor(ZfaRouteState state) {
+    final fast = _literalFirstAny[state.location];
+    if (fast != null) {
+      return fast;
+    }
+    for (final destination in _destinations) {
+      if (_destinationPatterns[destination]!.match(state.location) != null) {
+        return destination;
+      }
+      for (final tab in destination.tabs) {
+        if (_tabPatterns[tab]!.match(state.location) != null) {
+          return destination;
         }
       }
     }

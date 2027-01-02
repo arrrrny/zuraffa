@@ -53,8 +53,9 @@ final class ZfaE2eWireCodec {
   }
 
   /// The structural diff between two trees, by contract id (issue
-  /// #1998: the generated value equality replaces the old
-  /// signature helper).
+  /// #2121: a structural node equality replaces the generated `==`
+  /// for the changed computation, because the generated `==` compares
+  /// `value` with `==`, which is identity for a Map/List).
   static ZfaE2eTreeDiff treeDiffBetween(ZfaE2eNode before, ZfaE2eNode after) {
     final beforeById = <String, ZfaE2eNode>{
       for (final node in before.flattened) node.contractId: node,
@@ -73,7 +74,9 @@ final class ZfaE2eWireCodec {
     final changed = <String>[];
     for (final entry in afterById.entries) {
       final previous = beforeById[entry.key];
-      if (previous != null && previous != entry.value) changed.add(entry.key);
+      if (previous != null && !_sameZfaE2eNode(previous, entry.value)) {
+        changed.add(entry.key);
+      }
     }
     changed.sort();
     return ZfaE2eTreeDiff(added: added, removed: removed, changed: changed);
@@ -125,10 +128,19 @@ final class ZfaE2eWireCodec {
     }
     final rawChildren = raw['children'];
     if (rawChildren is Map) {
-      normalized['children'] = [
-        for (final entry in rawChildren.entries)
-          _normalizeNodeWire(_asMap(entry.value), entry.key as String),
-      ];
+      final children = <Map<String, Object?>>[];
+      for (final entry in rawChildren.entries) {
+        final key = entry.key;
+        if (key is! String) {
+          throw ZfaE2eProtocolError(
+            'ZfaE2eNode',
+            raw,
+            detail: 'children map key must be a String, got ${key.runtimeType}',
+          );
+        }
+        children.add(_normalizeNodeWire(_asMap(entry.value), key));
+      }
+      normalized['children'] = children;
     } else if (rawChildren is List) {
       normalized['children'] = [
         for (final child in rawChildren) _normalizeNodeWire(_asMap(child), ''),
@@ -178,5 +190,60 @@ final class ZfaE2eWireCodec {
 
   static double _e2eDouble(Object? value) {
     return value is num ? value.toDouble() : 0;
+  }
+
+  /// Structural node equality (issue #2121): the generated `==`
+  /// compares `value` with `==`, which is identity for a Map/List, so
+  /// two decodes of equal collection-valued state would false-diff.
+  /// Compares nodes recursively — scalars, the collection-valued
+  /// `value` (maps/lists recurse), bounds, and children — so equal
+  /// collection-valued state is not a contract-ID change.
+  static bool _sameZfaE2eNode(ZfaE2eNode a, ZfaE2eNode b) {
+    if (a.contractId != b.contractId ||
+        a.text != b.text ||
+        a.enabled != b.enabled ||
+        a.visible != b.visible) {
+      return false;
+    }
+    if (!_sameZfaE2eValue(a.value, b.value)) return false;
+    if (!_sameZfaE2eBounds(a.bounds, b.bounds)) return false;
+    if (a.children.length != b.children.length) return false;
+    for (var i = 0; i < a.children.length; i++) {
+      if (!_sameZfaE2eNode(a.children[i], b.children[i])) return false;
+    }
+    return true;
+  }
+
+  /// Structural equality for a node's collection-valued `value`
+  /// (issue #2121): maps and lists recurse, primitives use `==`.
+  static bool _sameZfaE2eValue(Object? a, Object? b) {
+    if (identical(a, b)) return true;
+    if (a is Map && b is Map) {
+      if (a.length != b.length) return false;
+      for (final entry in a.entries) {
+        if (!b.containsKey(entry.key)) return false;
+        if (!_sameZfaE2eValue(entry.value, b[entry.key])) return false;
+      }
+      return true;
+    }
+    if (a is List && b is List) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!_sameZfaE2eValue(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    return a == b;
+  }
+
+  /// Structural equality for two bounds rects (issue #2121): compares
+  /// the edges directly so the node equality does not depend on the
+  /// generated `==` shape.
+  static bool _sameZfaE2eBounds(ZfaE2eRect? a, ZfaE2eRect? b) {
+    if (a == null || b == null) return a == b;
+    return a.left == b.left &&
+        a.top == b.top &&
+        a.width == b.width &&
+        a.height == b.height;
   }
 }

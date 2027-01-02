@@ -47,3 +47,4 @@ lib/src/sync/http_json_sync_transport.dart 157
 lib/src/sync/in_memory_sync_transport.dart 19
 lib/src/sync/zfa_sync_coordinator.dart 6
 lib/src/sync/zfa_sync_report.dart 6
+lib/src/infrastructure/durable/durable_shared.dart 54

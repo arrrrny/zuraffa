@@ -1,11 +1,11 @@
 // dart format width=80
 part of 'listing.dart';
 
-// ignore_for_file: UNNECESSARY_CAST
 // ignore_for_file: type=lint
 typedef ListingKey = ({String sellerId, String sku});
 
-final class Listing implements ZorphyEntityBase<ListingKey> {
+final class Listing
+    implements ZorphyEntityBase<ListingKey>, ZorphyBoundedWireEncodable {
   const Listing.fromTrusted({
     required this.sellerId,
     required this.sku,
@@ -53,7 +53,10 @@ final class Listing implements ZorphyEntityBase<ListingKey> {
   String toString() =>
       'Listing(sellerId: ${sellerId}, sku: ${sku}, title: ${title}, price: ${price})';
 
-  ListingKey get principalKey => (sellerId: sellerId, sku: sku);
+  Map<String, Object?> get principalKey => <String, Object?>{
+    'sellerId': sellerId,
+    'sku': sku,
+  };
 
   static ZorphyBoundaryResult<Listing> fromWire(
     Map<String, Object?> raw, {
@@ -293,16 +296,30 @@ final class ListingPatch implements ZorphyPatch<Listing> {
   Set<String> get changedPaths {
     final paths = <String>{};
     for (final pointer in this.sellerId.changedPaths) {
-      paths.add(pointer.isEmpty ? '/sellerId' : '/sellerId$pointer');
+      paths.add(
+        pointer.isEmpty
+            ? Listing.sellerIdPointer
+            : '${Listing.sellerIdPointer}$pointer',
+      );
     }
     for (final pointer in this.sku.changedPaths) {
-      paths.add(pointer.isEmpty ? '/sku' : '/sku$pointer');
+      paths.add(
+        pointer.isEmpty ? Listing.skuPointer : '${Listing.skuPointer}$pointer',
+      );
     }
     for (final pointer in this.title.changedPaths) {
-      paths.add(pointer.isEmpty ? '/title' : '/title$pointer');
+      paths.add(
+        pointer.isEmpty
+            ? Listing.titlePointer
+            : '${Listing.titlePointer}$pointer',
+      );
     }
     for (final pointer in this.price.changedPaths) {
-      paths.add(pointer.isEmpty ? '/price' : '/price$pointer');
+      paths.add(
+        pointer.isEmpty
+            ? Listing.pricePointer
+            : '${Listing.pricePointer}$pointer',
+      );
     }
     return paths;
   }
@@ -398,7 +415,12 @@ final class ListingPatch implements ZorphyPatch<Listing> {
     );
   }
 
-  static ZorphyBoundaryResult<ListingPatch> fromWire(Map<String, Object?> raw) {
+  static ZorphyBoundaryResult<ListingPatch> fromWire(
+    Map<String, Object?> raw, {
+    ZorphyWireMode mode = ZorphyWireMode.tolerant,
+    int depth = 0,
+    int maxDepth = 64,
+  }) {
     final violations = <FieldViolation>[];
     final ops = ZorphyPatchWire.opsOf(raw, '', violations);
     final prefix = ZorphyPatchWire.opsPathOf(raw);
@@ -546,14 +568,18 @@ class ListingWireFixtures {
 }
 
 String _boundaryDescribe(Object? value) {
-  if (value == null) return 'null';
+  if (value == null) {
+    return 'null';
+  }
   final text = value.toString();
   final clipped = text.length > 60 ? '${text.substring(0, 60)}…' : text;
   return '${value.runtimeType} ("$clipped")';
 }
 
 T? _boundaryAs<T>(Object? value, String path, List<FieldViolation> violations) {
-  if (value is T) return value;
+  if (value is T) {
+    return value;
+  }
   violations.add(
     FieldViolation(
       path: path,
@@ -569,8 +595,12 @@ double? _boundaryDouble(
   String path,
   List<FieldViolation> violations,
 ) {
-  if (value is double) return value;
-  if (value is num) return value.toDouble();
+  if (value is double) {
+    return value;
+  }
+  if (value is num) {
+    return value.toDouble();
+  }
   violations.add(
     FieldViolation(
       path: path,
@@ -745,8 +775,50 @@ final class ListingKeyField {
 
 /// The reflection-free descriptor for [Listing] (issue #251).
 final class _ListingDescriptor
-    implements ZorphyCompositeKeyDescriptor<Listing, ListingKey> {
+    implements
+        ZorphyCompositeKeyDescriptor<Listing, ListingKey>,
+        ZorphyPatchWireDecodable<Listing>,
+        ZorphyKeyMapDigestible<Listing>,
+        ZorphyCompositeKeyDigestible<Listing, ListingKey> {
   const _ListingDescriptor._();
+
+  static final List<ZorphyDescriptorField<Listing, Object?>>
+  _descriptorAllFields = [
+    (ZorphyDescriptorField<Listing, Object?>(
+      'sellerId',
+      (entity) => entity.sellerId,
+      (entity, value) => entity.copyWith(sellerId: value as String),
+    )),
+    (ZorphyDescriptorField<Listing, Object?>(
+      'sku',
+      (entity) => entity.sku,
+      (entity, value) => entity.copyWith(sku: value as String),
+    )),
+    (ZorphyDescriptorField<Listing, Object?>(
+      'title',
+      (entity) => entity.title,
+      (entity, value) => entity.copyWith(title: value as String),
+    )),
+    (ZorphyDescriptorField<Listing, Object?>(
+      'price',
+      (entity) => entity.price,
+      (entity, value) => entity.copyWith(price: value as double),
+    )),
+  ];
+
+  static final List<String> _descriptorPointers = [
+    Listing.sellerIdPointer,
+    Listing.skuPointer,
+    Listing.titlePointer,
+    Listing.pricePointer,
+  ];
+
+  static final List<String> _descriptorWirePointers = [
+    Listing.sellerIdPointer,
+    Listing.skuPointer,
+    Listing.titlePointer,
+    Listing.pricePointer,
+  ];
 
   String get typeName {
     return 'Listing';
@@ -761,14 +833,14 @@ final class _ListingDescriptor
     return null;
   }
 
-  List<Field<Listing, Object?>> get principalKeyFields {
+  List<ZorphyDescriptorField<Listing, Object?>> get principalKeyFields {
     return [
-      Field<Listing, Object?>(
+      ZorphyDescriptorField<Listing, Object?>(
         'sellerId',
         (entity) => entity.sellerId,
         (entity, value) => entity.copyWith(sellerId: value as String),
       ),
-      Field<Listing, Object?>(
+      ZorphyDescriptorField<Listing, Object?>(
         'sku',
         (entity) => entity.sku,
         (entity, value) => entity.copyWith(sku: value as String),
@@ -800,6 +872,10 @@ final class _ListingDescriptor
     return '${field.length}:$field^@$tag${text.length}:$text|';
   }
 
+  String keyDigestOf(ListingKey key) {
+    return _keySegment('sellerId', key.sellerId) + _keySegment('sku', key.sku);
+  }
+
   Object? keyComponent(Listing entity, String field) {
     switch (field) {
       case 'sellerId':
@@ -816,7 +892,7 @@ final class _ListingDescriptor
     if (c0 is! String) {
       violations.add(
         FieldViolation(
-          path: '/sellerId',
+          path: Listing.sellerIdPointer,
           expected: 'String',
           actual: c0 == null ? 'null' : c0.runtimeType.toString(),
           code: c0 == null ? 'missing_principal_key' : 'invalid_principal_key',
@@ -827,7 +903,7 @@ final class _ListingDescriptor
     if (c1 is! String) {
       violations.add(
         FieldViolation(
-          path: '/sku',
+          path: Listing.skuPointer,
           expected: 'String',
           actual: c1 == null ? 'null' : c1.runtimeType.toString(),
           code: c1 == null ? 'missing_principal_key' : 'invalid_principal_key',
@@ -843,24 +919,24 @@ final class _ListingDescriptor
     return BoundaryOk((sellerId: c0 as String, sku: c1 as String));
   }
 
-  List<Field<Listing, Object?>> get fields {
+  List<ZorphyDescriptorField<Listing, Object?>> get fields {
     return [
-      Field<Listing, Object?>(
+      ZorphyDescriptorField<Listing, Object?>(
         'sellerId',
         (entity) => entity.sellerId,
         (entity, value) => entity.copyWith(sellerId: value as String),
       ),
-      Field<Listing, Object?>(
+      ZorphyDescriptorField<Listing, Object?>(
         'sku',
         (entity) => entity.sku,
         (entity, value) => entity.copyWith(sku: value as String),
       ),
-      Field<Listing, Object?>(
+      ZorphyDescriptorField<Listing, Object?>(
         'title',
         (entity) => entity.title,
         (entity, value) => entity.copyWith(title: value as String),
       ),
-      Field<Listing, Object?>(
+      ZorphyDescriptorField<Listing, Object?>(
         'price',
         (entity) => entity.price,
         (entity, value) => entity.copyWith(price: value as double),
@@ -891,20 +967,38 @@ final class _ListingDescriptor
     return Listing.fromWire(raw, mode: mode);
   }
 
-  Field<Listing, Object?>? fieldByPath(String jsonPointer) {
-    final name = jsonPointer.startsWith('/')
-        ? jsonPointer.substring(1)
-        : jsonPointer;
-    for (final field in fields) {
-      if (field.name == name) return field;
-    }
-    return null;
+  ZorphyBoundaryResult<ZorphyPatch<Listing>> patchFromWire(
+    Map<String, Object?> raw,
+  ) {
+    return ListingPatch.fromWire(raw)
+        .fold<ZorphyBoundaryResult<ZorphyPatch<Listing>>>(
+          (value) => BoundaryOk<ZorphyPatch<Listing>>(value),
+          (error) => BoundaryErr<ZorphyPatch<Listing>>(
+            targetType: error.targetType,
+            violations: error.violations,
+          ),
+        );
+  }
+
+  ZorphyBoundaryResult<String> keyDigestFromMap(Map<String, Object?> key) {
+    final decoded = decodeKey(key);
+    return decoded.fold<ZorphyBoundaryResult<String>>(
+      (value) => BoundaryOk<String>(
+        _keySegment('sellerId', value.sellerId) + _keySegment('sku', value.sku),
+      ),
+      (error) => BoundaryErr<String>(
+        targetType: error.targetType,
+        violations: error.violations,
+      ),
+    );
+  }
+
+  ZorphyDescriptorField<Listing, Object?>? fieldByPath(String jsonPointer) {
+    return _descriptorByPointer(jsonPointer);
   }
 
   Set<String> conflictingPaths(ZorphyPatch<Listing> a, ZorphyPatch<Listing> b) {
-    final mine = a.toWire().keys.toSet();
-    final theirs = b.toWire().keys.toSet();
-    return <String>{for (final key in mine.intersection(theirs)) '/$key'};
+    return a.conflictingPaths(b);
   }
 
   ZorphyPatch<Listing> composePatches(
@@ -912,5 +1006,23 @@ final class _ListingDescriptor
     ZorphyPatch<Listing> next,
   ) {
     return base.compose(next);
+  }
+
+  static ZorphyDescriptorField<Listing, Object?>? _descriptorByPointer(
+    String pointer,
+  ) {
+    final trimmed = pointer.startsWith('/') ? pointer.substring(1) : pointer;
+    final tokens = trimmed
+        .split('/')
+        .map((t) => t.replaceAll('~1', '/').replaceAll('~0', '~'))
+        .toList();
+    final canonical = '/${tokens.join('/')}';
+    for (var i = 0; i < _descriptorAllFields.length; i++) {
+      if (_descriptorPointers[i] == canonical ||
+          _descriptorWirePointers[i] == canonical) {
+        return _descriptorAllFields[i];
+      }
+    }
+    return null;
   }
 }

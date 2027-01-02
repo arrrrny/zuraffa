@@ -156,16 +156,26 @@ void main() {
       expect(ok.value.patches.keys, <String>['w1']);
     });
 
-    test('a seed lands in the history so a delta from v0 sees it', () async {
+    test('a seed is visible to a full pull and cursors older than the seed base are rejected', () async {
       final transport = InMemorySyncTransport<Workout, String>();
       transport.seed(<String, ZorphyPatch<Workout>>{
         'w1': WorkoutPatch().withId('s'),
       });
 
-      final ok = (await transport.remotePatches(
-        cursor: 'v0',
-      )) as Ok<ZfaSyncPull<Workout, String>, AppFailure>;
-      expect(ok.value.patches.keys, <String>['w1']);
+      // 5.0.0: seed replaces the remote and moves its base cursor, so a full
+      // pull sees the seed while the pre-seed cursor 'v0' is correctly rejected.
+      final full = await transport.remotePatches();
+      expect(full, isA<Ok<ZfaSyncPull<Workout, String>, AppFailure>>());
+      expect(
+        (full as Ok<ZfaSyncPull<Workout, String>, AppFailure>)
+            .value
+            .patches
+            .keys,
+        <String>['w1'],
+      );
+
+      final old = await transport.remotePatches(cursor: 'v0');
+      expect(old.isErr, isTrue);
     });
   });
 }
