@@ -134,8 +134,8 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen: 8.0.0-dev.81
-  zuraffa_core: 8.0.0-dev.81
+  zuraffa_codegen: 8.0.0-dev.82
+  zuraffa_core: 8.0.0-dev.82
 # The facade targets zuraffa_core 8.0.0-dev.81 (its published core), so the
 # gate resolves zuraffa_codegen 8.0.0-dev.81 against that SAME core. Pinned as
 # regular dependencies, not dependency_overrides: the manifest registry law
