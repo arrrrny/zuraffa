@@ -23,12 +23,17 @@ workaround until the emit/core is fixed and the facade re-emitted.
    (passes on dev.72, fails on dev.75; erase leaves the row).
 
 2. `IdempotencyStorage.commit` (facade `lib/src/infrastructure/durable/
-   {sqlite,jsonl}_durable_storage/wal_and_idempotency.dart`) forces
-   `status: committed`, which `zuraffa_core 8.0.0-dev.75` does not do, so
-   commit-then-renew on an inFlight record returns false.
-   Repro: `test/infrastructure/durable/sqlite_durable_storage/
+   {sqlite,jsonl}_durable_storage/wal_and_idempotency.dart`) is TERMINAL on
+   dev.75: it seals the record `committed` and does NOT preserve an incoming
+   `inFlight` status. That is the correct dev.75 contract, not a facade bug —
+   so commit-then-renew on an inFlight record returning false is expected, and
+   the old test was wrong to create its inFlight records with `commit`. The
+   facade's idempotency storage does not expose the `tryAcquire` acquisition
+   that `zuraffa_core` does (`zfa_idempotency_store.dart`), so the acquisition-
+   based setup for a renewable inFlight record is a facade API gap, not an emit
+   defect. Repro: `test/infrastructure/durable/sqlite_durable_storage/
    sqlite_parts_coverage_test.dart` — "commit then load/renew/release/
-   compactExpired" (passes on dev.72, fails on dev.75).
+   compactExpired".
 
 ## What (files/tests changed)
 
@@ -43,13 +48,27 @@ they fail only because of the facade-emit behaviors above.
 
 ## Proper implementation plan
 
-Fix the zuraffa_codegen/zuraffa_core emit so (a) `commit` preserves the incoming
-status and (b) `_canonicalKeySlot` canonicalizes custom keys consistently (or the
-fold stops sorting decoded keys that erase looks up unsorted), then re-emit the
-facade and remove these skips + this workaround.
+Two independent things, both required before these skips can come off:
+
+1. **Emit fix (zuraffa_codegen)** — `_canonicalKeySlot` must canonicalize custom
+   keys consistently with the fold (or the fold stops sorting decoded Map keys
+   that erase looks up unsorted). Re-emit the facade, then re-run
+   `file_wal_rows_regress_test.dart` green and remove that skip.
+
+2. **Facade API gap (not an emit defect)** — the facade's idempotency storage
+   does not expose the `tryAcquire` acquisition that `zuraffa_core` does, so a
+   renewable inFlight idempotency record cannot be created through the facade
+   API (`commit` is terminal and seals `committed`). Expose `tryAcquire` on the
+   facade idempotency storage (or have the test use the core acquisition), then
+   rewrite the sqlite_parts_coverage lifecycle test to create req1/req2 with
+   that acquisition and keep `commit` only for the terminal `old-committed`
+   record. Then re-run it green and remove that skip.
+
+`commit` must stay terminal — do not "fix" it to preserve incoming status.
 
 ## Exit criteria
 
-Upstream emits a dev.75 (or later) facade where commit preserves status and
-`_canonicalKeySlot` canonicalizes custom keys consistently; re-emit, re-run the
-two tests green, then remove the skips and this workaround file.
+Upstream emits a dev.75 (or later) facade where `_canonicalKeySlot` canonicalizes
+custom keys consistently AND the facade idempotency storage exposes the core's
+`tryAcquire`; re-emit, re-run both tests green, then remove the skips and this
+workaround file.

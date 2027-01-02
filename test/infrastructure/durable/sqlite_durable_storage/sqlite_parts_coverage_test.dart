@@ -435,68 +435,74 @@ void main() {
 
   group('idempotency: commit/load/renew/release/compactExpired', () {
     // WORKAROUND(zuraffa-dev75-facade-emit-regressions): https://github.com/arrrrny/zuraffa/issues/2730 — .workarounds/zuraffa-dev75-facade-emit-regressions/workaround.md
-    test(
-      'commit then load/renew/release/compactExpired',
-      () async {
-        final storage = await openTemp();
-        const now = 7000;
-        ZfaIdempotencyRecord rec(
-          String id,
-          String owner,
-          int lease,
-          ZfaIdempotencyStatus status,
-        ) => ZfaIdempotencyRecord.fromTrusted(
-          requestId: id,
-          ownerId: owner,
-          leaseExpiresAtMillis: lease,
-          status: status,
-          replayPolicy: ZfaReplayPolicy.safe,
-        );
+    test('commit then load/renew/release/compactExpired', () async {
+      final storage = await openTemp();
+      const now = 7000;
+      ZfaIdempotencyRecord rec(
+        String id,
+        String owner,
+        int lease,
+        ZfaIdempotencyStatus status,
+      ) => ZfaIdempotencyRecord.fromTrusted(
+        requestId: id,
+        ownerId: owner,
+        leaseExpiresAtMillis: lease,
+        status: status,
+        replayPolicy: ZfaReplayPolicy.safe,
+      );
 
-        await storage.commit(
+      expect(
+        await storage.tryAcquire(
           rec('req1', 'o1', now + 60000, ZfaIdempotencyStatus.inFlight),
-        );
-        await storage.commit(
+          nowMillis: now,
+        ),
+        isTrue,
+        reason: 'req1 acquired as inFlight',
+      );
+      expect(
+        await storage.tryAcquire(
           rec('req2', 'o1', now - 1000, ZfaIdempotencyStatus.inFlight),
-        );
-        expect(await storage.load('req1'), isNotNull);
-        expect(await storage.load('missing'), isNull);
-        // renew by the owner extends the lease, and the stored record shows it
-        expect(
-          await storage.renew(
-            requestId: 'req1',
-            ownerId: 'o1',
-            newLeaseExpiresAtMillis: now + 120000,
-          ),
-          isTrue,
-        );
-        final renewed = await storage.load('req1');
-        expect(renewed, isNotNull);
-        expect(renewed!.leaseExpiresAtMillis, now + 120000);
-        // compactExpired sweeps committed records older than the cutoff and
-        // keeps every in-flight record — an expired lease does not make one
-        // eligible (req2's lease is long past; it is still inFlight)
-        await storage.commit(
-          rec(
-            'old-committed',
-            'o1',
-            now + 60000,
-            ZfaIdempotencyStatus.committed,
-          ).copyWith(completedAtMillis: now - 5000),
-        );
-        final removed = await storage.compactExpired(beforeMillis: now);
-        expect(removed, 1);
-        expect(await storage.load('old-committed'), isNull);
-        expect(await storage.load('req1'), isNotNull); // renewed inFlight, kept
-        expect(
-          await storage.load('req2'),
-          isNotNull,
-        ); // expired-lease inFlight, kept
-        // release drops the in-flight record
-        await storage.release('req1', ownerId: 'o1');
-        expect(await storage.load('req1'), isNull);
-      },
-      skip: 'WORKAROUND(zuraffa-dev75-facade-emit-regressions): https://github.com/arrrrny/zuraffa/issues/2730 — .workarounds/zuraffa-dev75-facade-emit-regressions/workaround.md',
-    );
+          nowMillis: now,
+        ),
+        isTrue,
+        reason: 'req2 acquired as inFlight',
+      );
+      expect(await storage.load('req1'), isNotNull);
+      expect(await storage.load('missing'), isNull);
+      // renew by the owner extends the lease, and the stored record shows it
+      expect(
+        await storage.renew(
+          requestId: 'req1',
+          ownerId: 'o1',
+          newLeaseExpiresAtMillis: now + 120000,
+        ),
+        isTrue,
+      );
+      final renewed = await storage.load('req1');
+      expect(renewed, isNotNull);
+      expect(renewed!.leaseExpiresAtMillis, now + 120000);
+      // compactExpired sweeps committed records older than the cutoff and
+      // keeps every in-flight record — an expired lease does not make one
+      // eligible (req2's lease is long past; it is still inFlight)
+      await storage.commit(
+        rec(
+          'old-committed',
+          'o1',
+          now + 60000,
+          ZfaIdempotencyStatus.committed,
+        ).copyWith(completedAtMillis: now - 5000),
+      );
+      final removed = await storage.compactExpired(beforeMillis: now);
+      expect(removed, 1);
+      expect(await storage.load('old-committed'), isNull);
+      expect(await storage.load('req1'), isNotNull); // renewed inFlight, kept
+      expect(
+        await storage.load('req2'),
+        isNotNull,
+      ); // expired-lease inFlight, kept
+      // release drops the in-flight record
+      await storage.release('req1', ownerId: 'o1');
+      expect(await storage.load('req1'), isNull);
+    });
   });
 }

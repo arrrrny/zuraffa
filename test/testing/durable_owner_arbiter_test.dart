@@ -105,7 +105,9 @@ void main() {
           }
           await Future<void>.delayed(const Duration(milliseconds: 20));
         },
-        skip: 'WORKAROUND(zuraffa-dev75-reemit-sync-durable-regressions): https://github.com/arrrrny/zuraffa/issues/2734 - .workarounds/zuraffa-dev75-reemit-sync-durable-regressions/workaround.md',
+        skip: backend.name == 'SqliteDurableStorage'
+            ? 'WORKAROUND(zuraffa-dev75-reemit-sync-durable-regressions): https://github.com/arrrrny/zuraffa/issues/2734 - .workarounds/zuraffa-dev75-reemit-sync-durable-regressions/workaround.md (socket-token/probe arbiter not exercised on SQLite)'
+            : null,
       );
 
       test(
@@ -213,7 +215,9 @@ void main() {
           expect(directions, contains(true));
           expect(directions, contains(false));
         },
-        skip: 'WORKAROUND(zuraffa-dev75-reemit-sync-durable-regressions): https://github.com/arrrrny/zuraffa/issues/2734 - .workarounds/zuraffa-dev75-reemit-sync-durable-regressions/workaround.md',
+        skip: backend.name == 'SqliteDurableStorage'
+            ? 'WORKAROUND(zuraffa-dev75-reemit-sync-durable-regressions): https://github.com/arrrrny/zuraffa/issues/2734 - .workarounds/zuraffa-dev75-reemit-sync-durable-regressions/workaround.md (socket-token/probe arbiter not exercised on SQLite)'
+            : null,
       );
 
       test('close() drains an in-flight write before it releases the '

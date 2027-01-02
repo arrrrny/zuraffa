@@ -126,7 +126,7 @@ dependencies:
   # (PUB_HOSTED_URL=https://pub.zuzu.dev + PUB_ZUZU_TOKEN). The facade is
   # re-emitted against dev.75 and byte-locked by `zfa self-host verify
   # --strict`. EXACT, never a caret.
-  zuraffa_codegen: 8.0.0-dev.75
+  zuraffa_codegen: 8.0.0-dev.79
   zuraffa_core: 8.0.0-dev.75
 # The facade targets zuraffa_core 8.0.0-dev.75 (its published core), so the
 # gate resolves zuraffa_codegen 8.0.0-dev.75 against that SAME core. Pinned

@@ -11,23 +11,58 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
-/// Minimal semver-ish comparison for the 8.0.0-dev.N line used here.
-/// Extracts the dotted integers and compares them component-wise; the
-/// `-dev.N` suffix is captured as its trailing integer so dev.75 > dev.72.
+/// Semver precedence for the 8.0.0[-dev.N] line used here.
+/// Compares the numeric core (major.minor.patch), then the prerelease: a
+/// prerelease sorts BELOW its release, and dev.N sorts by N — so
+/// 8.0.0 > 8.0.0-dev.75 and 8.0.0-dev.75 > 8.0.0-dev.74.
 int _cmp(String a, String b) {
-  final na = _ints(a);
-  final nb = _ints(b);
-  final len = na.length > nb.length ? na.length : nb.length;
+  final pa = _core(a);
+  final pb = _core(b);
+  for (var i = 0; i < pa.length; i++) {
+    if (pa[i] != pb[i]) return pa[i].compareTo(pb[i]);
+  }
+  final rap = _prerelease(a);
+  final rbp = _prerelease(b);
+  if (rap == null) return rbp == null ? 0 : 1; // release > prerelease
+  if (rbp == null) return -1;
+  return _cmpPrerelease(rap, rbp);
+}
+
+/// The numeric core `major.minor.patch` (leading dotted integers).
+List<int> _core(String v) {
+  final m = RegExp(r'^(\d+)\.(\d+)\.(\d+)').firstMatch(v)!;
+  return [int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!)];
+}
+
+/// The prerelease suffix after the first `-`, or null for a release.
+String? _prerelease(String v) {
+  final dash = v.indexOf('-');
+  return dash < 0 ? null : v.substring(dash + 1);
+}
+
+int _cmpPrerelease(String a, String b) {
+  final ia = a.split('.');
+  final ib = b.split('.');
+  final len = ia.length > ib.length ? ia.length : ib.length;
   for (var i = 0; i < len; i++) {
-    final x = i < na.length ? na[i] : 0;
-    final y = i < nb.length ? nb[i] : 0;
-    if (x != y) return x.compareTo(y);
+    if (i >= ia.length) return -1; // fewer identifiers = lower
+    if (i >= ib.length) return 1;
+    final x = ia[i];
+    final y = ib[i];
+    final nx = int.tryParse(x);
+    final ny = int.tryParse(y);
+    // Numeric identifiers sort below alphanumeric ones (semver §11).
+    final cmp = nx != null && ny != null
+        ? nx.compareTo(ny)
+        : nx != null
+        ? -1
+        : ny != null
+        ? 1
+        : x.compareTo(y);
+    if (cmp != 0) return cmp;
   }
   return 0;
 }
-
-List<int> _ints(String v) =>
-    RegExp(r'\d+').allMatches(v).map((m) => int.parse(m[0]!)).toList();
 
 /// Parses one package entry out of a Dart pubspec.lock (YAML) and returns its
 /// resolved `version` and `source`. The lock format is machine-generated and
