@@ -50,16 +50,22 @@ void main() {
     final clock = ZfaVirtualClock(0);
     final taskId = _task(executed: executed, compensated: compensated).taskId;
 
-    await expectLater(
-      ZfaTaskRunner(
-        storage: storage,
-        registry: registry,
-        ownerId: 'lane-a',
-      ).runOrResume(
-        _task(executed: executed, compensated: compensated),
-        ZfaContext.root(clock: clock),
-      ),
-      throwsA(isA<StateError>()),
+    // On .77 a simulated process kill surfaces as an Err (async-Result)
+    // from runOrResume, not a raw StateError throw; the journal is left
+    // intact and the recovery sweep resumes it (the .77 model — #2728).
+    final firstRun =
+        await ZfaTaskRunner(
+          storage: storage,
+          registry: registry,
+          ownerId: 'lane-a',
+        ).runOrResume(
+          _task(executed: executed, compensated: compensated),
+          ZfaContext.root(clock: clock),
+        );
+    expect(
+      firstRun.isErr,
+      isTrue,
+      reason: 'a simulated process kill surfaces as Err on .77',
     );
 
     // The kill left the journal intact: `reserve` committed, `commit` never ran.

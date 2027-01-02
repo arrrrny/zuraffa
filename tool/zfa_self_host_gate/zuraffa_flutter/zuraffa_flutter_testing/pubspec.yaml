@@ -1,0 +1,20 @@
+name: zuraffa_flutter_testing
+description: Dev-only companion to zuraffa_flutter carrying the E2E drivers (issue 2079).
+version: 8.0.0-dev.77
+repository: https://github.com/arrrrny/zuraffa_flutter
+environment:
+  sdk: ^3.14.0
+  flutter: '>=3.50.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  zuraffa_core: '>=8.0.0-dev.77 <9.0.0'
+  zorphy_annotation: ^5.0.0
+  flutter_test:
+    sdk: flutter
+  vm_service: ^15.4.0
+dev_dependencies:
+  build_runner: ^2.16.1
+  zorphy: ^5.0.0
+  material_ui: ^1.14.0
+  flutter_lints: ^6.0.0

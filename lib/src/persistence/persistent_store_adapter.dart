@@ -317,25 +317,23 @@ abstract base class PersistentStoreDataSource<
           case Err(:final failure):
             return Result<ZfaStoreMutation, AppFailure>.err(failure);
           case Ok(:final value):
-            // #2279: snapshot the touched buckets before the per-row flush so
-            // a mid-batch failure can restore them, and reconcile EVERY
-            // touched bucket — not just this adapter's own type.
+            // #2279/#2613: the flushed prefix is genuinely durable and must
+            // SURVIVE a mid-batch failure; only the un-flushed sibling drops
+            // from the mirror. Reconcile every touched bucket from the ACTUAL
+            // durable rows (which hold the flushed prefix) instead of
+            // restoring the pre-batch snapshot, which would wipe the flushed
+            // prefix and leave the mirror empty (the mirror must reconcile to
+            // durable). Reconciliation reports its own outcome: emit the
+            // normal snapshot only when the mirror was actually restored, so
+            // a failed reconciliation never publishes the unreconciled batch
+            // as committed (zuraffa_codegen#1912, #2279, #2613).
             final touchedTypeNames = <String>{};
             for (final entry in value.entries) {
               touchedTypeNames.add(entry.typeName);
             }
-            final snapshot = await _snapshotTouchedDurable(value);
             try {
               await _flush(value);
             } on Object catch (error, stackTrace) {
-              // Restore the pre-batch durable rows, then reconcile every
-              // touched bucket from them, so neither the flushed prefix nor
-              // the un-flushed sibling entries survive in the mirror or on
-              // disk. Reconciliation reports its own outcome: emit the normal
-              // snapshot only when the mirror was actually restored, so a
-              // failed reconciliation never publishes the unreconciled batch
-              // as committed (zuraffa_codegen#1912, #2279).
-              await _restoreDurableSnapshot(snapshot);
               if (await _reconcileMirrorToDurable(touchedTypeNames)) {
                 _notify();
               }

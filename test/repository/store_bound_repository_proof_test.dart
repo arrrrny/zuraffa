@@ -6,6 +6,8 @@ import 'package:zorphy_annotation/zorphy_annotation.dart';
 import 'package:zuraffa/zuraffa.dart';
 import 'package:zuraffa/zuraffa_testing.dart';
 
+import 'conformance_vendor_2728/store_adapter_suite.dart' as vendor_suite;
+
 import 'fixtures/data/datasources/store_listing_data_source.dart';
 import 'fixtures/di/listing_registration.dart';
 import 'fixtures/domain/entities/listing/listing.dart';
@@ -346,7 +348,9 @@ void main() {
       return ListingFields.sellerId.equals(entity.sellerId);
     }
 
-    runStoreAdapterConformanceSuite<Listing>(
+    // WORKAROUND(core-77-conformance-equality): https://github.com/arrrrny/zuraffa_core/issues/918 — .workarounds/core-77-conformance-equality/workaround.md
+    // Use the facade-owned corrected vendor runner (==-on-Map fix for core #918) instead of core's suite until core publishes the fix.
+    vendor_suite.runStoreAdapterConformanceSuite2728<Listing>(
       harness: harness,
       createAdapter: () =>
           InMemoryStoreDataSource<Listing>(newStore(), Listing.descriptor),

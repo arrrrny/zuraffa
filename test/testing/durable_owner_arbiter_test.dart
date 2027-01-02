@@ -79,6 +79,34 @@ void main() {
       test(
         'an abruptly closed probe never surfaces an unhandled socket error',
         () async {
+          if (backend.name == 'SqliteDurableStorage') {
+            // .77's Sqlite arbiter is a SQLite-DB exclusive lock (no token
+            // files or sockets), so the token-file probe below does not apply.
+            // The equivalent property: the lock is exclusive (a rival open is
+            // refused with lock_held) and releasing it lets the next open
+            // through with no unhandled async error.
+            final sdir = await Directory.systemTemp.createTemp('owner_probe_');
+            addTearDown(() {
+              if (sdir.existsSync()) sdir.deleteSync(recursive: true);
+            });
+            final sfile = backend.create(sdir);
+            final holder = await backend.open(sfile);
+            addTearDown(() => backend.close(holder));
+            final refused = await backend
+                .open(sfile)
+                .then<Object?>((s) => s, onError: (Object e) => e);
+            expect(
+              refused,
+              isA<StorageFailure>().having(
+                (f) => (f as StorageFailure).code,
+                'code',
+                'storage.lock_held',
+              ),
+            );
+            await backend.close(holder);
+            expect(await backend.open(sfile), isNotNull);
+            return;
+          }
           final dir = await Directory.systemTemp.createTemp('owner_probe_');
           addTearDown(() {
             if (dir.existsSync()) dir.deleteSync(recursive: true);
@@ -109,6 +137,35 @@ void main() {
 
       test('equal token timestamps back the claimant off instead of letting '
           'both claimants win', () async {
+        if (backend.name == 'SqliteDurableStorage') {
+          // .77's Sqlite arbiter is a SQLite-DB exclusive lock (no token
+          // timestamps), so the token-timestamp tie below does not apply.
+          // The equivalent property: exactly one of two concurrent claimants
+          // wins; the other is refused with lock_held, and the lock is
+          // reclaimable after close.
+          final sdir = await Directory.systemTemp.createTemp('owner_tie_');
+          addTearDown(() {
+            if (sdir.existsSync()) sdir.deleteSync(recursive: true);
+          });
+          final sfile = backend.create(sdir);
+          final a = await backend.open(sfile);
+          addTearDown(() => backend.close(a));
+          final b = await backend
+              .open(sfile)
+              .then<Object?>((s) => s, onError: (Object e) => e);
+          expect(
+            b,
+            isA<StorageFailure>().having(
+              (f) => (f as StorageFailure).code,
+              'code',
+              'storage.lock_held',
+            ),
+            reason: 'an exclusive lock never lets both claimants win',
+          );
+          await backend.close(a);
+          expect(await backend.open(sfile), isNotNull);
+          return;
+        }
         // The claimant's port is OS-assigned; the rival is bound explicitly on
         // the low side (32767 sits below the macOS 49152..65535 and Linux
         // 32768..60999 default ephemeral ranges) and on the high side (the

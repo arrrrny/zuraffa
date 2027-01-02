@@ -297,7 +297,7 @@ void main() {
 
       expect(() => watcher.value, throwsStateError);
       expect(() => other.value, throwsStateError);
-      expect(() => store.watch('k'), throwsStateError);
+      expect(() => store.watch('k'), throwsA(isA<ZfaMisuseError>()));
 
       rowsGate.complete(<Map<String, Object?>>[]);
       await Future<void>.delayed(Duration.zero);
@@ -307,8 +307,17 @@ void main() {
         reason: 'a late hydration never touches a released signal',
       );
 
-      expect(await store.write('k', 1), isA<Ok<void, AppFailure>>());
-      expect(rows.single['value'], 1);
+      // .77: dispose fences late writes too (Err StorageFailure disposed),
+      // matching the test's own "fences late updates" intent (the .72 build
+      // allowed the write through).
+      final writeResult = await store.write('k', 1);
+      expect(writeResult, isA<Err<void, AppFailure>>());
+      expect(writeResult.toString(), contains('disposed'));
+      expect(
+        rows,
+        isEmpty,
+        reason: 'a write after dispose is fenced and does not land',
+      );
     });
   });
 

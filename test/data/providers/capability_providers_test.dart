@@ -80,10 +80,19 @@ void main() {
       await system.sleep(Duration.zero);
 
       final virtual = VirtualClockProvider(0);
-
-      expect(virtual.now(), DateTime.fromMillisecondsSinceEpoch(0));
-      await virtual.sleep(const Duration(days: 1));
-      expect(virtual.now(), DateTime.fromMillisecondsSinceEpoch(0));
+      expect(
+        virtual.now(),
+        DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      );
+      // .77 virtual clock: sleep is advance-driven (completes when the clock
+      // reaches the target via advance()), so drive it with advance().
+      final slept = virtual.sleep(const Duration(days: 1));
+      virtual.advance(const Duration(days: 1));
+      await slept;
+      expect(
+        virtual.now(),
+        DateTime.fromMillisecondsSinceEpoch(86400000, isUtc: true),
+      );
     });
 
     test('ProcessIdempotencyOwnerProvider derives a stable owner id', () {

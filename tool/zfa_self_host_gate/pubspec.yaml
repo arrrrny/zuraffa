@@ -3,11 +3,12 @@ publish_to: none
 environment:
   sdk: ^3.14.0
 dependencies:
-  # Pinned to arrrrny/zuraffa_codegen commit 432bdb75 (the 8.0.0-dev.77
+  # Pinned to arrrrny/zuraffa_codegen commit ba27884f (fix: 2728 emit regressions incl. the #2613 flush-failure
+  # reconcile that keeps the flushed prefix) (the 8.0.0-dev.77
   # zorphy 5.0.0 emission): a git commit sha, never a branch name
   # (fail-closed; CI has no sibling checkouts).
   zuraffa_codegen:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen.git
-      ref: 432bdb7557fe9144624327823188c429f853a501
+      ref: ba27884fdcfc5ec61d7625d43dead1a81d18e241
   zuraffa_core: 8.0.0-dev.77

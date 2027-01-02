@@ -66,8 +66,13 @@ void main() {
 
     test('hydrates the store before exposing it', () {
       // Implementation now lives in the part file; assert the order there.
+      // The store OBJECT is constructed in a prelude (EagerSingletonPolicy)
+      // but that is construction, not exposure: the point of the invariant is
+      // that the container -- which hands the store to the DI graph -- is
+      // built only after every adapter has loaded. Assert on the exposure
+      // point (ZfaContainer), not the construction token.
       final hydrate = impl.indexOf('await adapter.load()');
-      final expose = impl.indexOf('ZfaStore(registry: registry)');
+      final expose = impl.indexOf('ZfaContainer(');
       expect(hydrate, isNonNegative);
       expect(expose, greaterThan(hydrate));
     });
