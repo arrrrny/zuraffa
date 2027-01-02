@@ -5,4 +5,4 @@ http: ^1.2.0
 sqlite3: ^3.0.0
 uuid: ^4.0.0
 zorphy_annotation: ^5.0.0
-zuraffa_core: '>=8.0.0-dev.76 <9.0.0'
+zuraffa_core: '>=8.0.0-dev.77 <9.0.0'
