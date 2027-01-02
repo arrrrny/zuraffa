@@ -1,140 +1,15 @@
-# ZFA-001 (issue #2325) — the self-host gate's resolver.
-#
-# `zuraffa_codegen` is the ONLY generator this repo's Layer 3 facade is built
-# with, and it is deliberately NOT a dependency of the ROOT package: the root
-# is the emitted facade, and the emitter is release tooling, not runtime code.
-# This package depends on the hosted kernel and codegen only, so
-# `dart run zuraffa_codegen:zfa self-host …` resolves from here.
-#
-# Pinned exactly to the codegen release whose self-host emitter emits the
-# curated Layer 3 barrel (`Layer3BarrelFactory` from `ZfaLayerSpec.publicExports`
-# — arrrrny/zuraffa_codegen#116, ZFA-002). Earlier releases either emit dev.1
-# (dev.4) or a blanket core re-export that leaks the compiler-only
-# `Zfa*Descriptor` types (<=dev.5), both of which fail `verify --strict`
-# against this package. Raise this pin with every codegen release the emitter
-# default moves in.
-#
-# Raised dev.6 -> dev.7 for arrrrny/zuraffa#2356: dev.7 carries the #129 fix
-# (arrrrny/zuraffa_codegen#136) that makes `self-host verify` refuse a non-v8
-# Layer 3 target with exit 2 instead of reporting permanent false drift (exit 3)
-# against a v7 checkout. The dev.7 emitter is byte-identical to dev.6 for the
-# committed `zuraffa/` facade (the byte-determinism gate stays green), so the
-# bump only adds the wrong-target/exit-code split on top of the same output.
-#
-# Raised dev.7 -> dev.18 for arrrrny/zuraffa#2374: dev.18 is the release that
-# carries ZCG-W4 (arrrrny/zuraffa_codegen#233) — the single `DiBootstrapFactory`
-# whose `ZuraffaBootstrap.run` is a `Result`, takes typed policy values instead
-# of `bool` flags, hydrates the store through `ZfaStoreAdapter.load`, drives
-# recovery through `ZfaPool`, and returns a typed startup report. It also pins
-# `zuraffa_core 8.0.0-dev.20`, so the gate resolves the same kernel the facade
-# publishes against. `self-host verify --strict` is byte-identical against the
-# committed facade with it.
-#
-# Raised dev.45 -> dev.49 for arrrrny/zuraffa#2479: dev.49 is the release that
-# carries the single process-identity source (arrrrny/zuraffa_codegen#877,
-# merged as #886): the bootstrap consumes
-# `ProcessIdempotencyOwnerProvider().ownerId` instead of re-deriving a boot id,
-# so the owner equality holds on every host (the provider is the only
-# `/proc/sys/kernel/random/boot_id` reader left) and the macOS `sysctl` path is
-# a testable seam (`resolveBootId`, exercised by the emitted smoke test)
-# instead of a skip. `self-host verify --strict` is byte-identical against the
-# committed facade with it.
-#
-# Raised dev.51 -> dev.55 for arrrrny/zuraffa#2507: dev.55 is the first
-# released line carrying the proof-clean emit (arrrrny/zuraffa_codegen#1179 /
-# #1245) and the kernel without `HiveCePersistenceDescriptor`
-# (arrrrny/zuraffa_core#444), so `zfa proof check` is clean on the re-emitted
-# tree. The emit moves the capability providers to `lib/src/data/providers/`
-# (the old `lib/src/capabilities/` copies are stale and must be removed) and
-# writes `version: 8.0.0-dev.55`.
-#
-# Raised dev.55 -> dev.56 for the leap-second emission
-# (arrrrny/zuraffa_codegen#1286): the facade remains 8.0.0-dev.55 because it
-# emits from the hosted zuraffa_core 8.0.0-dev.55 kernel, while the generator
-# release advances independently.
-#
-# EXACT, never a caret (arrrrny/zuraffa#2526 base repair): dev.52 was
-# published 2026-12-20T00:30Z while this facade is still the dev.51 emit, and a
-# caret silently resolved it. The dev.52 emitter moves its default output
-# (9 files: store-adapter disposal, unique temp files, sync conflict
-# reporting, the X-Ray testing matchers), so every PR in the repo turned red
-# on a tree nobody had touched. The pin names the codegen that emitted this
-# tree; adopting a new codegen is a deliberate re-emit (raise this pin, run
-# `zfa self-host emit`, regenerate the API golden, re-check coverage), never
-# an automatic resolve.
-#
-#
-# Raised dev.51 -> dev.55 for arrrrny/zuraffa#2519: dev.54 carried the #1197
-# store-adapter fixes (arrrrny/zuraffa_codegen#1222) — ONE shared
-# `persistent_store_adapter.dart` base both persistence mechanisms extend, a
-# `watchQuery` controller registered only inside `onListen`, and a
-# configurable `disposeTimeout` (default 30s) that drains the in-flight
-# mutation chain instead of truncating it at 1s. dev.55 additionally carries
-# the super-formal wrapper constructors (arrrrny/zuraffa_codegen#1281, PR
-# #1284): without it the emitted wrappers trip `use_super_parameters` and
-# `dart analyze --fatal-infos` fails. The committed facade was the dev.51
-# emit, so it still carried the leak and the 1s truncation; this is the
-# deliberate re-emit.
-#
-# Raised dev.56 -> dev.58 for arrrrny/zuraffa#2548: dev.57 was version-prepped
-# but never published; dev.58 is the first release carrying the self-host
-# emitter lifecycle fixes (arrrrny/zuraffa_codegen#1295, PR #1303) and raises
-# the hosted kernel floor to zuraffa_core 8.0.0-dev.58. The pin stays EXACT
-# (never a caret): adopting it is this deliberate re-emit.
-#
-# Hosted on purpose — never a path override (CI has no sibling checkouts).
-# Never a runtime dependency of anything: it exists so the release gate in
-# `test/release/self_host_byte_determinism_test.dart` has a resolver.
-#
-# Raised dev.56 -> dev.58 for arrrrny/zuraffa#2548: dev.58 is the release that
-# carries the #1295 self-host lifecycle fixes (arrrrny/zuraffa_codegen#1303):
-# mutable cache references, retryable container disposal, startup teardown,
-# cancellation detachment, stream disposal, initial persistence snapshots,
-# staging cleanup and benign sync headers. It also raises the hosted kernel
-# floor to `zuraffa_core` 8.0.0-dev.58, which this repo already resolves.
-# The committed facade is re-emitted at this pin and byte-locked by
-# `zfa self-host verify --strict`.
-#
-# Raised dev.69 -> dev.70 for the 8.0.0-dev.70 line: zuraffa_codegen
-# 8.0.0-dev.70 carries the redirect hop-ceiling interpolation fix and the
-# emitted E2E test's request-envelope decode, and the facade is re-emitted
-# against zuraffa_core 8.0.0-dev.70. `verify --strict` is byte-identical
-# against the re-emitted tree.
-#
-# Raised dev.70 -> dev.72 for the 8.0.0-dev.72 line: zuraffa_codegen
-# 8.0.0-dev.72 emits the zuraffa_core 8.0.0-dev.72 surface (hidden
-# `zorphy_annotation.Field`, kernel file_wal persistence exports) and the
-# facade is re-emitted against zuraffa_core 8.0.0-dev.72. `verify --strict`
-# is byte-identical against the re-emitted tree.
-#
-# Pinned to zuraffa_codegen commit d4802d1c for #2680/#2746:
-# C = 3be15aaf (the #2679 retain-pending emitter) + the #2650 ZfaContainer
-# re-export shim + the #2680 canonical custom-key emitter
-# ("fix(self_host): normalize custom keys through JSON in _canonicalKeySlot"),
-# plus the #2746 record-form computePool emitter ("fix(self_host): emit
-# record-form computePool decode on dev.72 base"), its collector inclusion
-# ("include the record-form decode helpers in the adapter member lists"), and
-# the #2706 non-int schemaVersion fail-closed guard backport ("emit the #2706
-# non-int schemaVersion fail-closed guard in _decodeStrict"), so the committed
-# strong adapters (guard + record form + helpers defined/called) are
-# byte-identical to the emit.
-# d4802d1c = 6f2424b4 (C) + all three emitter fixes, pushed to
-# arrrrny/zuraffa_codegen@fix/issue-2746-emitter. The facade is re-emitted
-# against zuraffa_core 8.0.0-dev.72 (unchanged); with d4802d1c
-# `verify --strict` is byte-identical against the re-emitted tree.
 name: zfa_self_host_gate
 publish_to: none
 environment:
-  sdk: ^3.11.0
+  sdk: ^3.14.0
 dependencies:
+  # Pinned to arrrrny/zuraffa_codegen commit b0d9b14c (the 8.0.0-dev.77
+  # zorphy 5.0.0 emission with the #2752 self-host fixes: braces in flow
+  # control + HEAD's rich _canonicalJson body + JSONL compactThrough pending
+  # retention): a git commit sha, never a branch name
+  # (fail-closed; CI has no sibling checkouts).
   zuraffa_codegen:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen.git
-      ref: d4802d1c891edf926f6531d07af00b6b0c15a033
-  zuraffa_core: 8.0.0-dev.72
-# The facade targets zuraffa_core 8.0.0-dev.72 (its published core), so the
-# gate resolves zuraffa_codegen 6f2424b4 (C) against that SAME core. Pinned as
-# regular dependencies, not dependency_overrides: the manifest registry law
-# bans overrides of pub.dev-only packages — arrrrny/zuraffa#2633. The git pin
-# is sha-exact for the reason in the note above (no published zuraffa_codegen
-# carries the retain-pending emitter + shim + canonical key fix together).
+      ref: b0d9b14c07133c3837fba8cfc5c46e4e56143e81
+  zuraffa_core: 8.0.0-dev.77

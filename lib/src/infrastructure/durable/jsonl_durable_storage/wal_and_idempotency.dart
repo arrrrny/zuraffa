@@ -124,12 +124,12 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
 
   Future<void> compactThrough(int sequenceNumber) {
     return serialized(() async {
-      // Compaction is inclusive through [sequenceNumber] for EVERY record at or
-      // below it, pending included: the shared contract (zuraffa_core's journal
-      // conformance suite, and the SQLite backend which deletes rows without a
-      // status filter) drops all of them. A pending record below the compact point
-      // is superseded by the same id's later commit or is dead, and keeping it would
-      // diverge the JSONL log from the SQL store on the same contract.
+      // Compaction is inclusive through [sequenceNumber] for every non-pending
+      // record at or below it; pending records are RETAINED so the JSONL log never
+      // discards uncommitted work (zuraffa#2679 — durable_jsonl_compact_through_pending
+      // requires the pending record to survive compactThrough). Non-pending records
+      // at or below the point are compacted away. (The SQLite path deletes pending;
+      // the JSONL log deliberately retains to protect uncommitted WAL entries.)
       final doomed = _journal.values
           .where(
             (r) =>

@@ -251,8 +251,9 @@ abstract class _PersistentStoreState<T extends ZorphyEntityBase<Object?>> {
         }
       }
       for (final key in currentKeys) {
-        if (!byKey.containsKey(key))
+        if (!byKey.containsKey(key)) {
           await _rows.erase(typeName, zfaPrincipalKeyDigest(descriptor, key));
+        }
       }
       for (final keyed in byKey.entries) {
         await _rows.put(

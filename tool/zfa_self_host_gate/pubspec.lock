@@ -293,10 +293,10 @@ packages:
     dependency: transitive
     description:
       name: sqlite3
-      sha256: ee2510857ac90734df2daed5cf662f75214f5261fb7d18bdc78239e8ec6578d3
+      sha256: b59d9cf18f3b0883ca69a87e1811986ea2f485fb0549c944f72136f39d8b6274
       url: "https://pub.dev"
     source: hosted
-    version: "3.9.5"
+    version: "3.9.6"
   stack_trace:
     dependency: transitive
     description:
@@ -389,24 +389,24 @@ packages:
     dependency: transitive
     description:
       name: zorphy
-      sha256: b28b0e883d1ac7d650ab65bc8c946ff56a8e7e56ded8e4a8eba10f7eb2fbf3ec
+      sha256: "8686ddcb927df5a71210e995c5e137ab9a696c579d23956f4edc894810bbb936"
       url: "https://pub.dev"
     source: hosted
-    version: "3.11.9"
+    version: "5.0.0"
   zorphy_annotation:
     dependency: transitive
     description:
       name: zorphy_annotation
-      sha256: efc04c27307843c4a4917a19a36db2d20f515d5148006e25189e5411ce1cbe8b
+      sha256: ae05174361d008b12c059837816e24b88b2d5336b729214ec6bc6723796ee91a
       url: "https://pub.dev"
     source: hosted
-    version: "3.11.9"
+    version: "5.0.0"
   zuraffa_codegen:
     dependency: "direct main"
     description:
       path: "."
-      ref: d4802d1c891edf926f6531d07af00b6b0c15a033
-      resolved-ref: d4802d1c891edf926f6531d07af00b6b0c15a033
+      ref: b0d9b14c07133c3837fba8cfc5c46e4e56143e81
+      resolved-ref: b0d9b14c07133c3837fba8cfc5c46e4e56143e81
       url: "https://github.com/arrrrny/zuraffa_codegen.git"
     source: git
     version: "8.0.0-dev.72"
@@ -414,9 +414,9 @@ packages:
     dependency: "direct main"
     description:
       name: zuraffa_core
-      sha256: cd52cee4e2cd08d399ca840b45fd37593a574a39da961b903e44c96852186270
+      sha256: "2940aed3b70135266a3203ab1d7f1a67b4805f75cc1a82d2bb89760530b5700e"
       url: "https://pub.dev"
     source: hosted
-    version: "8.0.0-dev.72"
+    version: "8.0.0-dev.77"
 sdks:
   dart: ">=3.14.0 <4.0.0"
