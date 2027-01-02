@@ -163,5 +163,34 @@ void main() {
         ),
       );
     });
+
+    test('commit() preserves a non-committed input status instead of forcing committed (#2766)', () async {
+      final dir = await Directory.systemTemp.createTemp('wal_idem_status_');
+      addTearDown(() => dir.delete(recursive: true));
+      final storage = await openTempStorage(File('${dir.path}/durable.db'));
+      const now = 5000;
+
+      // Commit a record whose status is inFlight (not committed). The fixed
+      // commit() upserts the record as-is; the pre-#2766 commit() rewrote it
+      // with status:committed. This is the discriminating regression: it fails
+      // on the old facade and passes on the fixed one.
+      await storage.commit(
+        ZfaIdempotencyRecord.fromTrusted(
+          requestId: 'r-status',
+          ownerId: 'owner-a',
+          leaseExpiresAtMillis: now + 30000,
+          status: ZfaIdempotencyStatus.inFlight,
+          replayPolicy: ZfaReplayPolicy.safe,
+        ),
+      );
+
+      final loaded = await storage.load('r-status');
+      expect(loaded, isNotNull);
+      expect(
+        loaded!.status,
+        ZfaIdempotencyStatus.inFlight,
+        reason: 'commit() must preserve the input status (#2766), not force committed',
+      );
+    });
   });
 }
