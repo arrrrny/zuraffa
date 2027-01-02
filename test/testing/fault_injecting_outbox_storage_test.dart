@@ -36,9 +36,11 @@ void main() {
         await delegate.enqueue(_outbox(entryId: 'entry-1'));
         await delegate.enqueue(_outbox(entryId: 'entry-2'));
 
-        final before = await delegate.readPending();
-        final countsBefore = {
-          for (final e in before) e.entryId: e.attemptCount,
+        // Snapshot each entry's full wire state keyed by entryId BEFORE the
+        // failed batch: a rejection must leave every stamped field (and the
+        // rest of the entry) unchanged, not just attemptCount.
+        final before = <String, ZfaOutboxEntry>{
+          for (final e in await delegate.readPending()) e.entryId: e,
         };
 
         // Arm a failure on the batch op: a batch stamp is atomic, so a failed
@@ -58,10 +60,12 @@ void main() {
         expect(after, hasLength(2), reason: 'the failed batch dropped entries');
         for (final entry in after) {
           expect(
-            entry.attemptCount,
-            countsBefore[entry.entryId],
+            entry,
+            equals(before[entry.entryId]),
             reason:
-                '${entry.entryId} was partially stamped by the failed batch',
+                '${entry.entryId} was modified by the failed batch: the full '
+                'wire state (attemptCount, nextRetryAtMillis, lastError, and '
+                'every other field) must be unchanged, not just attemptCount',
           );
         }
       },
