@@ -111,25 +111,26 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  # Pinned to arrrrny/zuraffa_codegen branch fix/issue-2681-safe703 (ca3fffd7,
-  # based on 82b96f65):
+  # Pinned to arrrrny/zuraffa_codegen commit d2f3ae56 (branch
+  # fix/issue-2749-both-fixes), one commit on top of ca3fffd7:
   # the #2650 umbrella DI shim emitter (662e560f) plus the persistence fixes
   # from #2038 (3fcb37ec) and #2286 (76919be7) — FileWalRows._append repairs a
   # valid newline-less tail instead of truncating it, _fold requires a key and
   # accepts only a Map row or an explicit tombstone (WalCorruption otherwise),
   # and decodes strictly (WalCorruption on invalid UTF-8 instead of U+FFFD).
-  # #2667 adds _canonicalKeySlot (custom/composite keys canonicalize for put and
-  # erase) and the erase scan skipping a CRLF/invalid-untornated final record so
-  # _append can repair it (82b96f65).
   # ca3fffd7 ports the #2691 strong-72 safe-closure patch onto 82b96f65: it
   # emits the isolate-safe _decodeStrict/_decodePooled closure (fixing the #2123
   # regression in the 82b96f65 emit) and the #703 fail-closed schemaVersion
   # block, and wires decodeStrictHelperMethod/decodePooledHelperMethod into the
-  # two persistence datasources' emitter method lists. The committed dev.72
-  # facade already carries that hybrid, so no re-emit is needed — with ca3fffd7
-  # `zfa self-host verify --strict` is byte-identical (exit 0), whereas the
-  # bare 82b96f65 pin reported DRIFT (exit 3).
-  # A git ref, never a path override (CI has no sibling checkouts).
+  # two persistence datasources' emitter method lists.
+  # d2f3ae56 adds the #2749 emit: compactThrough retains ZfaWalStatus.pending
+  # records (#2679), the canonical-key slot is unified to _canonicalJson (#13,
+  # no _canonicalKeySlot left), and the _walkBackwards pending strict-decode is
+  # wrapped in try/catch so an invalid-UTF-8 tail skips for _append to repair
+  # (#403). The committed dev.72 facade is the clean emit of this pin, so
+  # `zfa self-host verify --strict` is byte-identical (exit 0) with no
+  # hand-edit drift. A git ref, never a path override (CI has no sibling
+  # checkouts).
   zuraffa_codegen:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen
