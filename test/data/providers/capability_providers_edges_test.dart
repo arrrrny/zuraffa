@@ -297,7 +297,7 @@ void main() {
 
       expect(() => watcher.value, throwsStateError);
       expect(() => other.value, throwsStateError);
-      expect(() => store.watch('k'), throwsStateError);
+      expect(() => store.watch('k'), throwsA(isA<ZfaMisuseError>()));
 
       rowsGate.complete(<Map<String, Object?>>[]);
       await Future<void>.delayed(Duration.zero);
@@ -307,8 +307,10 @@ void main() {
         reason: 'a late hydration never touches a released signal',
       );
 
-      expect(await store.write('k', 1), isA<Ok<void, AppFailure>>());
-      expect(rows.single['value'], 1);
+      final afterDispose = await store.write('k', 1);
+      expect(afterDispose.isErr, isTrue);
+      expect(afterDispose.errorOrNull?.code, 'key_value_store.disposed');
+      expect(rows, isEmpty);
     });
   });
 

@@ -37,6 +37,7 @@ lib/src/persistence/persistent_store_adapter.dart 1
 lib/src/persistence/sqlite_store_datasource.dart 1
 lib/src/testing/fault_injecting_task_storage.dart 1
 lib/src/testing/fault_injecting_outbox_storage.dart 1
+lib/src/infrastructure/durable/durable_shared.dart 1
 lib/src/data/providers/persisted_session_provider.dart 1
 # #2648 sync axis: census counts (mutation_test against a `true` command).
 # Provisional — same re-measure caveat as above; the gate does not consume

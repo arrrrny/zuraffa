@@ -31,7 +31,6 @@ Future<void> main() async {
     'REQ-04',
     'Durable Storage Backends (JSONL & SQLite)',
     checkReq04DurableStorage,
-    workaroundIssue: 'arrrrny/zuraffa_codegen#1964',
   );
   await runner.runReq(
     'REQ-05',
@@ -71,11 +70,9 @@ Future<void> main() async {
   if (runner.failed > 0) {
     await stderr.flush();
     await stdout.flush();
-    // WORKAROUND(durable-owner-socket-hang): https://github.com/arrrrny/zuraffa_codegen/issues/1964 — .workarounds/durable-owner-socket-hang/workaround.md
-    exit(1);
+    exitCode = 1;
+    return;
   }
   stdout.writeln('ALL CHECKS PASSED');
   await stdout.flush();
-  // WORKAROUND(durable-owner-socket-hang): https://github.com/arrrrny/zuraffa_codegen/issues/1964 — .workarounds/durable-owner-socket-hang/workaround.md
-  exit(0);
 }
