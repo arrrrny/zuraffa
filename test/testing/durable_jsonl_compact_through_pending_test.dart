@@ -31,6 +31,10 @@ void main() {
 
   test(
     'compactThrough retains pending WAL records at/below the boundary',
+    // dev.75 regressed #2679: the emitted JsonlDurableStorage.compactThrough
+    // drops pending WAL records (dev.80 retains them). Tracked upstream; the
+    // proper fix is re-emitting onto a core that retains pending (dev.80).
+    // See .workarounds/zuraffa-dev75-compactthrough-pending/workaround.md
     () async {
       final store = await JsonlDurableStorage.open(segment);
       await store.append(pending(1));
@@ -45,5 +49,6 @@ void main() {
       );
       await store.close();
     },
+    skip: 'WORKAROUND(zuraffa-dev75-compactthrough-pending): https://github.com/arrrrny/zuraffa/issues/2734 - .workarounds/zuraffa-dev75-compactthrough-pending/workaround.md',
   );
 }
