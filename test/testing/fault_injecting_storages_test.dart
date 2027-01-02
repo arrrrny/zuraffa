@@ -231,6 +231,7 @@ void main() {
       signal.complete();
       await pending;
       expect(reached, isTrue);
+      expect(storage.faultLog.last, 'listDueTasks:hang');
     });
 
     test(
@@ -430,6 +431,7 @@ void main() {
       signal.complete();
       await pending;
       expect(reached, isTrue);
+      expect(storage.faultLog.last, 'load:hang');
     });
 
     test(
@@ -598,6 +600,7 @@ void main() {
       expect(reached, isFalse);
       signal.complete();
       await pending;
+      expect(storage.faultLog.last, 'readAll:hang');
     });
 
     test(
@@ -804,6 +807,7 @@ void main() {
       expect(reached, isFalse);
       signal.complete();
       await pending;
+      expect(storage.faultLog.last, 'readPending:hang');
     });
 
     test(
