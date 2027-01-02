@@ -69,6 +69,16 @@ void main() {
       expect(storage.queuedFaults(ZfaTaskStorageOp.upsertTask), 1);
       expect(storage.calls, <ZfaTaskStorageOp>[ZfaTaskStorageOp.upsertTask]);
 
+      // Fire one armed failure so the fault log is populated BEFORE the reset;
+      // without this, resetFaults() clearing an already-empty log would not be
+      // load-bearing.
+      await expectLater(storage.loadTask('task-1'), throwsA(same(_boom)));
+      expect(storage.faultLog, contains('loadTask:fail'));
+      expect(
+        storage.queuedFaults(ZfaTaskStorageOp.loadTask),
+        2,
+      ); // one fired, still armed
+
       storage.resetFaults();
 
       expect(storage.queuedFaults(ZfaTaskStorageOp.loadTask), 0);
