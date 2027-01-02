@@ -32,9 +32,8 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
 
   Future<void> commit(ZfaIdempotencyRecord record) {
     return serialized(() async {
-      final committed = record.copyWith(status: ZfaIdempotencyStatus.committed);
-      await _append('idem', 'upsert', record.requestId, committed.toWire());
-      _idempotency[record.requestId] = committed;
+      await _append('idem', 'upsert', record.requestId, record.toWire());
+      _idempotency[record.requestId] = record;
     });
   }
 
