@@ -4616,6 +4616,7 @@ package:zuraffa/zuraffa_testing.dart:
     queuedFaults (method: int Function(ZfaIdempotencyStorageOp))
     release (method: Future<void> Function(String, {required String ownerId}))
     renew (method: Future<bool> Function({required int newLeaseExpiresAtMillis, required String ownerId, required String requestId}))
+    resetFaults (method: void Function())
     tornWrite (method: void Function(ZfaIdempotencyStorageOp))
     tryAcquire (method: Future<bool> Function(ZfaIdempotencyRecord, {required int nowMillis}))
   FaultInjectingJournalStorage (class extends Object implements ZfaJournalStorage, final):
@@ -4634,6 +4635,7 @@ package:zuraffa/zuraffa_testing.dart:
     queuedFaults (method: int Function(ZfaJournalStorageOp))
     readAll (method: Future<List<ZfaWalRecord>> Function())
     readUncommitted (method: Future<List<ZfaWalRecord>> Function())
+    resetFaults (method: void Function())
     tornWrite (method: void Function(ZfaJournalStorageOp))
   FaultInjectingOutboxStorage (class extends Object implements ZfaOutboxStorage, final):
     new (constructor: FaultInjectingOutboxStorage Function(ZfaOutboxStorage))
@@ -4653,6 +4655,7 @@ package:zuraffa/zuraffa_testing.dart:
     queuedFaults (method: int Function(ZfaOutboxStorageOp))
     readDue (method: Future<List<ZfaOutboxEntry>> Function(int, {int? limit}))
     readPending (method: Future<List<ZfaOutboxEntry>> Function())
+    resetFaults (method: void Function())
     saveCursor (method: Future<void> Function(String))
     stampAttempt (method: Future<void> Function(Iterable<String>, {required int attemptDelta, required String lastError, required int nextRetryAtMillis}))
     tornWrite (method: void Function(ZfaOutboxStorageOp))
@@ -4696,6 +4699,7 @@ package:zuraffa/zuraffa_testing.dart:
     queuedFaults (method: int Function(ZfaTaskStorageOp))
     recordAttempt (method: Future<bool> Function({required int attemptCount, required Map<String, Object?> lastFailure, required int? nextAttemptAtMillis, required String ownerId, required String taskId, required int updatedAtMillis}))
     renewLease (method: Future<bool> Function({required int newLeaseExpiresAtMillis, required String ownerId, required String taskId}))
+    resetFaults (method: void Function())
     saveCheckpoint (method: Future<bool> Function(ZfaTaskCheckpoint, {required String ownerId}))
     tornWrite (method: void Function(ZfaTaskStorageOp))
     tryAcquire (method: Future<bool> Function(ZfaTaskRecord, {required int nowMillis}))

@@ -122,6 +122,17 @@
 # arrrrny/zuraffa_codegen@fix/issue-2746-emitter. The facade is re-emitted
 # against zuraffa_core 8.0.0-dev.72 (unchanged); with d4802d1c
 # `verify --strict` is byte-identical against the re-emitted tree.
+#
+# #2764 (REQUEUE, 2027-01-02): the gate is re-pinned to T = d4802d1c +
+# 9624ff24 ("feat: emit resetFaults() on the fault-injecting storage doubles
+# (#2595)", arrrrny/zuraffa_codegen@fix/issue-2764-gate). T keeps every #2746
+# emitter fix AND adds resetFaults() to the four fault-injecting doubles, so
+# re-emitting the root facade against T emits resetFaults() with no other drift
+# (the diff is the 4 doubles +7 lines each). T is built on the d4802d1c dev.72
+# base, whose commit() preserves the input status (existing-based idempotency),
+# so the re-emitted doubles do NOT pick up the dev.76–79 forced-committed
+# idempotency regression — the operator's separate 904842d2 patch is not needed
+# for this pin.
 name: zfa_self_host_gate
 publish_to: none
 environment:
@@ -130,7 +141,7 @@ dependencies:
   zuraffa_codegen:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen.git
-      ref: d4802d1c891edf926f6531d07af00b6b0c15a033
+      ref: 9624ff24e6f59ad5b79f70df96f6a4a888184e14
   zuraffa_core: 8.0.0-dev.72
 # The facade targets zuraffa_core 8.0.0-dev.72 (its published core), so the
 # gate resolves zuraffa_codegen 6f2424b4 (C) against that SAME core. Pinned as
