@@ -49,12 +49,10 @@ void main() {
     temp = Directory.systemTemp.createTempSync('issue-2626-emit-');
 
     // Resolve the self-host gate to its committed pin with a FRESH resolution
-    // (mirrors scripts/lockstep_release_gate.sh). Clearing .dart_tool avoids a
-    // stale package_config from a fresh checkout so the emitter compiles
-    // against the complete dependency graph.
+    // (mirrors scripts/lockstep_release_gate.sh). `dart pub get` is idempotent
+    // and lock-safe, so parallel tests can share the gate directory without
+    // racing on the gitignored .dart_tool build state.
     final gate = Directory('tool/zfa_self_host_gate');
-    final gateTool = Directory('${gate.path}/.dart_tool');
-    if (gateTool.existsSync()) gateTool.deleteSync(recursive: true);
     final pubGet = await Process.run('dart', [
       'pub',
       'get',
