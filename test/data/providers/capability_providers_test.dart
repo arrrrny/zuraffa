@@ -81,9 +81,21 @@ void main() {
 
       final virtual = VirtualClockProvider(0);
 
-      expect(virtual.now(), DateTime.fromMillisecondsSinceEpoch(0));
-      await virtual.sleep(const Duration(days: 1));
-      expect(virtual.now(), DateTime.fromMillisecondsSinceEpoch(0));
+      // The virtual clock reports UTC and sleep() suspends until advance(),
+      // so the test asserts the UTC value and settles the sleep by advancing
+      // the clock instead of awaiting a wall-clock sleep.
+      expect(virtual.now().isUtc, isTrue);
+      expect(
+        virtual.now(),
+        DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      );
+      final sleeper = virtual.sleep(const Duration(days: 1));
+      virtual.advance(const Duration(days: 1));
+      await sleeper;
+      expect(
+        virtual.now(),
+        DateTime.fromMillisecondsSinceEpoch(86400000, isUtc: true),
+      );
     });
 
     test('ProcessIdempotencyOwnerProvider derives a stable owner id', () {

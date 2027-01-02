@@ -229,6 +229,8 @@ final class FileWalRows implements PersistentStoreRows {
   /// Folds the collection's segment into its live records, with the number of records read.
   ///
   /// The segment is decoded strictly: bytes that are not valid UTF-8 raise [WalCorruption] instead of becoming replacement characters. A line that is not a decodable record — or a record without a 'key', or one whose 'row' is neither a map nor an explicit tombstone — raises [WalCorruption] carrying its line number; the final line is flagged as a torn tail only when the segment does not end with a newline.
+  ///
+  /// A crash-torn final line — a final line the segment does not end with a newline that raises [WalCorruption] — is truncated back to the last complete record and the fold re-runs, so a torn tail recovers instead of bricking a load; non-final corrupt lines and complete final lines missing a 'key' still raise [WalCorruption].
   Future<(Map<String, Map<String, Object?>>, int)> _fold(
     String collection,
   ) async {
@@ -238,18 +240,16 @@ final class FileWalRows implements PersistentStoreRows {
     var records = 0;
     var lineNumber = 0;
     String? pending;
+    final size = await segment.length();
     bool endsWithNewline = false;
-    {
-      final size = await segment.length();
-      if (size > 0) {
-        final reader = await segment.open();
-        try {
-          await reader.setPosition(size - 1);
-          final last = await reader.read(1);
-          endsWithNewline = last.isNotEmpty && last.first == 0x0A;
-        } finally {
-          await reader.close();
-        }
+    if (size > 0) {
+      final reader = await segment.open();
+      try {
+        await reader.setPosition(size - 1);
+        final last = await reader.read(1);
+        endsWithNewline = last.isNotEmpty && last.first == 0x0A;
+      } finally {
+        await reader.close();
       }
     }
     void fold(String line, int number, bool tornTail) {
@@ -319,7 +319,21 @@ final class FileWalRows implements PersistentStoreRows {
       );
     }
     final tail = pending;
-    if (tail != null) fold(tail, lineNumber, !endsWithNewline);
+    if (tail != null) {
+      try {
+        fold(tail, lineNumber, !endsWithNewline);
+      } on WalCorruption {
+        if (endsWithNewline) rethrow;
+        final tornBytes = utf8.encode(tail);
+        final handle = await segment.open(mode: FileMode.append);
+        try {
+          await handle.truncate(size - tornBytes.length);
+        } finally {
+          await handle.close();
+        }
+        return _fold(collection);
+      }
+    }
     return (latest, records);
   }
 
@@ -348,39 +362,6 @@ final class FileWalRows implements PersistentStoreRows {
       }
       rethrow;
     }
-  }
-
-  /// A random starting point for [_stagingSequence].
-  ///
-  /// Isolates of one process share [pid], and a wall-clock seed lets two
-  /// of them reach the same staging name, so each isolate starts at a
-  /// random point of the sequence instead.
-  static int _seedStagingSequence() {
-    final random = Random();
-    return random.nextInt(1 << 30) * (1 << 30) + random.nextInt(1 << 30);
-  }
-
-  /// Canonical JSON: object keys are sorted lexicographically and
-  /// nested containers keep that order, so equal values always
-  /// produce equal strings; this is the slot key for unordered Maps.
-
-  static String _canonicalJson(Object? value) {
-    if (value is Map) {
-      final entries = value.entries.toList()
-        ..sort((a, b) => jsonEncode(a.key).compareTo(jsonEncode(b.key)));
-      final parts = <String>[
-        for (final entry in entries)
-          jsonEncode(entry.key) + ":" + _canonicalJson(entry.value),
-      ];
-      return "{" + parts.join(",") + "}";
-    }
-    if (value is List) {
-      final parts = <String>[
-        for (final element in value) _canonicalJson(element),
-      ];
-      return "[" + parts.join(",") + "]";
-    }
-    return jsonEncode(value);
   }
 
   /// The canonical slot [key] is bucketed under.
@@ -416,7 +397,39 @@ final class FileWalRows implements PersistentStoreRows {
     if (key is DateTime) {
       return jsonEncode(key.toIso8601String());
     }
-    return _canonicalJson(jsonDecode(jsonEncode(key)));
+    try {
+      final json = (key as dynamic).toJson();
+      if (json is Map) {
+        final entries = <MapEntry<String, String>>[
+          for (final entry in json.entries)
+            MapEntry<String, String>(
+              jsonEncode(entry.key.toString()),
+              _canonicalKeySlot(entry.value),
+            ),
+        ]..sort((a, b) => a.key.compareTo(b.key));
+        final parts = <String>[];
+        for (final entry in entries) {
+          parts.add(entry.key + ":" + entry.value);
+        }
+        return "{" + parts.join(",") + "}";
+      }
+      if (json is List) {
+        return "[" + json.map(_canonicalKeySlot).join(",") + "]";
+      }
+    } on Object {
+      // Not a toJson object: fall through to jsonEncode.
+    }
+    return jsonEncode(key);
+  }
+
+  /// A random starting point for [_stagingSequence].
+  ///
+  /// Isolates of one process share [pid], and a wall-clock seed lets two
+  /// of them reach the same staging name, so each isolate starts at a
+  /// random point of the sequence instead.
+  static int _seedStagingSequence() {
+    final random = Random();
+    return random.nextInt(1 << 30) * (1 << 30) + random.nextInt(1 << 30);
   }
 
   /// Whether [slot]'s newest record is a live row.
@@ -455,7 +468,7 @@ final class FileWalRows implements PersistentStoreRows {
         corruptOffset = offset;
         return true;
       }
-      if (_canonicalJson(record['key']) != slot) return false;
+      if (_canonicalKeySlot(record['key']) != slot) return false;
       live = row is Map;
       return true;
     });
@@ -490,6 +503,7 @@ final class FileWalRows implements PersistentStoreRows {
       var end = await reader.length();
       final pending = <int>[];
       var pendingLow = -1;
+      var firstVisit = true;
       bool visitLine(List<int> bytes, int offset) {
         String line;
         bool validUtf8;
@@ -499,6 +513,27 @@ final class FileWalRows implements PersistentStoreRows {
         } on FormatException {
           line = utf8.decode(bytes.reversed.toList(), allowMalformed: true);
           validUtf8 = false;
+        }
+        if (line.isNotEmpty && line.codeUnitAt(line.length - 1) == 0x0D) {
+          line = line.substring(0, line.length - 1);
+        }
+        if (line.isEmpty) return false;
+        if (firstVisit) {
+          firstVisit = false;
+          var complete = false;
+          if (validUtf8) {
+            try {
+              final rec = jsonDecode(line);
+              complete =
+                  rec is Map &&
+                  rec.containsKey("key") &&
+                  (rec["row"] is Map ||
+                      (rec["erased"] == true && !rec.containsKey("row")));
+            } on FormatException {
+              complete = false;
+            }
+          }
+          if (!complete) return false;
         }
         return visit(line, offset, validUtf8);
       }
@@ -520,7 +555,30 @@ final class FileWalRows implements PersistentStoreRows {
         }
         end = start;
       }
-      if (pending.isNotEmpty) visitLine(pending, pendingLow);
+      if (pending.isNotEmpty) {
+        final raw = utf8.decode(
+          pending.reversed.toList(),
+          allowMalformed: false,
+        );
+        final stripped = raw.endsWith("\r")
+            ? raw.substring(0, raw.length - 1)
+            : raw;
+        var complete = false;
+        if (stripped.isNotEmpty) {
+          try {
+            final rec = jsonDecode(stripped);
+            complete =
+                rec is Map &&
+                rec.containsKey("key") &&
+                (rec["row"] is Map ||
+                    (rec["erased"] == true && !rec.containsKey("row")));
+          } on FormatException {
+            complete = false;
+          }
+        }
+        if (complete) visit(stripped, pendingLow, true);
+        // invalid unterminated final: skip so _append repairs (#403)
+      }
     } finally {
       await reader.close();
     }

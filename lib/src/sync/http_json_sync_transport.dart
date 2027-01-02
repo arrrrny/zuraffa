@@ -41,6 +41,10 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
   /// an authentication rejection and a stale cursor become their
   /// own failure kinds, so `ZfaSyncWorker` backs off, asks for a
   /// login or drops the cursor instead of retrying blindly.
+  ///
+  /// Pass [decodeKey] to decode a non-primitive key (a composite,
+  /// an enum, a `DateTime` or a `Uri`) on pull; without it the
+  /// key must already be a `K`.
   HttpJsonSyncTransport(
     Uri baseUri,
     String resource, {
@@ -53,6 +57,7 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
     required Object? Function(K key) encodeKey,
     required Object? Function(ZorphyPatch<T> patch) encodePatch,
     required ZorphyPatch<T> Function(Object? json) decodePatch,
+    K? Function(Object? json)? decodeKey,
   }) : _endpoint = baseUri.resolve(resource),
        _ownsClient = client == null,
        _client = client ?? http.Client(),
@@ -62,6 +67,7 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
        _authorize = authorize,
        _onUnauthorized = onUnauthorized,
        _encodeKey = encodeKey,
+       _decodeKey = decodeKey,
        _encodePatch = encodePatch,
        _decodePatch = decodePatch;
 
@@ -82,6 +88,8 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
   final Future<void> Function()? _onUnauthorized;
 
   final Object? Function(K key) _encodeKey;
+
+  final K? Function(Object? json)? _decodeKey;
 
   final Object? Function(ZorphyPatch<T> patch) _encodePatch;
 
@@ -145,7 +153,7 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
     }
     final Object? decoded;
     try {
-      decoded = jsonDecode(response.body);
+      decoded = jsonDecode(utf8.decode(response.bodyBytes));
     } on FormatException catch (error) {
       return Err<ZfaSyncPull<T, K>, AppFailure>(
         AppFailure.boundaryViolation(
@@ -198,7 +206,12 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
       }
       final entry = Map<String, Object?>.from(element);
       final key = entry['key'];
-      final decodedKey = _keyFromWire(key);
+      final K? decodedKey;
+      try {
+        decodedKey = _keyFromWire(key);
+      } on Object {
+        return Err<ZfaSyncPull<T, K>, AppFailure>(_keyFailure(key));
+      }
       if (decodedKey == null) {
         return Err<ZfaSyncPull<T, K>, AppFailure>(_keyFailure(key));
       }
@@ -301,6 +314,7 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
     if (authorize != null) {
       final token = await authorize();
       if (token != null && token.isNotEmpty) {
+        headers.removeWhere((key, _) => key.toLowerCase() == 'authorization');
         headers['authorization'] = 'Bearer $token';
       }
     }
@@ -327,7 +341,8 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
 
     var response = await attempt().timeout(_timeout);
     if (response.statusCode == 401 && _authorize != null) {
-      await _onUnauthorized?.call();
+      // Bound the callback so it cannot outlive/delay the retry (#2713 finding 10).
+      await _onUnauthorized?.call().timeout(_timeout);
       response = await attempt().timeout(_timeout);
     }
     return response;
@@ -515,12 +530,19 @@ class HttpJsonSyncTransport<T extends ZorphyEntityBase<K>, K>
 
   /// Decodes an entry's key, or `null` when it does not fit `K`.
   ///
+  /// When the transport was built with a [decodeKey] hook, the wire
+  /// value is decoded by it first — that is what lets a non-primitive
+  /// key (composite, enum, `DateTime`, `Uri`) round trip after `push`
+  /// encoded it. Without the hook the key must already be a `K`.
+  ///
   /// [key] is the encoded key `push` wrote — a scalar, or the
   /// composite map — so the round trip is symmetric: what a push
   /// encoded is exactly what a pull decodes. A `null` answer is an
   /// entry this transport cannot address: a typed pull failure,
   /// never a dropped patch and never a thrown exception.
   K? _keyFromWire(Object? key) {
+    final decodeKey = _decodeKey;
+    if (decodeKey != null) return decodeKey(key);
     return key is K ? key : null;
   }
 

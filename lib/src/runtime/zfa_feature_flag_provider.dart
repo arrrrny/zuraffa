@@ -22,6 +22,10 @@ final class FeatureFlagProvider implements FeatureFlagSource, FeatureFlagCache {
 
   final File file;
 
+  static int _tempSeq = 0;
+
+  static final int _isolateTag = identityHashCode(Object());
+
   @override
   Future<Result<List<ZfaFeatureFlag>, AppFailure>> fetch() {
     return fetchSnapshot();
@@ -50,10 +54,22 @@ final class FeatureFlagProvider implements FeatureFlagSource, FeatureFlagCache {
   @override
   void write(List<ZfaFeatureFlag> flags) {
     file.parent.createSync(recursive: true);
-    final temp = File('${file.path}.tmp');
-    temp.writeAsStringSync(
-      jsonEncode(<Object?>[for (final flag in flags) flag.toWire()]),
+    final temp = File(
+      '${file.parent.path}/.zfa-$pid-$_isolateTag-${_tempSeq++}.tmp',
     );
-    temp.renameSync(file.path);
+    try {
+      temp.writeAsStringSync(
+        jsonEncode(<Object?>[for (final flag in flags) flag.toWire()]),
+      );
+      temp.renameSync(file.path);
+    } finally {
+      if (temp.existsSync()) {
+        try {
+          temp.deleteSync();
+        } on FileSystemException {
+          // Cleanup is best effort: never mask the write/rename failure.
+        }
+      }
+    }
   }
 }

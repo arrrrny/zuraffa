@@ -28,10 +28,14 @@ final class ZuraffaBootstrap {
     required this.syncTransport,
     required this.cachePolicy,
     required this.drainTimeout,
+    this.ownedStore,
     required this.failureClassifier,
     required this.backgroundScheduler,
+    ZfaBackgroundShutdownPolicy backgroundShutdown =
+        ZfaBackgroundShutdownPolicy.cancelAll,
   }) : _container = container,
-       _registry = registry;
+       _registry = registry,
+       _backgroundShutdownPolicy = backgroundShutdown;
 
   static const List<String> expectedDurableTaskNames = <String>[];
 
@@ -71,9 +75,9 @@ final class ZuraffaBootstrap {
 
   Future<void> Function()? _closeSyncTransport;
 
-  bool _disposed = false;
+  Future<void>? _disposeFuture;
 
-  bool _disposing = false;
+  final ZfaStore? ownedStore;
 
   /// Whether the last [dispose] hit [drainTimeout] with durable
   /// work still in flight. The storage close proceeds unless the
@@ -98,6 +102,9 @@ final class ZuraffaBootstrap {
   /// The context [run] composed the application under, kept so
   /// [dispose] can cancel the module schedules it registered.
   final ZfaContext _runContext;
+
+  /// How [dispose] treats OS-persisted background schedules: `cancelAll` (the default) releases them, `preserveScheduled` leaves them intact across shutdown.
+  final ZfaBackgroundShutdownPolicy _backgroundShutdownPolicy;
 
   /// Composes the application root and resumes interrupted durable work.
   ///
@@ -136,6 +143,8 @@ final class ZuraffaBootstrap {
     TelemetryInstrumentation? telemetry,
     ZfaTaskRetryPolicy retryPolicy = const ZfaTaskRetryPolicy.noRetry(),
     ZfaBackgroundSchedulerPort? backgroundScheduler,
+    ZfaBackgroundShutdownPolicy backgroundShutdown =
+        ZfaBackgroundShutdownPolicy.cancelAll,
     Duration idempotencyTtl = const Duration(milliseconds: 86400000),
   }) {
     return _runBootstrap(
@@ -166,6 +175,7 @@ final class ZuraffaBootstrap {
       telemetry: telemetry,
       retryPolicy: retryPolicy,
       backgroundScheduler: backgroundScheduler,
+      backgroundShutdown: backgroundShutdown,
       idempotencyTtl: idempotencyTtl,
     );
   }
@@ -240,127 +250,39 @@ final class ZuraffaBootstrap {
     );
   }
 
-  /// Orders [modules] so every dependency starts before its dependents.
-  ///
-  /// A duplicate id, a `dependsOn` naming no declared module, or a
-  /// dependency cycle is a typed [AppFailure], never a raw throw.
-  static Result<List<ZfaModule>, AppFailure> _sortModules(
-    List<ZfaModule> modules,
-  ) {
-    final byId = <String, ZfaModule>{};
-    for (final module in modules) {
-      if (byId.containsKey(module.id)) {
-        return Err<List<ZfaModule>, AppFailure>(
-          _moduleFailure(
-            'Duplicate ZfaModule id "${module.id}"',
-            'bootstrap.module_duplicate_id',
-          ),
-        );
-      }
-      byId[module.id] = module;
-    }
-    for (final module in modules) {
-      for (final dependency in module.dependsOn) {
-        if (!byId.containsKey(dependency)) {
-          return Err<List<ZfaModule>, AppFailure>(
-            _moduleFailure(
-              'ZfaModule "${module.id}" depends on missing module "$dependency"',
-              'bootstrap.module_missing_dependency',
-            ),
-          );
-        }
-      }
-    }
-    final sorted = <ZfaModule>[];
-    final visited = <String>{};
-    final visiting = <String>{};
-    Result<void, AppFailure> visit(ZfaModule module) {
-      if (visited.contains(module.id)) {
-        return const Ok<void, AppFailure>(null);
-      }
-      if (!visiting.add(module.id)) {
-        return Err<void, AppFailure>(
-          _moduleFailure(
-            'ZfaModule dependency cycle through "${module.id}"',
-            'bootstrap.module_cycle',
-          ),
-        );
-      }
-      for (final dependency in module.dependsOn) {
-        final failure = visit(byId[dependency]!).errorOrNull;
-        if (failure != null) {
-          return Err<void, AppFailure>(failure);
-        }
-      }
-      visiting.remove(module.id);
-      visited.add(module.id);
-      sorted.add(module);
-      return const Ok<void, AppFailure>(null);
-    }
-
-    for (final module in modules) {
-      final failure = visit(module).errorOrNull;
-      if (failure != null) {
-        return Err<List<ZfaModule>, AppFailure>(failure);
-      }
-    }
-    return Ok<List<ZfaModule>, AppFailure>(
-      List<ZfaModule>.unmodifiable(sorted),
-    );
-  }
-
-  static AppFailure _moduleFailure(String message, String code) {
-    return AppFailure.policyDenied(
-      message:
-          '$message --> fix: give every ZfaModule a unique id '
-          'and declare only existing ids in dependsOn.',
-      code: code,
-    );
-  }
-
-  /// Stops every started module in reverse order, isolating a failing
-  /// stop, disposes the hydrated adapters in reverse order, then
-  /// releases the single-owner storage lock.
-  static Future<void> _teardownModules(
-    List<ZfaModule> startedModules,
-    List<ZfaStoreAdapter> hydratedAdapters,
-    Future<void> Function() closeStorage,
-  ) async {
-    for (final startedModule in startedModules.reversed) {
-      try {
-        await startedModule.stop();
-      } on Object {
-        // Isolated: one failing stop must not skip the rest.
-      }
-    }
-    for (final hydratedAdapter in hydratedAdapters.reversed) {
-      try {
-        await hydratedAdapter.dispose();
-      } on Object {
-        // Isolated: one failing adapter must not skip the rest.
-      }
-    }
-    await closeStorage();
-  }
-
   Future<void> dispose() async {
-    if (_disposed || _disposing) {
+    final pending = _disposeFuture;
+    if (pending != null) {
+      await pending;
       return;
     }
-    _disposing = true;
+    final future = _shutdown();
+    _disposeFuture = future;
+    await future;
+  }
+
+  Future<void> _shutdown() async {
     try {
       final scheduler = backgroundScheduler;
       if (scheduler != null) {
-        try {
-          final cancelResult = await scheduler.cancelAll(
-            _runContext.withoutCancellation(),
-          );
-          if (cancelResult.isErr) {
-            throw cancelResult.errorOrNull!;
-          }
-        } on Object {
-          // Isolated: a scheduler that fails to cancel must not
-          // skip the drain or the storage lock.
+        // #2100: an exhaustive switch over the shutdown policy —
+        // cancelAll releases the OS schedules, preserveScheduled
+        // leaves durable OS wakeups intact across shutdown.
+        switch (_backgroundShutdownPolicy) {
+          case ZfaBackgroundShutdownPolicy.cancelAll:
+            try {
+              final cancelResult = await scheduler.cancelAll(
+                _runContext.withoutCancellation(),
+              );
+              if (cancelResult.isErr) {
+                throw cancelResult.errorOrNull!;
+              }
+            } on Object {
+              // Isolated: a scheduler that fails to cancel must not
+              // skip the drain or the storage lock.
+            }
+          case ZfaBackgroundShutdownPolicy.preserveScheduled:
+          // Leave the OS-persisted wakeups intact; nothing to cancel.
         }
       }
       final drainStartedAt = Stopwatch()..start();
@@ -411,14 +333,22 @@ final class ZuraffaBootstrap {
         // let the caller retry the container.
         Error.throwWithStackTrace(containerError, containerStack!);
       }
+      try {
+        ownedStore?.dispose();
+      } on Object {
+        // Isolated: a store that fails to dispose must not skip the
+        // storage lock release.
+      }
       await _closeStorage();
       final closeStorageOverride = _closeStorageOverride;
       if (closeStorageOverride != null) {
         await closeStorageOverride();
       }
-      _disposed = true;
-    } finally {
-      _disposing = false;
+    } on Object catch (error, stackTrace) {
+      // issue #2227: a failed shutdown clears the memo so a retry can
+      // re-run it; in-flight callers still observe this failure.
+      _disposeFuture = null;
+      Error.throwWithStackTrace(error, stackTrace);
     }
   }
 }

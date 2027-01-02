@@ -65,11 +65,16 @@ void main() {
     });
 
     test('hydrates the store before exposing it', () {
-      // Implementation now lives in the part file; assert the order there.
+      // The eager bootstrapStore is created before the adapter loop so it can
+      // be owned for disposal (lifecycle.dart:149), but the container the
+      // caller receives is built after every adapter hydrated. Assert the
+      // exposed container's construction order, not the internal store's.
       final hydrate = impl.indexOf('await adapter.load()');
-      final expose = impl.indexOf('ZfaStore(registry: registry)');
+      final expose = impl.indexOf('ZfaContainer(');
       expect(hydrate, isNonNegative);
       expect(expose, greaterThan(hydrate));
+      // The eager bootstrapStore is owned and disposed on teardown, never leaked.
+      expect(impl, contains('bootstrapStore?.dispose()'));
     });
 
     test('drives recovery through a bounded pool and a per-task deadline', () {

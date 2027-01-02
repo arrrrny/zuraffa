@@ -26,8 +26,9 @@ final class RefreshCycleProof {
   /// Advances one [interval], runs [onRefresh], and records the instant it fired at.
   Future<void> runCycle(Future<void> Function(ZfaClock clock) onRefresh) async {
     clock.advance(interval);
+    final firedAt = clock.nowMillis;
     await onRefresh(clock);
-    _firedAtMillis.add(clock.nowMillis);
+    _firedAtMillis.add(firedAt);
   }
 
   /// Runs [cycles] refresh cycles under the virtual clock.

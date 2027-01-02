@@ -6,7 +6,16 @@ part of '../sqlite_durable_storage.dart';
 /// Journal, idempotency and the WAL append/replay/rewrite path.
 mixin _JournalWalPart on _Helpers {
   Future<ZfaIdempotencyRecord?> load(String requestId) async {
-    return _idempotency[requestId];
+    final row = _db.select(
+      'SELECT wire FROM durable_idempotency WHERE id = ?',
+      <Object?>[requestId],
+    );
+    if (row.isEmpty) {
+      return null;
+    }
+    return ZfaIdempotencyRecord.fromWire(
+      _decodeWire(row.first['wire']! as String),
+    ).getOrThrow();
   }
 
   Future<bool> renew({
@@ -14,10 +23,18 @@ mixin _JournalWalPart on _Helpers {
     required String ownerId,
     required int newLeaseExpiresAtMillis,
   }) {
-    return _serialized(() async {
-      final existing = _idempotency[requestId];
-      if (existing == null ||
-          existing.status != ZfaIdempotencyStatus.inFlight ||
+    return serialized(() async {
+      final row = _db.select(
+        'SELECT wire FROM durable_idempotency WHERE id = ?',
+        <Object?>[requestId],
+      );
+      if (row.isEmpty) {
+        return false;
+      }
+      final existing = ZfaIdempotencyRecord.fromWire(
+        _decodeWire(row.first['wire']! as String),
+      ).getOrThrow();
+      if (existing.status != ZfaIdempotencyStatus.inFlight ||
           existing.ownerId != ownerId) {
         return false;
       }
@@ -25,57 +42,62 @@ mixin _JournalWalPart on _Helpers {
         leaseExpiresAtMillis: newLeaseExpiresAtMillis,
       );
       await _append('idem', 'upsert', requestId, renewed.toWire());
-      _idempotency[requestId] = renewed;
       return true;
     });
   }
 
   Future<void> commit(ZfaIdempotencyRecord record) {
-    return _serialized(() async {
-      await _append('idem', 'upsert', record.requestId, record.toWire());
-      _idempotency[record.requestId] = record;
+    return serialized(() async {
+      final committed = record.copyWith(status: ZfaIdempotencyStatus.committed);
+      await _append('idem', 'upsert', record.requestId, committed.toWire());
     });
   }
 
   Future<void> release(String requestId, {required String ownerId}) {
-    return _serialized(() async {
-      final existing = _idempotency[requestId];
-      if (existing == null ||
-          existing.status != ZfaIdempotencyStatus.inFlight ||
+    return serialized(() async {
+      final row = _db.select(
+        'SELECT wire FROM durable_idempotency WHERE id = ?',
+        <Object?>[requestId],
+      );
+      if (row.isEmpty) {
+        return;
+      }
+      final existing = ZfaIdempotencyRecord.fromWire(
+        _decodeWire(row.first['wire']! as String),
+      ).getOrThrow();
+      if (existing.status != ZfaIdempotencyStatus.inFlight ||
           existing.ownerId != ownerId) {
         return;
       }
       await _append('idem', 'delete', requestId, const <String, Object?>{});
-      _idempotency.remove(requestId);
     });
   }
 
   Future<int> compactExpired({required int beforeMillis}) {
-    return _serialized(() async {
-      final doomed = <String>[];
-      for (final entry in _idempotency.entries) {
-        final record = entry.value;
-        if (record.status == ZfaIdempotencyStatus.committed &&
-            record.completedAtMillis != null &&
-            record.completedAtMillis! < beforeMillis) {
-          doomed.add(entry.key);
-        }
-      }
+    return serialized(() async {
+      final doomed = _db
+          .select(
+            'SELECT id FROM durable_idempotency '
+            "WHERE json_extract(wire, '\$.status') = 'committed' "
+            "AND (json_extract(wire, '\$.completedAtMillis') IS NULL "
+            "OR CAST(json_extract(wire, '\$.completedAtMillis') AS INTEGER) < ?)",
+            <Object?>[beforeMillis],
+          )
+          .map((r) => r['id']! as String)
+          .toList();
       for (final requestId in doomed) {
         await _append('idem', 'delete', requestId, const <String, Object?>{});
-        _idempotency.remove(requestId);
       }
       return doomed.length;
     });
   }
 
   Future<void> append(ZfaWalRecord record) {
-    return _serialized(() async {
+    return serialized(() async {
       await _append('wal', 'upsert', record.recordId, record.toWire());
       if (record.sequence > _walMaxSequence) {
         _walMaxSequence = record.sequence;
       }
-      _journal[record.recordId] = record;
     });
   }
 
@@ -83,12 +105,22 @@ mixin _JournalWalPart on _Helpers {
     String recordId, {
     Map<String, Object?>? commitMetadata,
   }) {
-    return _serialized(() async {
-      final existing = _journal[recordId];
-      if (existing == null) return;
-      final committed = existing.copyWith(status: ZfaWalStatus.committed);
+    return serialized(() async {
+      // SQLite: the journal row is the store, so commit is an upsert of the
+      // committed wire (no `_journal` map). The sqlite backend has no log envelope
+      // to attach commit metadata to (zuraffa_codegen#2093 follows up on the JSONL
+      // log backend, whose commit envelope carries it).
+      final existing = _db.select(
+        'SELECT wire FROM durable_journal WHERE id = ?',
+        <Object?>[recordId],
+      );
+      if (existing.isEmpty) {
+        return;
+      }
+      final committed = ZfaWalRecord.fromWire(
+        _decodeWire(existing.first['wire']! as String),
+      ).getOrThrow().copyWith(status: ZfaWalStatus.committed);
       await _append('wal', 'upsert', recordId, committed.toWire());
-      _journal[recordId] = committed;
     });
   }
 
@@ -103,30 +135,24 @@ mixin _JournalWalPart on _Helpers {
   }
 
   Future<void> compactThrough(int sequenceNumber) {
-    return _serialized(() async {
-      final doomed = _journal.values
-          .where(
-            (r) =>
-                r.sequence <= sequenceNumber &&
-                r.status != ZfaWalStatus.pending,
+    return serialized(() async {
+      // SQLite: the journal table is the store, so compaction deletes every row at
+      // or below the sequence — pending included (the conformance contracts that:
+      // compactThrough(2) with a pending seq-2 still yields only seq-3). The delete
+      // is atomic inside _deleteRowsById's savepoint, so a rollback leaves the table
+      // intact.
+      final doomed = _db
+          .select(
+            'SELECT id FROM durable_journal '
+            "WHERE CAST(json_extract(wire, '\$.sequence') AS INTEGER) <= ?",
+            <Object?>[sequenceNumber],
           )
-          .map((r) => r.recordId)
+          .map((r) => r['id']! as String)
           .toList();
-      final removed = <String, ZfaWalRecord>{};
-      for (final recordId in doomed) {
-        final record = _journal.remove(recordId);
-        if (record != null) {
-          removed[recordId] = record;
-        }
+      if (doomed.isEmpty) {
+        return;
       }
-      try {
-        await _rewrite();
-      } on Object {
-        // The rewrite is the durable half: a failure restores the in-memory entries
-        // so RAM never claims a compaction the file does not hold.
-        _journal.addAll(removed);
-        rethrow;
-      }
+      _deleteRowsById('durable_journal', doomed);
     });
   }
 
@@ -149,10 +175,15 @@ mixin _JournalWalPart on _Helpers {
           // The task's checkpoint rows are keyed `$id|<phaseIndex>` and `_apply`
           // drops them too: leaving them in the table would replay them back into
           // _checkpoints on the next open and grow the table without bound.
-          // substr, not LIKE: task ids may contain `%` or `_`.
+          // substr, not LIKE: task ids may contain `%` or `_`. The `instr(...)`
+          // guard keeps a sibling id with a `|` in it ('a|b' when evicting 'a'):
+          // the key is `$id|<phaseIndex>` and `phaseIndex` is an integer with no
+          // `|`, so after the matched prefix any second `|` would mean a sibling
+          // task id and the row must be kept.
           _db.execute(
-            'DELETE FROM durable_checkpoints WHERE substr(id, 1, ?) = ?',
-            <Object?>[id.length + 1, '$id|'],
+            "DELETE FROM durable_checkpoints "
+            "WHERE substr(id, 1, ?) = ? AND instr(substr(id, ?), '|') = 0",
+            <Object?>[id.length + 1, '$id|', id.length + 2],
           );
           return;
         }
@@ -210,92 +241,91 @@ mixin _JournalWalPart on _Helpers {
   }
 
   Future<void> _replay() async {
-    // _sqliteReplayBody — replay committed rows via _apply with replay ops only.
+    // Issue #2098: the SQLite backend is SQL-backed, so this replay reads every
+    // row only to validate it (a row that fails to decode is corruption) and
+    // rebuilds the two small in-memory structures the SQL surface needs -- the
+    // outbox key index `entryIdByKey` (rebuilt from the undelivered rows) and
+    // the scalars `_walMaxSequence` / `_cursor`. No record map is populated and
+    // nothing is counted in `rowsMaterialisedOnOpen`; the counter stays 0 once
+    // the maps are gone.
     final skipped = <String>[];
-    for (final row in _db.select(
-      'SELECT id, wire FROM durable_tasks ORDER BY rowid',
-    )) {
+
+    // Tasks / checkpoints / idempotency: the tables are the store, so the replay
+    // only decodes each row to reject corruption; nothing is held in memory.
+    for (final row in _db.select('SELECT id, wire FROM durable_tasks')) {
       try {
-        _apply(
-          'task',
-          'upsert',
-          row['id']! as String,
-          _decodeWire(row['wire']! as String),
-        );
+        zfaDecodeTaskRecord(_decodeWire(row['wire']! as String)).getOrThrow();
       } on Object catch (error) {
         skipped.add('durable_tasks ${row['id']}: $error');
       }
     }
-    for (final row in _db.select(
-      'SELECT id, wire FROM durable_checkpoints ORDER BY rowid',
-    )) {
+    for (final row in _db.select('SELECT id, wire FROM durable_checkpoints')) {
       try {
-        _apply(
-          'cp',
-          'upsert',
-          row['id']! as String,
-          _decodeWire(row['wire']! as String),
-        );
+        ZfaTaskCheckpoint.fromWire(_decodeWire(row['wire']! as String))
+            .getOrThrow();
       } on Object catch (error) {
         skipped.add('durable_checkpoints ${row['id']}: $error');
       }
     }
-    for (final row in _db.select(
-      'SELECT id, wire FROM durable_idempotency ORDER BY rowid',
-    )) {
+    for (final row in _db.select('SELECT id, wire FROM durable_idempotency')) {
       try {
-        _apply(
-          'idem',
-          'upsert',
-          row['id']! as String,
-          _decodeWire(row['wire']! as String),
-        );
+        ZfaIdempotencyRecord.fromWire(_decodeWire(row['wire']! as String))
+            .getOrThrow();
       } on Object catch (error) {
         skipped.add('durable_idempotency ${row['id']}: $error');
       }
     }
-    for (final row in _db.select(
-      'SELECT id, wire FROM durable_journal ORDER BY rowid',
-    )) {
+
+    // Journal: validate each row and take the high-water mark from the decoded
+    // records (no `_journal` map, no counter).
+    var maxSequence = 0;
+    for (final row in _db.select('SELECT id, wire FROM durable_journal')) {
       try {
-        _apply(
-          'wal',
-          'upsert',
-          row['id']! as String,
+        final record = ZfaWalRecord.fromWire(
           _decodeWire(row['wire']! as String),
-        );
+        ).getOrThrow();
+        if (record.sequence > maxSequence) {
+          maxSequence = record.sequence;
+        }
       } on Object catch (error) {
         skipped.add('durable_journal ${row['id']}: $error');
       }
     }
+    _walMaxSequence = maxSequence;
+
+    // Outbox: validate each row and rebuild the key index from the undelivered
+    // rows (a delivered tombstone is not key-addressable). No `_outbox`/
+    // `_delivered` map and no counter -- the index is rebuilt, not materialised.
     for (final row in _db.select(
-      'SELECT id, wire, delivered FROM durable_outbox ORDER BY rowid',
-    )) {
-      final id = row['id']! as String;
-      try {
-        _apply('out', 'upsert', id, _decodeWire(row['wire']! as String));
-      } on Object catch (error) {
-        skipped.add('durable_outbox $id: $error');
-        continue;
-      }
-      if ((row['delivered']! as int) != 0) {
-        _apply('out', 'deliver', id, const <String, Object?>{});
-      }
-    }
-    for (final row in _db.select(
-      'SELECT id, wire FROM durable_cursor ORDER BY rowid',
+      'SELECT id, wire, delivered FROM durable_outbox',
     )) {
       try {
-        _apply(
-          'cursor',
-          'save',
-          row['id']! as String,
+        final entry = ZfaOutboxEntry.fromWire(
           _decodeWire(row['wire']! as String),
-        );
+        ).getOrThrow();
+        if ((row['delivered']! as int) == 0) {
+          indexOutboxEntry(entry);
+        }
       } on Object catch (error) {
-        skipped.add('durable_cursor ${row['id']}: $error');
+        skipped.add('durable_outbox ${row['id']}: $error');
       }
     }
+
+    // Cursor: the single pull base is one scalar row; read it (null when the
+    // clear deleted the row) without a map.
+    final cursorRow = _db.select(
+      'SELECT wire FROM durable_cursor WHERE id = ?',
+      <Object?>[_cursorRecordId],
+    );
+    if (cursorRow.isNotEmpty) {
+      try {
+        final wire = _decodeWire(cursorRow.first['wire']! as String);
+        _cursor = wire['cursor']! as String;
+      } on Object catch (error) {
+        skipped.add('durable_cursor $_cursorRecordId: $error');
+      }
+    }
+
     if (skipped.isNotEmpty) {
       throw AppFailure.storage(
         message:
@@ -304,78 +334,23 @@ mixin _JournalWalPart on _Helpers {
         code: 'storage.corrupt_record',
       );
     }
-    _walMaxSequence = _journal.values.fold<int>(
-      0,
-      (max, r) => r.sequence > max ? r.sequence : max,
-    );
-  }
-
-  Future<void> _rewrite() async {
-    _requireAutocommit();
-    _db.execute('SAVEPOINT durable_rewrite');
-    try {
-      _db.execute('DELETE FROM durable_tasks');
-      _db.execute('DELETE FROM durable_checkpoints');
-      _db.execute('DELETE FROM durable_idempotency');
-      _db.execute('DELETE FROM durable_journal');
-      _db.execute('DELETE FROM durable_outbox');
-      _db.execute('DELETE FROM durable_cursor');
-      for (final e in _tasks.entries) {
-        _db.execute(
-          'INSERT OR REPLACE INTO durable_tasks (id, wire) VALUES (?, ?)',
-          <Object?>[e.key, jsonEncode(e.value.toWire())],
-        );
-      }
-      for (final e in _checkpoints.entries) {
-        _db.execute(
-          'INSERT OR REPLACE INTO durable_checkpoints (id, wire) VALUES (?, ?)',
-          <Object?>[e.key, jsonEncode(e.value.toWire())],
-        );
-      }
-      for (final e in _idempotency.entries) {
-        _db.execute(
-          'INSERT OR REPLACE INTO durable_idempotency (id, wire) VALUES (?, ?)',
-          <Object?>[e.key, jsonEncode(e.value.toWire())],
-        );
-      }
-      for (final e in _journal.entries) {
-        _db.execute(
-          'INSERT OR REPLACE INTO durable_journal (id, wire) VALUES (?, ?)',
-          <Object?>[e.key, jsonEncode(e.value.toWire())],
-        );
-      }
-      for (final e in _outbox.entries) {
-        _db.execute(
-          'INSERT OR REPLACE INTO durable_outbox (id, wire, delivered) '
-          'VALUES (?, ?, ?)',
-          <Object?>[
-            e.key,
-            jsonEncode(e.value.toWire()),
-            _delivered.contains(e.key) ? 1 : 0,
-          ],
-        );
-      }
-      final cursor = _cursor;
-      if (cursor != null) {
-        _db.execute(
-          'INSERT OR REPLACE INTO durable_cursor (id, wire) VALUES (?, ?)',
-          <Object?>[
-            _cursorRecordId,
-            jsonEncode(<String, Object?>{'cursor': cursor}),
-          ],
-        );
-      }
-      _db.execute('RELEASE durable_rewrite');
-    } on Object {
-      _db.execute('ROLLBACK TO durable_rewrite');
-      _db.execute('RELEASE durable_rewrite');
-      rethrow;
-    }
   }
 
   List<ZfaWalRecord> _journalOrdered() {
-    final records = _journal.values.toList()
-      ..sort((a, b) => a.sequence.compareTo(b.sequence));
-    return records;
+    // SQLite: the journal table is the store; order by the decoded sequence (the
+    // same order the JSONL map sort produces) and decode each row.
+    final rows = _db.select(
+      'SELECT wire FROM durable_journal '
+      "ORDER BY CAST(json_extract(wire, '\$.sequence') AS INTEGER)",
+    );
+    return List<ZfaWalRecord>.unmodifiable(
+      rows
+          .map(
+            (r) =>
+                ZfaWalRecord.fromWire(_decodeWire(r['wire']! as String))
+                    .getOrThrow(),
+          )
+          .toList(growable: false),
+    );
   }
 }

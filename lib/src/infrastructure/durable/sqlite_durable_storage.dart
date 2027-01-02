@@ -9,12 +9,14 @@ import 'package:sqlite3/sqlite3.dart';
 import 'package:zuraffa_core/durable.dart';
 import 'package:zuraffa_core/runtime.dart';
 
+import 'durable_shared.dart';
+
 part 'sqlite_durable_storage/sync_outbox.dart';
 part 'sqlite_durable_storage/task_records.dart';
 part 'sqlite_durable_storage/wal_and_idempotency.dart';
 
-/// The shared state of [SqliteDurableStorage], hoisted out of the facade so the emission splits into a root plus part files (#1864/#1868). The mixins constrain on this base.
-class _SqliteDurableStorageBase {
+/// The shared state of [SqliteDurableStorage], hoisted out of the facade so the emission splits into a root plus part files (#1864/#1868). The projection state and primitives come from the shared `DurableProjectionCore` (durable_shared.dart, #2282); this base carries only the backend-specific fields and mixes the core in. The mixins constrain on this base.
+class _SqliteDurableStorageBase with DurableProjectionCore {
   late final File _lockFile;
 
   late final RandomAccessFile _lockHandle;
@@ -23,6 +25,7 @@ class _SqliteDurableStorageBase {
 
   late final bool _ownsDatabase;
 
+<<<<<<< HEAD
   bool _closed = false;
 
   Future<void> _writeTail = Future<void>.value();
@@ -45,12 +48,15 @@ class _SqliteDurableStorageBase {
 
   final Map<String, Map<String, String>> _entryIdByKey =
       <String, Map<String, String>>{};
+=======
+  late final Database _ownerDatabase;
+>>>>>>> d1f50d42d (fix(reemit): correct in_memory_sync_transport _baseVersion over-rejection (zuaffa#2740))
 
   String? _cursor;
 
   int _walMaxSequence = 0;
 
-  final List<String> _terminalOrder = <String>[];
+  int rowsMaterialisedOnOpen = 0;
 
   final int _schemaVersion = 1;
 
@@ -78,7 +84,8 @@ final class SqliteDurableStorage extends _SqliteDurableStorageBase
         ZfaTaskStorage,
         ZfaIdempotencyStorage,
         ZfaJournalStorage,
-        ZfaOutboxStorage {
+        ZfaOutboxStorage,
+        ZfaJournalStorageDurability {
   SqliteDurableStorage._();
 
   /// Opens the single-owner durable store on [file].
@@ -101,12 +108,12 @@ final class SqliteDurableStorage extends _SqliteDurableStorageBase
     // closing ANY handle to the file drops it for the whole process. The
     // process-wide arbiter is acquired first, and it is the only thing that may
     // open a lock handle:
-    final ownerSocket = await _acquireOwner(file);
+    final ownerDatabase = await _acquireOwner(file);
     final RandomAccessFile lockHandle;
     try {
       lockHandle = await lockFile.open(mode: FileMode.writeOnly);
     } on Object {
-      await _releaseOwner(lockFile, ownerSocket);
+      await _releaseOwner(lockFile, ownerDatabase);
       rethrow;
     }
     try {
@@ -120,7 +127,7 @@ final class SqliteDurableStorage extends _SqliteDurableStorageBase
       try {
         await lockHandle.close();
       } finally {
-        await _releaseOwner(lockFile, ownerSocket);
+        await _releaseOwner(lockFile, ownerDatabase);
       }
       throw AppFailure.storage(
         message:
@@ -134,13 +141,17 @@ final class SqliteDurableStorage extends _SqliteDurableStorageBase
     final ownsDatabase = database == null;
     try {
       db = database ?? sqlite3.open(file.path);
-      db.execute('PRAGMA journal_mode = WAL;');
-      db.execute('PRAGMA synchronous = FULL;');
-      // A second connection waits for a busy database instead of failing a
-      // write at once, and foreign keys are enforced for every table. Set on
-      // the injected connection too: the wait policy belongs to the store.
-      db.execute('PRAGMA busy_timeout = 5000;');
-      db.execute('PRAGMA foreign_keys = ON;');
+      final storage = SqliteDurableStorage._();
+      storage._lockFile = lockFile;
+      storage._lockHandle = lockHandle;
+      storage._ownerDatabase = ownerDatabase;
+      storage._db = db;
+      storage._ownsDatabase = ownsDatabase;
+      storage._requireAutocommit();
+      // #2226: the identity and transaction checks run BEFORE any PRAGMA, so a
+      // mismatched or in-transaction host connection is refused without being
+      // reconfigured (journal_mode/synchronous/busy_timeout/foreign_keys are
+      // writes to the host's database) and a host rollback is never observed.
       // The file is the identity of the store, and it is what the single-owner
       // lock was taken on: a connection backing a DIFFERENT database would lock
       // one file while writing another, so two processes injecting one host
@@ -172,13 +183,13 @@ final class SqliteDurableStorage extends _SqliteDurableStorageBase
           }
         }
       }
-      final storage = SqliteDurableStorage._();
-      storage._lockFile = lockFile;
-      storage._lockHandle = lockHandle;
-      storage._ownerSocket = ownerSocket;
-      storage._db = db;
-      storage._ownsDatabase = ownsDatabase;
-      storage._requireAutocommit();
+      db.execute('PRAGMA journal_mode = WAL;');
+      db.execute('PRAGMA synchronous = FULL;');
+      // A second connection waits for a busy database instead of failing a
+      // write at once, and foreign keys are enforced for every table. Set on
+      // the injected connection too: the wait policy belongs to the store.
+      db.execute('PRAGMA busy_timeout = 5000;');
+      db.execute('PRAGMA foreign_keys = ON;');
       storage._migrate();
       await storage._replay();
       return storage;
@@ -195,20 +206,23 @@ final class SqliteDurableStorage extends _SqliteDurableStorageBase
         try {
           await lockHandle.close();
         } finally {
-          await _releaseOwner(lockFile, ownerSocket);
+          await _releaseOwner(lockFile, ownerDatabase);
         }
       }
       rethrow;
     }
   }
 
+  @override
   Future<void> close() async {
-    if (_closed) return;
-    _closed = true;
+    if (closed) {
+      return;
+    }
+    closed = true;
     // A mutation queued just before close still writes under this owner's lock:
-    // setting `_closed` first stops new work joining the tail, and the queue then
+    // setting `closed` first stops new work joining the tail, and the queue then
     // drains to completion (#824).
-    await _writeTail;
+    await writeTail;
     try {
       // A connection the host injected outlives this storage: the host
       // opened it for its rows store too (zuraffa_codegen#782).
@@ -226,10 +240,26 @@ final class SqliteDurableStorage extends _SqliteDurableStorageBase
         try {
           await _lockHandle.close();
         } finally {
+<<<<<<< HEAD
           await _releaseOwner(_lockFile, _ownerSocket);
+=======
+          await _releaseOwner(_lockFile, _ownerDatabase);
+>>>>>>> d1f50d42d (fix(reemit): correct in_memory_sync_transport _baseVersion over-rejection (zuaffa#2740))
         }
       }
     }
+  }
+
+  /// Flushes every written byte to durable storage.
+  ///
+  /// SQLite checkpoints and truncates the WAL; JSONL re-opens and
+  /// flushes the log handle. Serialized on the write queue so the
+  /// flush never lands mid-mutation.
+  @override
+  Future<void> fsync() {
+    return serialized(() async {
+      _db.execute('PRAGMA wal_checkpoint(TRUNCATE);');
+    });
   }
 
   /// The live connection backing this storage.

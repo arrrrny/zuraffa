@@ -44,6 +44,9 @@ class InMemorySyncTransport<T extends ZorphyEntityBase<K>, K>
   /// The remote version the current cursor names. Every accepted /// push (and every `seed`) advances it by one.
   int _version = 0;
 
+  /// The oldest reconstructable cursor. A seed that removes keys /// (replaces the remote with fewer keys) advances it, because a /// cursor before such a seed cannot reconstruct the dropped keys; /// a seed that only adds/overwrites leaves it, so earlier /// cursors stay reconstructable.
+  int _baseVersion = 0;
+
   /// `_history[i]` is the batch that moved version `i` to `i + 1`,
   /// so a delta from a cursor is the union of the batches after it.
   final List<Map<K, ZorphyPatch<T>>> _history = <Map<K, ZorphyPatch<T>>>[];
@@ -71,7 +74,7 @@ class InMemorySyncTransport<T extends ZorphyEntityBase<K>, K>
     }
     final digits = cursor.startsWith('v') ? cursor.substring(1) : '';
     final base = int.tryParse(digits);
-    if (base == null || base < 0 || base > _version) {
+    if (base == null || base < 0 || base < _baseVersion || base > _version) {
       return Err<ZfaSyncPull<T, K>, AppFailure>(
         AppFailure.syncCursorRejected(
           message: 'the in-memory remote no longer holds $cursor',
@@ -103,7 +106,7 @@ class InMemorySyncTransport<T extends ZorphyEntityBase<K>, K>
       _remote.addAll(patches);
       _history.add(Map<K, ZorphyPatch<T>>.of(patches));
       _version++;
-      pushed.add(patches);
+      pushed.add(Map<K, ZorphyPatch<T>>.unmodifiable(patches));
       pushedKeys.add(idempotencyKey);
     }
     return const Ok<void, AppFailure>(null);
@@ -111,10 +114,14 @@ class InMemorySyncTransport<T extends ZorphyEntityBase<K>, K>
 
   /// Replaces the simulated remote state with [patches].
   void seed(Map<K, ZorphyPatch<T>> patches) {
+    final removedKeys = _remote.keys.any((key) => !patches.containsKey(key));
     _remote
       ..clear()
       ..addAll(patches);
     _history.add(Map<K, ZorphyPatch<T>>.of(patches));
     _version++;
+    if (removedKeys) {
+      _baseVersion = _version;
+    }
   }
 }

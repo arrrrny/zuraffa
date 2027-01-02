@@ -467,10 +467,11 @@ void main() {
       'the mirror reconciles to durable and the batch answers the error',
       () async {
         final store = newStore();
-        // The flush writes the first entry, then fails on the second, so the
-        // durable rows hold one entry while the batch committed both to the
-        // mirror. The flush-failure path must reconcile the mirror to durable
-        // and still answer the typed error (#2613 review test suggestion).
+        // The flush writes the first entry, then fails on the second. The
+        // flush-failure path snapshots the touched durable rows before the
+        // flush and restores the pre-batch snapshot on failure (#2279), so the
+        // WHOLE batch rolls back — neither new row survives in the mirror or
+        // durable — and the batch still answers the typed error.
         final rows = FailingNthRows(failOnPut: 2);
         final adapter = FileWalStoreDataSource<Listing>(
           store,
@@ -512,14 +513,24 @@ void main() {
           reason: 'mirror must equal durable after the failed flush',
         );
         expect(
-          mirror.map((e) => e.sku),
-          isNot(contains(second.sku)),
-          reason: 'the un-flushed entry must not be in the mirror',
+          mirror,
+          isEmpty,
+          reason: 'the full rollback leaves the mirror empty',
+        );
+        expect(
+          durable,
+          isEmpty,
+          reason: 'the full rollback leaves durable empty',
         );
         expect(
           mirror.map((e) => e.sku),
-          contains(first.sku),
-          reason: 'the flushed entry must be in both the mirror and durable',
+          isNot(contains(first.sku)),
+          reason: 'the flushed entry rolled back too (#2279 full rollback)',
+        );
+        expect(
+          mirror.map((e) => e.sku),
+          isNot(contains(second.sku)),
+          reason: 'the un-flushed entry must not be in the mirror',
         );
       },
     );
