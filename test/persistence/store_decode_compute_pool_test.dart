@@ -193,4 +193,32 @@ void main() {
       });
     },
   );
+
+  group('schemaVersion fail-closed guard (#2706, ca3fffd7 emit)', () {
+    late IsolateComputePool pool;
+
+    setUp(() {
+      pool = IsolateComputePool(maxConcurrency: 1);
+      addTearDown(pool.close);
+    });
+
+    test('non-int schemaVersion fails closed with invalid_schema_version under computePool', () async {
+      final store = newStore();
+      final adapter = InMemoryStoreDataSource<Listing>(store, Listing.descriptor);
+      addTearDown(adapter.dispose);
+
+      final wire = {...listingEntity().toWire(), 'schemaVersion': 'not-an-int'};
+      final result = await adapter.decode(wire, computePool: pool);
+
+      expect(
+        result.isErr,
+        isTrue,
+        reason:
+            'a non-int schemaVersion must fail closed instead of coercing to v1',
+      );
+      final failure = result.errorOrNull;
+      expect(failure, isNotNull);
+      expect(failure!.message, contains('/schemaVersion must be an int'));
+    });
+  });
 }
