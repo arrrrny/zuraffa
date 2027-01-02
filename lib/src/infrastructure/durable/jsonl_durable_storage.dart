@@ -139,9 +139,7 @@ final class JsonlDurableStorage extends _JsonlDurableStorageBase
 
   @override
   Future<void> close() async {
-    if (closed) {
-      return;
-    }
+    if (closed) return;
     closed = true;
     // A mutation queued just before close still writes under this owner's lock:
     // setting `closed` first stops new work joining the tail, and the queue then

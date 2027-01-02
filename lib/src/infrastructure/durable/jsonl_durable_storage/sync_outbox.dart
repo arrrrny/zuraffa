@@ -28,9 +28,7 @@ mixin _JsonlOutboxPart on _JsonlJournalWalPart {
   ) async {
     final entryId =
         entryIdByKey[entityType]?[zfaPrincipalKeyWireDigest(entityKeyWire)];
-    if (entryId == null) {
-      return null;
-    }
+    if (entryId == null) return null;
     return _outbox[entryId];
   }
 
@@ -61,9 +59,7 @@ mixin _JsonlOutboxPart on _JsonlJournalWalPart {
   Future<void> markDelivered(String entryId) {
     return serialized(() async {
       final entry = _outbox[entryId];
-      if (entry == null || _delivered.contains(entryId)) {
-        return;
-      }
+      if (entry == null || _delivered.contains(entryId)) return;
       await _append('out', 'deliver', entryId, const <String, Object?>{});
       _delivered.add(entryId);
       dropOutboxKey(entry);
@@ -79,9 +75,7 @@ mixin _JsonlOutboxPart on _JsonlJournalWalPart {
     return serialized(() async {
       for (final entryId in entryIds) {
         final entry = _outbox[entryId];
-        if (entry == null || _delivered.contains(entryId)) {
-          continue;
-        }
+        if (entry == null || _delivered.contains(entryId)) continue;
         final stamped = entry.copyWith(
           attemptCount: entry.attemptCount + attemptDelta,
           nextRetryAtMillis: nextRetryAtMillis,
@@ -209,17 +203,11 @@ Future<ServerSocket> _acquireOwner(File file) async {
     var acquired = false;
     try {
       await for (final entity in File(lockPath).parent.list()) {
-        if (entity is! File) {
-          continue;
-        }
+        if (entity is! File) continue;
         final path = entity.path;
-        if (!path.startsWith(tokenPrefix)) {
-          continue;
-        }
+        if (!path.startsWith(tokenPrefix)) continue;
         final port = int.tryParse(path.substring(tokenPrefix.length));
-        if (port == null || port == socket.port) {
-          continue;
-        }
+        if (port == null || port == socket.port) continue;
         if (!await _ownerAnswers(port, lockPath)) {
           try {
             await entity.delete();
@@ -242,9 +230,7 @@ Future<ServerSocket> _acquireOwner(File file) async {
         // A vanished path stats as notFound with an epoch timestamp, which
         // would sort as the OLDEST claim: skip it instead of letting a ghost
         // outrank a live claim.
-        if (rivalStat.type == FileSystemEntityType.notFound) {
-          continue;
-        }
+        if (rivalStat.type == FileSystemEntityType.notFound) continue;
         final FileStat claimStat;
         try {
           claimStat = await token.stat();
@@ -300,9 +286,7 @@ Future<ServerSocket> _acquireOwner(File file) async {
       await Future<void>.delayed(retryAfter);
       continue;
     }
-    if (acquired) {
-      return socket;
-    }
+    if (acquired) return socket;
     break;
   }
   throw AppFailure.storage(

@@ -145,10 +145,7 @@ final class FileKeyValueStoreProvider implements KeyValueStore {
     final existing = _watchers.remove(key);
     final signal = existing ?? ZfaSignal<Object?>(this, _cache?[key]);
     while (_watchers.length >= _maxWatchers) {
-      // Evict the least-recently-watched signal WITHOUT disposing it:
-      // the dropped signal freezes at its last published value (issue
-      // #2704) instead of being disposed and fenced.
-      _watchers.remove(_watchers.keys.first);
+      _watchers.remove(_watchers.keys.first)?.dispose();
     }
     _watchers[key] = signal;
     if (_cache == null || existing != null) {

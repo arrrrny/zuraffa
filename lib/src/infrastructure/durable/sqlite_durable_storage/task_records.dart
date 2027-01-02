@@ -8,9 +8,7 @@ mixin _Helpers on _SqliteDurableStorageBase {
   void _deleteRowsById(String table, Iterable<String> ids) {
     _requireAutocommit();
     final idList = ids.toList(growable: false);
-    if (idList.isEmpty) {
-      return;
-    }
+    if (idList.isEmpty) return;
     _db.execute('SAVEPOINT durable_compact');
     try {
       // Per-id DELETE through the statement API, matching the existing _append
@@ -159,13 +157,9 @@ mixin _Helpers on _SqliteDurableStorageBase {
     final info = _db.select('SELECT name FROM pragma_table_info(?)', <Object?>[
       table,
     ]);
-    if (info.length != columns.length) {
-      return false;
-    }
+    if (info.length != columns.length) return false;
     for (var index = 0; index < columns.length; index++) {
-      if (info[index]['name'] != columns[index]) {
-        return false;
-      }
+      if (info[index]['name'] != columns[index]) return false;
     }
     return true;
   }
@@ -201,9 +195,7 @@ mixin _TaskPart on _JournalWalPart {
       'SELECT wire FROM durable_tasks WHERE id = ?',
       <Object?>[taskId],
     );
-    if (row.isEmpty) {
-      return null;
-    }
+    if (row.isEmpty) return null;
     return zfaDecodeTaskRecord(_decodeWire(row.first['wire']! as String))
         .getOrThrow();
   }

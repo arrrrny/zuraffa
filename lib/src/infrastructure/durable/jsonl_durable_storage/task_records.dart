@@ -17,9 +17,7 @@ mixin _JsonlHelpers on _JsonlDurableStorageBase {
   }
 
   Future<Stream<String>> _readLines() async {
-    if (!await _file.exists()) {
-      return const Stream<String>.empty();
-    }
+    if (!await _file.exists()) return const Stream<String>.empty();
     return _file
         .openRead()
         .transform(const Utf8Decoder())
@@ -79,10 +77,6 @@ mixin _JsonlHelpers on _JsonlDurableStorageBase {
           return;
         }
         _journal[id] = ZfaWalRecord.fromWire(wire).getOrThrow();
-        // A replacement upsert supersedes committed metadata for this id
-        // (issue #2704): clear stale metadata so a retained rewrite does not
-        // replay the old commit envelope as committed.
-        _commitMetadata.remove(id);
       case 'out':
         if (op == 'deliver') {
           _delivered.add(id);
@@ -117,14 +111,10 @@ mixin _JsonlHelpers on _JsonlDurableStorageBase {
   /// when the last awaited write finishes.
   void _leaveInFlight() {
     _inFlight--;
-    if (_inFlight > 0) {
-      return;
-    }
+    if (_inFlight > 0) return;
     final drained = _drained;
     _drained = null;
-    if (drained != null && !drained.isCompleted) {
-      drained.complete();
-    }
+    if (drained != null && !drained.isCompleted) drained.complete();
   }
 }
 
@@ -198,9 +188,7 @@ mixin _JsonlTaskPart on _JsonlJournalWalPart {
   Future<List<ZfaTaskRecord>> listDueTasks(int nowMillis) async {
     final due =
         _tasks.values.where((t) {
-          if (t.status != ZfaTaskStatus.waiting) {
-            return false;
-          }
+          if (t.status != ZfaTaskStatus.waiting) return false;
           final next = t.nextAttemptAtMillis;
           return next != null && next <= nowMillis;
         }).toList()..sort((a, b) {

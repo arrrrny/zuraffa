@@ -15,15 +15,13 @@ mixin _OutboxPart on _JournalWalPart {
         'SELECT wire FROM durable_outbox WHERE id = ?',
         <Object?>[entry.entryId],
       );
-      final previous = previousRow.isNotEmpty
-          ? ZfaOutboxEntry.fromWire(
-              _decodeWire(previousRow.first['wire']! as String),
-            ).getOrThrow()
-          : null;
-      await _append('out', 'upsert', entry.entryId, entry.toWire());
-      if (previous != null) {
+      if (previousRow.isNotEmpty) {
+        final previous = ZfaOutboxEntry.fromWire(
+          _decodeWire(previousRow.first['wire']! as String),
+        ).getOrThrow();
         dropOutboxKey(previous);
       }
+      await _append('out', 'upsert', entry.entryId, entry.toWire());
       indexOutboxEntry(entry);
     });
   }
@@ -34,16 +32,12 @@ mixin _OutboxPart on _JournalWalPart {
   ) async {
     final entryId =
         entryIdByKey[entityType]?[zfaPrincipalKeyWireDigest(entityKeyWire)];
-    if (entryId == null) {
-      return null;
-    }
+    if (entryId == null) return null;
     final row = _db.select(
       'SELECT wire FROM durable_outbox WHERE id = ?',
       <Object?>[entryId],
     );
-    if (row.isEmpty) {
-      return null;
-    }
+    if (row.isEmpty) return null;
     return ZfaOutboxEntry.fromWire(_decodeWire(row.first['wire']! as String))
         .getOrThrow();
   }
@@ -98,9 +92,7 @@ mixin _OutboxPart on _JournalWalPart {
         'SELECT wire FROM durable_outbox WHERE id = ? AND delivered = 0',
         <Object?>[entryId],
       );
-      if (row.isEmpty) {
-        return;
-      }
+      if (row.isEmpty) return;
       final entry = ZfaOutboxEntry.fromWire(
         _decodeWire(row.first['wire']! as String),
       ).getOrThrow();
@@ -121,9 +113,7 @@ mixin _OutboxPart on _JournalWalPart {
           'SELECT wire FROM durable_outbox WHERE id = ? AND delivered = 0',
           <Object?>[entryId],
         );
-        if (row.isEmpty) {
-          continue;
-        }
+        if (row.isEmpty) continue;
         final entry = ZfaOutboxEntry.fromWire(
           _decodeWire(row.first['wire']! as String),
         ).getOrThrow();
@@ -156,9 +146,7 @@ mixin _OutboxPart on _JournalWalPart {
           .select('SELECT id FROM durable_outbox WHERE delivered = 1')
           .map((r) => r['id']! as String)
           .toList();
-      if (deliveredIds.isEmpty) {
-        return;
-      }
+      if (deliveredIds.isEmpty) return;
       _deleteRowsById('durable_outbox', deliveredIds);
     });
   }
