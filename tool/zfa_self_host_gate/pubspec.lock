@@ -404,10 +404,11 @@ packages:
   zuraffa_codegen:
     dependency: "direct main"
     description:
-      name: zuraffa_codegen
-      sha256: d4e6ea10bf9975c145b8fe5583c917d5c25689a4a1614a36f6aaacb2a7433f33
-      url: "https://pub.dev"
-    source: hosted
+      path: "."
+      ref: "850747b0a9dc2538559d9fcc6499bd36b0c165ad"
+      resolved-ref: "850747b0a9dc2538559d9fcc6499bd36b0c165ad"
+      url: "https://github.com/arrrrny/zuraffa_codegen"
+    source: git
     version: "8.0.0-dev.81"
   zuraffa_core:
     dependency: "direct main"

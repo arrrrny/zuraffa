@@ -127,16 +127,24 @@
 # + `zuraffa_codegen 8.0.0-dev.81` (zorphy 5.0.1, web-safe `zfa_link_core`,
 # conditional web/native barrels #2757, `zuraffa_core#918` fix, `resetFaults`
 # #2764, braced reconcile #2743/#2752, `_baseVersion` #2740,
-# `ZfaAppLifecycleBridge` test fix #2761). Both pins are exact hosted pub.dev
-# releases (no git/path overrides).
+# `ZfaAppLifecycleBridge` test fix #2761).
+#
+# THEN pinned to the #2766 idempotency codegen fix on the dev.81 line
+# (arrrrny/zuraffa_codegen@850747b0, branch fix/issue-2766-dev81) for the
+# #2737 re-emit: the input-status-preserving emitter this PR's facade carries.
+# Move zuraffa_codegen back to the hosted 8.0.0-dev.82 release once that ships.
 name: zfa_self_host_gate
 publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  zuraffa_codegen: 8.0.0-dev.81
+  # Regular dependency (not an override — #2633 bans overriding pub.dev-only
+  # packages), pinned to the #2766 dev.81 codegen fix, same pattern as the
+  # prior zuraffa_codegen git-commit pin (d4802d1c, #2746).
+  zuraffa_codegen:
+    git:
+      url: https://github.com/arrrrny/zuraffa_codegen
+      ref: 850747b0a9dc2538559d9fcc6499bd36b0c165ad
   zuraffa_core: 8.0.0-dev.81
 # The facade targets zuraffa_core 8.0.0-dev.81 (its published core), so the
-# gate resolves zuraffa_codegen 8.0.0-dev.81 against that SAME core. Pinned as
-# regular dependencies, not dependency_overrides: the manifest registry law
-# bans overrides of pub.dev-only packages — arrrrny/zuraffa#2633.
+# gate resolves zuraffa_codegen against that SAME core.
