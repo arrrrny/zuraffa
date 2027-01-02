@@ -260,7 +260,9 @@ abstract class _PersistentStoreState<T extends ZorphyEntityBase<Object?>> {
         }
       }
       for (final slot in currentSlots) {
-        if (!bySlot.containsKey(slot)) await _rows.erase(typeName, slot);
+        if (!bySlot.containsKey(slot)) {
+          await _rows.erase(typeName, slot);
+        }
       }
       for (final keyed in bySlot.entries) {
         await _rows.put(typeName, keyed.key, keyed.value);
