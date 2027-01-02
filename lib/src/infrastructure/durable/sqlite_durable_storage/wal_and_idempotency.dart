@@ -79,8 +79,8 @@ mixin _JournalWalPart on _Helpers {
           .select(
             'SELECT id FROM durable_idempotency '
             "WHERE json_extract(wire, '\$.status') = 'committed' "
-            "AND (json_extract(wire, '\$.completedAtMillis') IS NULL "
-            "OR CAST(json_extract(wire, '\$.completedAtMillis') AS INTEGER) < ?)",
+            "AND json_extract(wire, '\$.completedAtMillis') IS NOT NULL "
+            "AND CAST(json_extract(wire, '\$.completedAtMillis') AS INTEGER) < ?",
             <Object?>[beforeMillis],
           )
           .map((r) => r['id']! as String)

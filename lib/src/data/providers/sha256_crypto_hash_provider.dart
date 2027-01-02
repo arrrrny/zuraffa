@@ -2,7 +2,7 @@
 // proof.v2 | package:zuraffa | layer:3 | source:zuraffa_core@8.0.0-dev.72
 
 import 'package:crypto/crypto.dart' as crypto;
-import 'package:zuraffa_core/zuraffa_core.dart';
+import 'package:zuraffa_core/runtime.dart';
 
 /// Layer 3 `Sha256CryptoHashProvider` capability provider (ZCG-011).
 final class Sha256CryptoHashProvider implements CryptoHashService {

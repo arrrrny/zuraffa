@@ -57,8 +57,8 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
       for (final entry in _idempotency.entries) {
         final record = entry.value;
         if (record.status == ZfaIdempotencyStatus.committed &&
-            (record.completedAtMillis == null ||
-                record.completedAtMillis! < beforeMillis)) {
+            record.completedAtMillis != null &&
+            record.completedAtMillis! < beforeMillis) {
           doomed.add(entry.key);
         }
       }
@@ -107,12 +107,7 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
       await _append('wal', 'commit', recordId, <String, Object?>{
         'commitMetadata': commitMetadata,
       });
-      // Deep-copy before caching (review finding #2756 F4): Map.from would only
-      // copy the outer map, leaving nested mutable objects shared with the caller's
-      // map, so a later caller edit or compaction would rewrite the commit envelope
-      // from aliased state. json round-trip deep-copies the JSON-compatible metadata.
-      _commitMetadata[recordId] =
-          jsonDecode(jsonEncode(commitMetadata)) as Map<String, Object?>;
+      _commitMetadata[recordId] = Map.of(commitMetadata);
       _journal[recordId] = committed;
     });
   }

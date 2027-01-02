@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:zorphy_annotation/zorphy_annotation.dart';
-import 'package:zuraffa_core/zuraffa_core.dart' as core;
+import 'package:zuraffa_core/runtime.dart' as core;
 
 /// Layer 3 `SocketZfaLinkAdapter` transport adapter (ZCG-011).
 final class SocketZfaLinkAdapter<T> implements core.ZfaLink<T> {

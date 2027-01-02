@@ -3,11 +3,11 @@
 
 import 'dart:async';
 
-import 'package:zuraffa_core/zuraffa_core.dart';
+import 'package:zuraffa_core/runtime.dart';
 
 /// Layer 3 `VirtualClockProvider` capability provider (ZCG-011).
 final class VirtualClockProvider implements ClockService {
-  VirtualClockProvider(int nowUs) : _nowUs = nowUs;
+  VirtualClockProvider(int nowMs) : _nowUs = nowMs * 1000;
 
   int _nowUs;
 
@@ -31,6 +31,9 @@ final class VirtualClockProvider implements ClockService {
   }
 
   void advance(Duration delta) {
+    if (delta <= Duration.zero) {
+      return; // virtual time never runs backward (non-positive clamped to zero)
+    }
     _nowUs += delta.inMicroseconds;
     final due = _sleepers.keys.where((target) => target <= _nowUs).toList()
       ..sort();

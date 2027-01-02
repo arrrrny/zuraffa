@@ -302,7 +302,7 @@ mixin _JsonlTaskPart on _JsonlJournalWalPart {
           return false;
         }
         // A non-due waiting task is not acquireable before its retry schedule allows:
-        // stealing it early would run the task before its next attempt is due and
+        // stealing it early would run the task before its retry schedule allows and
         // defeat the backoff, and a lease-released (parked) record is still non-due,
         // so the non-due check does not gate on lease expiry (issue #680). A DUE
         // task with an expired lease is reclaimable and stays acquirable. A recovery

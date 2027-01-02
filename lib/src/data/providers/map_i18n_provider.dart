@@ -3,7 +3,7 @@
 
 import 'dart:async';
 
-import 'package:zuraffa_core/zuraffa_core.dart';
+import 'package:zuraffa_core/runtime.dart';
 
 /// Layer 3 `MapI18nProvider` capability provider (ZCG-011).
 ///

@@ -44,7 +44,7 @@ class InMemorySyncTransport<T extends ZorphyEntityBase<K>, K>
   /// The remote version the current cursor names. Every accepted /// push (and every `seed`) advances it by one.
   int _version = 0;
 
-  /// The version the last `seed` reset the remote to. A cursor /// older than it cannot reconstruct the state that was /// replaced, so `remotePatches` rejects it.
+  /// The oldest reconstructable cursor. A seed that removes keys /// (replaces the remote with fewer keys) advances it, because a /// cursor before such a seed cannot reconstruct the dropped keys; /// a seed that only adds/overwrites leaves it, so earlier /// cursors stay reconstructable.
   int _baseVersion = 0;
 
   /// `_history[i]` is the batch that moved version `i` to `i + 1`,
@@ -114,11 +114,14 @@ class InMemorySyncTransport<T extends ZorphyEntityBase<K>, K>
 
   /// Replaces the simulated remote state with [patches].
   void seed(Map<K, ZorphyPatch<T>> patches) {
+    final removedKeys = _remote.keys.any((key) => !patches.containsKey(key));
     _remote
       ..clear()
       ..addAll(patches);
     _history.add(Map<K, ZorphyPatch<T>>.of(patches));
     _version++;
-    _baseVersion = _version;
+    if (removedKeys) {
+      _baseVersion = _version;
+    }
   }
 }

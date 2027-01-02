@@ -3,7 +3,7 @@
 
 import 'dart:math';
 
-import 'package:zuraffa_core/zuraffa_core.dart';
+import 'package:zuraffa_core/runtime.dart';
 
 /// Layer 3 `SeededRandomIdProvider` capability provider (ZCG-011).
 final class SeededRandomIdProvider implements RandomIdService {

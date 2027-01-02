@@ -38,7 +38,7 @@ ZfaSyncRegistration<TaskItem, String> _newRegistration(
   outbox: outbox,
   worker: ZfaSyncWorker<TaskItem, String>(
     outbox: outbox,
-    clock: const VirtualClockProvider(1700000000000),
+    clock: VirtualClockProvider(1700000000000000),
     transport: transport,
     policy: const ZfaSyncDrainPolicy.manual(),
   ),

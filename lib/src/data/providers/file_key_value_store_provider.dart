@@ -3,7 +3,7 @@
 
 import 'dart:async';
 
-import 'package:zuraffa_core/zuraffa_core.dart';
+import 'package:zuraffa_core/runtime.dart';
 
 typedef FileRowsReader = Future<List<Map<String, Object?>>> Function(
   String collection,
@@ -86,13 +86,18 @@ final class FileKeyValueStoreProvider implements KeyValueStore {
 
   @override
   Future<Result<void, AppFailure>> write(String key, Object? value) {
-    final result = _tail.then((_) => _write(key, value));
+    final initiatedAfterDispose = _disposed;
+    final result = _tail.then((_) => _write(key, value, initiatedAfterDispose));
     _tail = result.then<void>((_) {}, onError: (Object _) {});
     return result;
   }
 
-  Future<Result<void, AppFailure>> _write(String key, Object? value) async {
-    if (_disposed) {
+  Future<Result<void, AppFailure>> _write(
+    String key,
+    Object? value,
+    bool initiatedAfterDispose,
+  ) async {
+    if (initiatedAfterDispose && _disposed) {
       return Result<void, AppFailure>.err(
         AppFailure.storage(
           message: 'FileKeyValueStoreProvider has been disposed',

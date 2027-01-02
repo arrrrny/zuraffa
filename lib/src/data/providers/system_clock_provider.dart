@@ -3,7 +3,7 @@
 
 import 'dart:async';
 
-import 'package:zuraffa_core/zuraffa_core.dart';
+import 'package:zuraffa_core/runtime.dart';
 
 /// Layer 3 `SystemClockProvider` capability provider (ZCG-011).
 final class SystemClockProvider implements ClockService {

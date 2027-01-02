@@ -58,7 +58,7 @@ class _SqliteDurableStorageBase with DurableProjectionCore {
 
   int rowsMaterialisedOnOpen = 0;
 
-  final int _schemaVersion = 1;
+  final int _schemaVersion = 2;
 
   final String _cursorRecordId = 'pull';
 }

@@ -364,12 +364,40 @@ final class FileWalRows implements PersistentStoreRows {
     }
   }
 
+  /// Canonical JSON: object keys are sorted lexicographically and
+  /// nested containers keep that order, so equal values always
+  /// produce equal strings; this is the slot key for unordered Maps.
+
+  static String _canonicalJson(Object? value) {
+    if (value is Map) {
+      final entries = value.entries.toList()
+        ..sort((a, b) => jsonEncode(a.key).compareTo(jsonEncode(b.key)));
+      final parts = <String>[
+        for (final entry in entries)
+          jsonEncode(entry.key) + ":" + _canonicalJson(entry.value),
+      ];
+      return "{" + parts.join(",") + "}";
+    }
+    if (value is List) {
+      final parts = <String>[
+        for (final element in value) _canonicalJson(element),
+      ];
+      return "[" + parts.join(",") + "]";
+    }
+    return jsonEncode(value);
+  }
+
   /// The canonical slot [key] is bucketed under.
   ///
   /// Maps are sorted by their encoded key and composite values are
   /// encoded recursively, so a reordered composite Map addresses the
   /// same slot as the same Map in another insertion order; an Enum
-  /// and a DateTime keep their canonical form. Everything else keeps
+  /// and a DateTime keep their canonical form. Every part — key and
+  /// value alike — is encoded as its JSON value, never through
+  /// `toString()`, so a nested Map sub-key stays distinct from a
+  /// String that merely equals its `toString()` (zuraffa_codegen#2712, matching
+  /// the core contract that the key JSON encoding identifies the row,
+  /// never its toString()). Everything else keeps
   /// `jsonEncode`'s exact text, so rows written under the old slot
   /// are still found.
 
@@ -378,7 +406,7 @@ final class FileWalRows implements PersistentStoreRows {
       final entries = <MapEntry<String, String>>[
         for (final entry in key.entries)
           MapEntry<String, String>(
-            jsonEncode(entry.key.toString()),
+            _canonicalKeySlot(entry.key),
             _canonicalKeySlot(entry.value),
           ),
       ]..sort((a, b) => a.key.compareTo(b.key));
@@ -397,7 +425,7 @@ final class FileWalRows implements PersistentStoreRows {
     if (key is DateTime) {
       return jsonEncode(key.toIso8601String());
     }
-    return jsonEncode(key);
+    return _canonicalJson(jsonDecode(jsonEncode(key)));
   }
 
   /// A random starting point for [_stagingSequence].
