@@ -6,7 +6,11 @@ import 'dart:io';
 
 import 'package:sqlite3/sqlite3.dart';
 import 'package:zuraffa_core/zuraffa_core.dart'
-    hide ZuraffaBootstrap, ZfaContainer, ProcessIdempotencyOwnerProvider;
+    hide
+        ZuraffaBootstrap,
+        ZfaContainer,
+        ProcessIdempotencyOwnerProvider,
+        ZfaStartupReport;
 
 import '../data/providers/process_idempotency_owner_provider.dart'
     show ProcessIdempotencyOwnerProvider;
@@ -39,4 +43,127 @@ final class ZfaStartupReport {
   final int syncOutboxPending;
 
   final int durationMillis;
+}
+
+/// How [ZuraffaBootstrap.dispose] treats OS-persisted background schedules. `cancelAll` (the default) releases them on shutdown; `preserveScheduled` leaves durable OS wakeups intact.
+enum ZfaBackgroundShutdownPolicy { cancelAll, preserveScheduled }
+
+/// Orders [modules] so every dependency starts before its dependents.
+///
+/// An empty id, a duplicate id, a `dependsOn` naming no declared
+/// module, or a dependency cycle is a typed [AppFailure], never a
+/// raw throw. Dependencies are visited in sorted order so the
+/// emitted order is deterministic (issue #2227).
+Result<List<ZfaModule>, AppFailure> _sortModules(List<ZfaModule> modules) {
+  final byId = <String, ZfaModule>{};
+  for (final module in modules) {
+    if (module.id.isEmpty) {
+      return Err<List<ZfaModule>, AppFailure>(
+        _moduleFailure('ZfaModule id is empty', 'bootstrap.module_empty_id'),
+      );
+    }
+    if (byId.containsKey(module.id)) {
+      return Err<List<ZfaModule>, AppFailure>(
+        _moduleFailure(
+          'Duplicate ZfaModule id "${module.id}"',
+          'bootstrap.module_duplicate_id',
+        ),
+      );
+    }
+    byId[module.id] = module;
+  }
+  for (final module in modules) {
+    for (final dependency in module.dependsOn.toList()..sort()) {
+      if (!byId.containsKey(dependency)) {
+        return Err<List<ZfaModule>, AppFailure>(
+          _moduleFailure(
+            'ZfaModule "${module.id}" depends on missing module "$dependency"',
+            'bootstrap.module_missing_dependency',
+          ),
+        );
+      }
+    }
+  }
+  final sorted = <ZfaModule>[];
+  final visited = <String>{};
+  final visiting = <String>{};
+  Result<void, AppFailure> visit(ZfaModule module) {
+    if (visited.contains(module.id)) {
+      return const Ok<void, AppFailure>(null);
+    }
+    if (!visiting.add(module.id)) {
+      return Err<void, AppFailure>(
+        _moduleFailure(
+          'ZfaModule dependency cycle through "${module.id}"',
+          'bootstrap.module_cycle',
+        ),
+      );
+    }
+    for (final dependency in module.dependsOn.toList()..sort()) {
+      final failure = visit(byId[dependency]!).errorOrNull;
+      if (failure != null) {
+        return Err<void, AppFailure>(failure);
+      }
+    }
+    visiting.remove(module.id);
+    visited.add(module.id);
+    sorted.add(module);
+    return const Ok<void, AppFailure>(null);
+  }
+
+  for (final module in modules) {
+    final failure = visit(module).errorOrNull;
+    if (failure != null) {
+      return Err<List<ZfaModule>, AppFailure>(failure);
+    }
+  }
+  return Ok<List<ZfaModule>, AppFailure>(List<ZfaModule>.unmodifiable(sorted));
+}
+
+AppFailure _moduleFailure(String message, String code) {
+  return AppFailure.policyDenied(
+    message:
+        '$message --> fix: give every ZfaModule a unique id '
+        'and declare only existing ids in dependsOn.',
+    code: code,
+  );
+}
+
+/// Stops every started module in reverse order, isolating a failing
+/// stop, disposes the hydrated adapters in reverse order, then
+/// releases the single-owner storage lock.
+Future<void> _teardownModules(
+  List<ZfaModule> startedModules,
+  List<ZfaStoreAdapter> hydratedAdapters,
+  Future<void> Function() closeStorage,
+) async {
+  for (final startedModule in startedModules.reversed) {
+    try {
+      await startedModule.stop();
+    } on Object {
+      // Isolated: one failing stop must not skip the rest.
+    }
+  }
+  for (final hydratedAdapter in hydratedAdapters.reversed) {
+    try {
+      await hydratedAdapter.dispose();
+    } on Object {
+      // Isolated: one failing adapter must not skip the rest.
+    }
+  }
+  await closeStorage();
+}
+
+Result<ZfaTypeRegistry, AppFailure> _registerDescriptorsPhase(
+  ZfaTypeRegistry registry,
+  List<ZfaModule> orderedModules,
+) {
+  try {
+    for (final module in orderedModules) {
+      module.registerDescriptors(registry);
+    }
+    return Ok<ZfaTypeRegistry, AppFailure>(registry);
+  } on Object catch (error, stackTrace) {
+    return Err<ZfaTypeRegistry, AppFailure>(AppFailure.from(error, stackTrace));
+  }
 }

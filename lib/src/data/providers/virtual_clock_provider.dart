@@ -7,17 +7,38 @@ import 'package:zuraffa_core/zuraffa_core.dart';
 
 /// Layer 3 `VirtualClockProvider` capability provider (ZCG-011).
 final class VirtualClockProvider implements ClockService {
-  const VirtualClockProvider(int nowMs) : _nowMs = nowMs;
+  VirtualClockProvider(int nowMs) : _nowMs = nowMs;
 
-  final int _nowMs;
+  int _nowMs;
+
+  final Map<int, List<Completer<void>>> _sleepers =
+      <int, List<Completer<void>>>{};
 
   @override
   DateTime now() {
-    return DateTime.fromMillisecondsSinceEpoch(_nowMs);
+    return DateTime.fromMillisecondsSinceEpoch(_nowMs, isUtc: true);
   }
 
   @override
   Future<void> sleep(Duration duration) {
-    return Future<void>.value();
+    if (duration <= Duration.zero) {
+      return Future<void>.value();
+    }
+    final targetMs = _nowMs + duration.inMilliseconds;
+    final completer = Completer<void>();
+    _sleepers.putIfAbsent(targetMs, () => <Completer<void>>[]).add(completer);
+    return completer.future;
+  }
+
+  void advance(Duration delta) {
+    _nowMs += delta.inMilliseconds;
+    final due = _sleepers.keys.where((target) => target <= _nowMs).toList()
+      ..sort();
+    for (final target in due) {
+      final completers = _sleepers.remove(target) ?? const <Completer<void>>[];
+      for (final completer in completers) {
+        completer.complete();
+      }
+    }
   }
 }

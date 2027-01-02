@@ -45,6 +45,7 @@
     <file>lib/src/infrastructure/durable/jsonl_durable_storage/sync_outbox.dart</file>
     <file>lib/src/infrastructure/durable/jsonl_durable_storage/task_records.dart</file>
     <file>lib/src/infrastructure/durable/jsonl_durable_storage/wal_and_idempotency.dart</file>
+    <file>lib/src/infrastructure/durable/durable_shared.dart</file>
     <file>lib/src/di/zuraffa_bootstrap/lifecycle.dart</file>
     <!-- #2656: persistence/DI/sync/durable core runtime files — the 8 listed
          core runtime files plus every non-barrel file under the four scope

@@ -111,27 +111,12 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  # Pinned to arrrrny/zuraffa_codegen commit 1c8c2dd8 (tip of the strong
-  # branch fix/issue-2691-strong-72, the #2691 strong emitter). This commit
-  # keeps the strong adapter — the #2691 record-input pool form with the static
-  # _decodePooled/_decodeStrict helpers — and emits the committed strong facade
-  # byte-identically (`zfa self-host verify --strict` green, full lib diff
-  # empty). The earlier pin 07501d70 on fix/issue-2724-strong72 reverted that
-  # adapter to the plain capturing closure, which regresses #2691 and drifts
-  # against the merged strong facade, so it is not used. A git commit ref,
-  # never a branch name or path override (CI has no sibling checkouts; a sha
-  # is fail-closed).
   zuraffa_codegen:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen
-      ref: 1c8c2dd8
+      ref: 497e2eef7c6a2a980b568b014168fd39e2f4c601
   zuraffa_core: 8.0.0-dev.72
 # The facade targets zuraffa_core 8.0.0-dev.72 (its published core), so the
-# gate resolves zuraffa_codegen against that SAME core. #2691: the facade
-# decode is the strong form (record input + static _decodePooled tear-off,
-# capturing nothing), which the released 8.0.0-dev.72 closure does not emit,
-# so the gate is git-pinned to the strong fix branch
-# fix/issue-2691-strong-72 of arrrrny/zuraffa_codegen (master PR #2637 carries
-# the same strong form) until a strong 8.0.0-dev.N publishes. Pinned as a
-# regular git dependency, not dependency_overrides: the manifest registry law
-# bans overrides of pub.dev-only packages — arrrrny/zuraffa#2633.
+# gate resolves zuraffa_codegen 8.0.0-dev.72 against that SAME core. Pinned
+# as regular dependencies, not dependency_overrides: the manifest registry
+# law bans overrides of pub.dev-only packages — arrrrny/zuraffa#2633.

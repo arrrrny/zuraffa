@@ -14,53 +14,31 @@ import 'package:zuraffa_core/zuraffa_core.dart';
 /// [key]); [applyOverlay] merges an OTA patch into the catalog
 /// and publishes it on [overlayUpdates].
 final class MapI18nProvider implements I18nService {
-  MapI18nProvider(Map<String, String> messages)
-    : _messages = <String, String>{...messages};
+  MapI18nProvider(
+    Map<String, String> messages, {
+    String activeLocale = 'en',
+    String defaultLocale = 'en',
+  }) : _messages = <String, String>{...messages},
+       activeLocale = activeLocale,
+       defaultLocale = defaultLocale;
 
   final Map<String, String> _messages;
+
+  @override
+  final String activeLocale;
+
+  @override
+  final String defaultLocale;
 
   final StreamController<Map<String, String>> _overlayUpdates =
       StreamController<Map<String, String>>.broadcast();
 
   @override
-  String get activeLocale {
-    return 'en';
-  }
-
-  String get defaultLocale {
-    return 'en';
-  }
-
   List<String> get fallbackChain {
-    final subtags = activeLocale.split('-');
-    final language = subtags.first;
-    String? script;
-    String? region;
-    for (final subtag in subtags.skip(1)) {
-      if (script == null && subtag.length == 4) {
-        script = subtag;
-      } else if (region == null && (subtag.length == 2 || subtag.length == 3)) {
-        region = subtag;
-      } else {
-        break;
-      }
-    }
-    final chain = <String>[];
-    void add(String tag) {
-      if (tag.isNotEmpty && !chain.contains(tag)) chain.add(tag);
-    }
-
-    if (script != null && region != null) {
-      add('$language-$script-$region');
-      add('$language-$region');
-    } else if (script != null) {
-      add('$language-$script');
-    } else if (region != null) {
-      add('$language-$region');
-    }
-    add(language);
-    add(defaultLocale);
-    return chain;
+    return I18nService.fallbackChainFor(
+      activeLocale,
+      defaultLocale: defaultLocale,
+    );
   }
 
   @override
@@ -73,10 +51,12 @@ final class MapI18nProvider implements I18nService {
     return _interpolate(_messages[key] ?? key, params);
   }
 
+  @override
   String? resolve(String key) {
     return _messages[key];
   }
 
+  @override
   String plural(String key, num count, [Map<String, Object?>? params]) {
     final category = _pluralCategory(count);
     final template =
@@ -90,21 +70,28 @@ final class MapI18nProvider implements I18nService {
     });
   }
 
+  @override
   Future<void> applyOverlay(Map<String, String> messages) async {
     _messages.addAll(messages);
-    _overlayUpdates.add(Map<String, String>.unmodifiable(messages));
+    if (!_overlayUpdates.isClosed) {
+      _overlayUpdates.add(Map<String, String>.unmodifiable(messages));
+    }
   }
 
   String _interpolate(String template, Map<String, Object?>? params) {
-    var result = template;
-    for (final entry in (params ?? const <String, Object?>{}).entries) {
-      result = result.replaceAll('{${entry.key}}', '${entry.value}');
-    }
-    return result;
+    final resolved = params ?? const <String, Object?>{};
+    return template.replaceAllMapped(
+      RegExp(r'\{([^}]+)\}'),
+      (m) => resolved.containsKey(m[1]) ? '${resolved[m[1]]}' : m[0]!,
+    );
   }
 
   String _pluralCategory(num count) {
-    if (count == 1) return 'one';
-    return 'other';
+    return I18nService.pluralCategoryFor(activeLocale, count);
+  }
+
+  /// Closes the [overlayUpdates] broadcast stream.
+  Future<void> close() {
+    return _overlayUpdates.close();
   }
 }

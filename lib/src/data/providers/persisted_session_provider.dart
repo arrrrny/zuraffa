@@ -162,6 +162,10 @@ final class PersistedSessionProvider implements SessionService {
   ///
   /// Queued behind the mutations that preceded it, so a
   /// concurrent [clear] cannot be undone by a stale read.
+  /// The generation is captured here and checked by
+  /// [_hydrate] after every read: a [clear] that lands while
+  /// a read is in flight aborts the reload instead of
+  /// writing the stale value back into the snapshot.
   /// [KeyValueStore] cannot list keys, so a persisted key
   /// absent from the seed (and never written since) cannot be
   /// discovered here. `Ok(null)` is a tombstone, not a value:
@@ -175,12 +179,27 @@ final class PersistedSessionProvider implements SessionService {
     if (store == null) {
       return Future<void>.value();
     }
-    return _enqueue(() => _hydrate(store));
+    final generation = _generation;
+    return _enqueue(() => _hydrate(store, generation));
   }
 
-  Future<void> _hydrate(KeyValueStore store) async {
+  /// Reloads the seeded keys from [store], publishing each
+  /// value only while [generation] is still current.
+  ///
+  /// A [clear] or [dispose] that lands mid-loop bumps
+  /// [_generation] or sets [_disposed]; the next check
+  /// returns without writing, so a read suspended across
+  /// that mutation cannot resurrect a cleared or released
+  /// snapshot.
+  Future<void> _hydrate(KeyValueStore store, int generation) async {
     for (final key in _tokens.keys.toList()) {
+      if (_disposed || generation != _generation) {
+        return;
+      }
       final result = await store.read(key);
+      if (_disposed || generation != _generation) {
+        return;
+      }
       final failure = result.errorOrNull;
       if (failure != null) {
         _record(failure, StackTrace.current);
@@ -226,8 +245,12 @@ final class PersistedSessionProvider implements SessionService {
   /// successful one; the rejection is recorded for
   /// [takeFailure]. A write a [clear] superseded does not
   /// publish, so a cleared value cannot come back in memory.
-  /// The write releases its pending count either way, and the
-  /// key stays tracked while a later write for it is queued.
+  /// A successful write also retires [key] from
+  /// [_failedTombstones]: the store now holds the value, so
+  /// the retained tombstone is stale and the next [clear]
+  /// would only re-tombstone a live key. The write releases
+  /// its pending count either way, and the key stays tracked
+  /// while a later write for it is queued.
   Future<void> _persist(
     KeyValueStore store,
     String key,
@@ -239,8 +262,11 @@ final class PersistedSessionProvider implements SessionService {
       final failure = result.errorOrNull;
       if (failure != null) {
         _record(failure, StackTrace.current);
-      } else if (generation == _generation) {
-        _tokens[key] = value;
+      } else {
+        _failedTombstones.remove(key);
+        if (generation == _generation) {
+          _tokens[key] = value;
+        }
       }
     } finally {
       final remaining = (_pendingWrites[key] ?? 1) - 1;

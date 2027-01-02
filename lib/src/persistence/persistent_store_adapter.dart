@@ -55,7 +55,21 @@ abstract base class PersistentStoreDataSource<
 
   @override
   Future<Result<T?, AppFailure>> read(Object key) async {
-    return Result<T?, AppFailure>.ok(_store.read<T>(_descriptor, key));
+    try {
+      return Result<T?, AppFailure>.ok(_store.read<T>(_descriptor, key));
+    } on AppFailure catch (error) {
+      // The store port throws AppFailure('key.unsupported') for a key it
+      // cannot address: answer a typed Result instead of letting the throw
+      // escape the Future<Result<T?, AppFailure>> this method promises.
+      return Result<T?, AppFailure>.err(error);
+    } on Object catch (error, stackTrace) {
+      return Result<T?, AppFailure>.err(
+        AppFailure.storage(
+          message: 'read failed: ${AppFailure.from(error, stackTrace).message}',
+          code: 'store.read.failed',
+        ),
+      );
+    }
   }
 
   @override
@@ -75,7 +89,7 @@ abstract base class PersistentStoreDataSource<
   }) async {
     final pool = computePool;
     if (pool == null) {
-      return _store.decode<T>(_descriptor, raw, mode: ZorphyWireMode.strict);
+      return _decodeStrict<T>(_descriptor, raw);
     }
     final outcome = await pool
         .run<
@@ -94,6 +108,26 @@ abstract base class PersistentStoreDataSource<
   >(ZorphyEntityDescriptor<E> descriptor, Map<String, Object?> raw) {
     final current = descriptor.schemaVersion;
     final rawVersion = raw['schemaVersion'];
+    // A non-int non-null `schemaVersion` is corrupt, not an older version:
+    // fail closed here instead of coercing it to v1 and letting `migrateWire`
+    // rewrite the record with `current` (issue #703).
+    if (rawVersion != null && rawVersion is! int) {
+      return Result<E, AppFailure>.err(
+        AppFailure.boundaryViolation(
+          message:
+              'decode failed for ${descriptor.typeName}: /schemaVersion must be an int, got ${rawVersion.runtimeType}',
+          violations: <FieldViolation>[
+            FieldViolation(
+              path: '/schemaVersion',
+              expected: 'an int',
+              actual: '${rawVersion.runtimeType}',
+              code: 'invalid_schema_version',
+            ),
+          ],
+        ),
+      );
+    }
+    // `rawVersion` is null (omitted, means v1) or an int here.
     final fromVersion = rawVersion is int ? rawVersion : 1;
     final migrate = descriptor.migrateWire;
     var effective = raw;
@@ -155,88 +189,7 @@ abstract base class PersistentStoreDataSource<
 
   @override
   Future<Result<T, AppFailure>> patch(Object key, ZorphyPatch<T> patch) async {
-    try {
-      return await _serialized(key, () async {
-        final T? previous = _store.read<T>(_descriptor, key);
-        if (previous == null) {
-          return Result<T, AppFailure>.err(
-            AppFailure.notFound(
-              message: 'No ${_descriptor.typeName} is stored under "$key"',
-              code: 'store.missing',
-            ),
-          );
-        }
-        final T next;
-        try {
-          next = _descriptor.applyPatch(previous, patch);
-        } on Object catch (error, stackTrace) {
-          return Result<T, AppFailure>.err(
-            AppFailure.storage(
-              message:
-                  'patch failed: ${AppFailure.from(error, stackTrace).message}',
-              code: 'store.patch.invalid',
-            ),
-          );
-        }
-        try {
-          await _persist(next);
-        } on Object catch (error, stackTrace) {
-          // Nothing was published: the store still holds whatever the
-          // last successful mutation left, so there is no pre-image to
-          // restore over a newer write.
-          return Result<T, AppFailure>.err(
-            AppFailure.storage(
-              message:
-                  'patch failed: ${AppFailure.from(error, stackTrace).message}',
-              code: 'store.patch.failed',
-            ),
-          );
-        }
-        final T? published;
-        try {
-          published = _store.patch<T>(_descriptor, key, patch);
-        } on Object catch (error, stackTrace) {
-          // The durable row is already committed: reconcile it to the
-          // mirror instead of leaving disk ahead of RAM.
-          await _reconcilePatch(key, next);
-          return Result<T, AppFailure>.err(
-            AppFailure.storage(
-              message:
-                  'patch failed: ${AppFailure.from(error, stackTrace).message}',
-              code: 'store.patch.invalid',
-            ),
-          );
-        }
-        if (published == null) {
-          // The mirror no longer holds the entity: drop the row this
-          // patch just wrote rather than leave an entity on disk that
-          // the mirror lost.
-          await _reconcilePatch(key, next);
-          return Result<T, AppFailure>.err(
-            AppFailure.notFound(
-              message: 'No ${_descriptor.typeName} is stored under "$key"',
-              code: 'store.missing',
-            ),
-          );
-        }
-        if (published != next) {
-          // The mirror moved under the durable write (a bulk mutation
-          // landed): make the row agree with what was published, never
-          // report [next] as a success.
-          await _persist(published);
-        }
-        _notify();
-        return Result<T, AppFailure>.ok(published);
-      });
-    } on Object catch (error, stackTrace) {
-      return Result<T, AppFailure>.err(
-        AppFailure.storage(
-          message:
-              'patch failed: ${AppFailure.from(error, stackTrace).message}',
-          code: 'store.patch.invalid',
-        ),
-      );
-    }
+    return _patch(key, patch);
   }
 
   /// Compares and swaps one entity: [predicate] sees the row stored under [key] and [next] builds its replacement, with no suspension point between the read, the check and the write.
@@ -324,7 +277,8 @@ abstract base class PersistentStoreDataSource<
   Future<Result<bool, AppFailure>> delete(Object key) async {
     try {
       return await _serialized(key, () async {
-        await _rows.erase(_descriptor.typeName, key);
+        final keyDigest = zfaPrincipalKeyDigest(_descriptor, key);
+        await _rows.erase(_descriptor.typeName, keyDigest);
         final removed = _store.delete<T>(_descriptor, key);
         _notify();
         return Result<bool, AppFailure>.ok(removed);
@@ -363,15 +317,26 @@ abstract base class PersistentStoreDataSource<
           case Err(:final failure):
             return Result<ZfaStoreMutation, AppFailure>.err(failure);
           case Ok(:final value):
+            // #2279: snapshot the touched buckets before the per-row flush so
+            // a mid-batch failure can restore them, and reconcile EVERY
+            // touched bucket — not just this adapter's own type.
+            final touchedTypeNames = <String>{};
+            for (final entry in value.entries) {
+              touchedTypeNames.add(entry.typeName);
+            }
+            final snapshot = await _snapshotTouchedDurable(value);
             try {
               await _flush(value);
             } on Object catch (error, stackTrace) {
-              // Reconcile the mirror to the durable rows BEFORE notifying, so watchers
-              // observe the reconciled mirror, then answer the failure (zuraffa_codegen#1912).
-              // Reconciliation reports its own outcome: emit the normal snapshot only
-              // when the mirror was actually restored, so a failed reconciliation
-              // never publishes the un-reconciled batch as committed.
-              if (await _reconcileMirrorToDurable()) {
+              // Restore the pre-batch durable rows, then reconcile every
+              // touched bucket from them, so neither the flushed prefix nor
+              // the un-flushed sibling entries survive in the mirror or on
+              // disk. Reconciliation reports its own outcome: emit the normal
+              // snapshot only when the mirror was actually restored, so a
+              // failed reconciliation never publishes the unreconciled batch
+              // as committed (zuraffa_codegen#1912, #2279).
+              await _restoreDurableSnapshot(snapshot);
+              if (await _reconcileMirrorToDurable(touchedTypeNames)) {
                 _notify();
               }
               return Result<ZfaStoreMutation, AppFailure>.err(
@@ -400,8 +365,17 @@ abstract base class PersistentStoreDataSource<
   /// Emits the matching entities on listen and again after every mutation — the reactive sibling of [query].
   Stream<List<T>> watch({ZorphyFilter<T>? where}) {
     final controller = StreamController<List<T>>();
-    late final StreamSubscription<void> subscription;
+    StreamSubscription<void>? subscription;
+    void detach() {
+      unawaited(subscription?.cancel());
+      _watches.remove(controller);
+    }
+
     controller.onListen = () {
+      if (_disposed || _changes.isClosed) {
+        unawaited(controller.close());
+        return;
+      }
       subscription = _changes.stream.listen((_) {
         try {
           controller.add(_snapshot(where));
@@ -409,9 +383,17 @@ abstract base class PersistentStoreDataSource<
           controller.addError(error, stackTrace);
         }
       }, onDone: () => controller.close());
-      controller.add(_snapshot(where));
+      _watches[controller] = detach;
+      try {
+        controller.add(_snapshot(where));
+      } on Object catch (error, stackTrace) {
+        controller.addError(error, stackTrace);
+      }
     };
-    controller.onCancel = () => subscription.cancel();
+    controller.onCancel = () {
+      _watches.remove(controller);
+      unawaited(subscription?.cancel());
+    };
     return controller.stream;
   }
 

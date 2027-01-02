@@ -55,11 +55,10 @@ final class ZfaSyncEntityReport {
   ///
   /// Counted per outcome: `ZfaSyncOutcome.flushed` reports the
   /// merged batch's keys, and a `ZfaSyncOutcome.conflicted` tick
-  /// reports the keys the queue no longer holds after the tick
-  /// (the clean keys it still pushed before the conflict
-  /// surfaced). The kernel answers a mixed drain with the
-  /// conflict `Err` alone, so the coordinator counts retired
-  /// keys rather than trusting that answer.
+  /// reports the patches the tick still pushed before the conflict
+  /// surfaced (`ZfaSyncTick.pushed.length`). A
+  /// `ZfaSyncOutcome.deferred` tick reports `0`: the drain moved
+  /// nothing, so every entry is still queued.
   final int delivered;
 
   /// The failure that deferred the outbox, or `null`.

@@ -37,7 +37,21 @@ final class InMemoryStoreDataSource<T extends ZorphyEntityBase<Object?>>
 
   @override
   Future<Result<T?, AppFailure>> read(Object key) async {
-    return Result<T?, AppFailure>.ok(_store.read<T>(_descriptor, key));
+    try {
+      return Result<T?, AppFailure>.ok(_store.read<T>(_descriptor, key));
+    } on AppFailure catch (error) {
+      // The store port throws AppFailure('key.unsupported') for a key it
+      // cannot address: answer a typed Result instead of letting the throw
+      // escape the Future<Result<T?, AppFailure>> this method promises.
+      return Result<T?, AppFailure>.err(error);
+    } on Object catch (error, stackTrace) {
+      return Result<T?, AppFailure>.err(
+        AppFailure.storage(
+          message: 'read failed: ${AppFailure.from(error, stackTrace).message}',
+          code: 'store.read.failed',
+        ),
+      );
+    }
   }
 
   @override
@@ -57,7 +71,7 @@ final class InMemoryStoreDataSource<T extends ZorphyEntityBase<Object?>>
   }) async {
     final pool = computePool;
     if (pool == null) {
-      return _store.decode<T>(_descriptor, raw, mode: ZorphyWireMode.strict);
+      return _decodeStrict<T>(_descriptor, raw);
     }
     final outcome = await pool
         .run<
@@ -76,6 +90,26 @@ final class InMemoryStoreDataSource<T extends ZorphyEntityBase<Object?>>
   >(ZorphyEntityDescriptor<E> descriptor, Map<String, Object?> raw) {
     final current = descriptor.schemaVersion;
     final rawVersion = raw['schemaVersion'];
+    // A non-int non-null `schemaVersion` is corrupt, not an older version:
+    // fail closed here instead of coercing it to v1 and letting `migrateWire`
+    // rewrite the record with `current` (issue #703).
+    if (rawVersion != null && rawVersion is! int) {
+      return Result<E, AppFailure>.err(
+        AppFailure.boundaryViolation(
+          message:
+              'decode failed for ${descriptor.typeName}: /schemaVersion must be an int, got ${rawVersion.runtimeType}',
+          violations: <FieldViolation>[
+            FieldViolation(
+              path: '/schemaVersion',
+              expected: 'an int',
+              actual: '${rawVersion.runtimeType}',
+              code: 'invalid_schema_version',
+            ),
+          ],
+        ),
+      );
+    }
+    // `rawVersion` is null (omitted, means v1) or an int here.
     final fromVersion = rawVersion is int ? rawVersion : 1;
     final migrate = descriptor.migrateWire;
     var effective = raw;
@@ -287,8 +321,17 @@ final class InMemoryStoreDataSource<T extends ZorphyEntityBase<Object?>>
   /// Emits the matching entities on listen and again after every mutation — the reactive sibling of [query].
   Stream<List<T>> watch({ZorphyFilter<T>? where}) {
     final controller = StreamController<List<T>>();
-    late final StreamSubscription<void> subscription;
+    StreamSubscription<void>? subscription;
+    void detach() {
+      unawaited(subscription?.cancel());
+      _watches.remove(controller);
+    }
+
     controller.onListen = () {
+      if (_disposed || _changes.isClosed) {
+        unawaited(controller.close());
+        return;
+      }
       subscription = _changes.stream.listen((_) {
         try {
           controller.add(_snapshot(where));
@@ -296,9 +339,17 @@ final class InMemoryStoreDataSource<T extends ZorphyEntityBase<Object?>>
           controller.addError(error, stackTrace);
         }
       }, onDone: () => controller.close());
-      controller.add(_snapshot(where));
+      _watches[controller] = detach;
+      try {
+        controller.add(_snapshot(where));
+      } on Object catch (error, stackTrace) {
+        controller.addError(error, stackTrace);
+      }
     };
-    controller.onCancel = () => subscription.cancel();
+    controller.onCancel = () {
+      _watches.remove(controller);
+      unawaited(subscription?.cancel());
+    };
     return controller.stream;
   }
 
