@@ -66,8 +66,11 @@ void main() {
 
     test('hydrates the store before exposing it', () {
       // Implementation now lives in the part file; assert the order there.
+      // The store is exposed through the container, which the regenerated
+      // facade builds after the hydration loop; the early ZfaStore(registry:)
+      // is only an internal bootstrapStore placeholder, not the exposure.
       final hydrate = impl.indexOf('await adapter.load()');
-      final expose = impl.indexOf('ZfaStore(registry: registry)');
+      final expose = impl.indexOf('ZfaContainer(');
       expect(hydrate, isNonNegative);
       expect(expose, greaterThan(hydrate));
     });

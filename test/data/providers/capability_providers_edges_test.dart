@@ -295,9 +295,12 @@ void main() {
 
       store.dispose();
 
+      // The watcher is a ZfaSignal: reading a disposed signal's value throws
+      // StateError (ZfaSignal). The provider guard throws ZfaMisuseError when
+      // asked to open a new watch on the disposed provider.
       expect(() => watcher.value, throwsStateError);
       expect(() => other.value, throwsStateError);
-      expect(() => store.watch('k'), throwsStateError);
+      expect(() => store.watch('k'), throwsA(isA<ZfaMisuseError>()));
 
       rowsGate.complete(<Map<String, Object?>>[]);
       await Future<void>.delayed(Duration.zero);
@@ -307,8 +310,11 @@ void main() {
         reason: 'a late hydration never touches a released signal',
       );
 
-      expect(await store.write('k', 1), isA<Ok<void, AppFailure>>());
-      expect(rows.single['value'], 1);
+      // After dispose the provider fences writes too (#2704): a late write is
+      // rejected with the disposed storage failure rather than silently
+      // succeeding, and nothing is written.
+      expect(await store.write('k', 1), isA<Err<void, AppFailure>>());
+      expect(rows, isEmpty); // the fenced write wrote nothing
     });
   });
 

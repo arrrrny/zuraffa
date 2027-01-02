@@ -81,9 +81,21 @@ void main() {
 
       final virtual = VirtualClockProvider(0);
 
-      expect(virtual.now(), DateTime.fromMillisecondsSinceEpoch(0));
-      await virtual.sleep(const Duration(days: 1));
-      expect(virtual.now(), DateTime.fromMillisecondsSinceEpoch(0));
+      // dev.77 VirtualClockProvider is a real virtual clock: now() is UTC and
+      // sleep() blocks until advance() moves the clock (it no longer returns
+      // immediately or self-advances).
+      expect(virtual.now().isUtc, isTrue);
+      expect(virtual.now().millisecondsSinceEpoch, 0);
+      final pending = virtual.sleep(const Duration(days: 1));
+      expect(
+        virtual.now().millisecondsSinceEpoch,
+        0,
+        reason: 'sleep alone does not advance the virtual clock',
+      );
+      virtual.advance(const Duration(days: 1));
+      await pending;
+      expect(virtual.now().isUtc, isTrue);
+      expect(virtual.now().millisecondsSinceEpoch, 86400000);
     });
 
     test('ProcessIdempotencyOwnerProvider derives a stable owner id', () {
