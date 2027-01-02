@@ -49,12 +49,25 @@ void main() {
     });
 
     test('every source is exported by the public barrel', () {
-      final barrel = File('$root/lib/zuraffa.dart').readAsStringSync();
+      final umbrella = File('$root/lib/zuraffa.dart').readAsStringSync();
+      expect(
+        umbrella,
+        contains(
+          "export 'io.dart' if (dart.library.js_interop) 'zuraffa_web.dart';",
+        ),
+      );
+      final ioBarrel = File('$root/lib/io.dart').readAsStringSync();
+      final webBarrel = File('$root/lib/zuraffa_web.dart').readAsStringSync();
       for (final name in sources) {
         expect(
-          barrel,
+          ioBarrel,
           contains("export 'src/sync/$name';"),
-          reason: '$name is emitted but not exported',
+          reason: '$name is emitted but not exported by lib/io.dart',
+        );
+        expect(
+          webBarrel,
+          contains("export 'src/sync/$name';"),
+          reason: '$name is emitted but not exported by lib/zuraffa_web.dart',
         );
       }
     });

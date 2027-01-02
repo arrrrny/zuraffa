@@ -65,9 +65,10 @@ void main() {
     });
 
     test('hydrates the store before exposing it', () {
-      // Implementation now lives in the part file; assert the order there.
+      // Implementation now lives in the part file; assert hydration precedes
+      // exposing the store through the container.
       final hydrate = impl.indexOf('await adapter.load()');
-      final expose = impl.indexOf('ZfaStore(registry: registry)');
+      final expose = impl.indexOf('final container = ZfaContainer(');
       expect(hydrate, isNonNegative);
       expect(expose, greaterThan(hydrate));
     });

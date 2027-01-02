@@ -327,10 +327,12 @@ Future<void> checkReq10ProofRefreshDiffAndXray() async {
     gate.isParity(same),
     'WorldDifferentialGate parity on identical worlds',
   );
-  final drifting = Map<String, Object?>.of(same)
-    ..['SQLite'] = <String, Object?>{
-      'items': <int>[1, 3],
-    };
+  final drifting = Map<String, ZfaDiffOutcome>.of(same)
+    ..['SQLite'] = ZfaDiffOutcome.of(
+      () => <String, Object?>{
+        'items': <int>[1, 3],
+      },
+    );
   check(
     !gate.isParity(drifting),
     'WorldDifferentialGate flags diverging world',

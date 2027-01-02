@@ -1,3 +1,12 @@
+## [8.0.0-dev.81] - 2027-01-02
+
+### Change
+- Release 8.0.0-dev.81: re-emit the facade verbatim from hosted `zuraffa_codegen 8.0.0-dev.81` against `zuraffa_core 8.0.0-dev.81` (`zorphy_annotation ^5.0.1`, `zuraffa_core >=8.0.0-dev.81 <9.0.0`, `zuraffa_ci ^1.5.16`).
+- Split platform barrels conditionally (`lib/zuraffa.dart` → `io.dart` / `zuraffa_web.dart`) backed by `zuraffa_core`'s web-safe `zfa_link_core.dart`, so `package:zuraffa/zuraffa.dart` (including `InProcessZfaLink`) compiles cleanly on `dart compile js` (#2757).
+- Emit `resetFaults` on fault-injecting storage doubles and fold mirrored unit tests (#2658, #2764).
+- Retire resolved `#1964` and `#2623` workarounds (#2642), and carry braced reconcile (#2743/#2752), `_baseVersion` (#2740), and persistence/sync fixes.
+- Regenerate `test/repository/fixtures` with `zorphy 5.0.1`, update `sqlite_parts_coverage_test.dart` to use `tryAcquire` for `inFlight` leases (#2766), and adopt `zuraffa_core#918` composite-key equality fix with zero active workarounds.
+
 ## [8.0.0-dev.72] - 2026-12-30
 
 ### Change

@@ -40,9 +40,9 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # The pin is a Pub constraint, and so is the satisfaction decision: both live
-# in scripts/zci_engine.sh (default ^1.5.7, as local_ci.sh uses). A caret is
+# in scripts/zci_engine.sh (default ^1.5.16, as local_ci.sh uses). A caret is
 # not a version, so no literal comparison can decide activation.
-ZURAFFA_CI_VERSION="${ZURAFFA_CI_VERSION:-^1.5.7}"; export ZURAFFA_CI_VERSION
+ZURAFFA_CI_VERSION="${ZURAFFA_CI_VERSION:-^1.5.16}"; export ZURAFFA_CI_VERSION
 
 MIN=100
 LCOV="coverage/lcov.info"
@@ -93,7 +93,7 @@ if [ -n "$PACKAGE_DIR" ]; then
 fi
 
 # 3. the published package. Engine resolution lives in scripts/zci_engine.sh
-# (canonical zuraffa_ci guard, ZURAFFA_CI_VERSION default ^1.5.7): it
+# (canonical zuraffa_ci guard, ZURAFFA_CI_VERSION default ^1.5.16): it
 # activates the pin whenever the activated engine does not satisfy it -- not
 # only when nothing is installed -- and fails with the remedy instead of
 # running a stranger. Satisfaction is decided by the engine itself

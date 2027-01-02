@@ -3,12 +3,10 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:zuraffa/zuraffa.dart';
 
-/// Regression for arrrrny/zuraffa#2679.
-///
-/// `JsonlDurableStorage.compactThrough` dropped **pending** (uncommitted) WAL
-/// records at/below the compaction boundary, so a compaction could discard
-/// uncommitted work. A pending record must survive compaction; only committed
-/// records at/below the boundary are removed.
+/// Compaction contract for `JsonlDurableStorage.compactThrough` — matches
+/// `zuraffa_core`'s journal conformance suite and the SQLite backend:
+/// compaction is inclusive through `sequenceNumber` for every record at or
+/// below it (pending included), so JSONL and SQLite never diverge.
 void main() {
   late Directory temp;
   late File segment;
@@ -29,21 +27,20 @@ void main() {
     status: ZfaWalStatus.pending,
   );
 
-  test(
-    'compactThrough retains pending WAL records at/below the boundary',
-    () async {
-      final store = await JsonlDurableStorage.open(segment);
-      await store.append(pending(1));
-      await store.append(pending(2));
-      await store.compactThrough(2);
+  test('compactThrough drops WAL records inclusively through the boundary', () async {
+    final store = await JsonlDurableStorage.open(segment);
+    await store.append(pending(1));
+    await store.append(pending(2));
+    await store.append(pending(3));
+    await store.compactThrough(2);
 
-      final remaining = await store.readAll();
-      expect(
-        remaining.map((r) => r.sequence),
-        containsAll([1, 2]),
-        reason: 'pending WAL records at/below the compaction boundary must be retained',
-      );
-      await store.close();
-    },
-  );
+    final remaining = await store.readAll();
+    expect(
+      remaining.map((r) => r.sequence).toList(),
+      <int>[3],
+      reason:
+          'records at or below the compaction boundary are dropped inclusively',
+    );
+    await store.close();
+  });
 }

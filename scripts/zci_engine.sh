@@ -7,7 +7,7 @@
 #   zci_engine_guard || exit 1
 #   exec dart pub global run zuraffa_ci:zci "$@"
 #
-# The pin is ZURAFFA_CI_VERSION, a pub version constraint (default ^1.5.7).
+# The pin is ZURAFFA_CI_VERSION, a pub version constraint (default ^1.5.16).
 # `zci_engine_guard` activates the pin whenever the activated engine does not
 # satisfy it -- not only when nothing is installed -- and fails with the remedy
 # instead of running a stranger.
@@ -25,7 +25,7 @@
 # source cannot collide with the adapter's own names. POSIX sh only.
 
 zci_engine_pin() {
-  printf '%s' "${ZURAFFA_CI_VERSION:-^1.5.7}"
+  printf '%s' "${ZURAFFA_CI_VERSION:-^1.5.16}"
 }
 
 zci_engine_activated() {

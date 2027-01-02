@@ -395,7 +395,7 @@ void main() {
   });
 
   group('the pin default is the engine\'s (no ZURAFFA_CI_VERSION set)', () {
-    test('an engine below the engine default ^1.5.7 re-activates', () async {
+    test('an engine below the engine default ^1.5.16 re-activates', () async {
       final result = await runScript(
         constraint: '',
         activated: '1.2.0',
@@ -406,20 +406,20 @@ void main() {
         activated(),
         isTrue,
         reason:
-            'with no pin exported the engine default ^1.5.7 applies, and '
+            'with no pin exported the engine default ^1.5.16 applies, and '
             '1.2.0 does not satisfy it',
       );
       expect(ranCoverage(), isTrue);
     });
 
-    test('the engine default ^1.5.7 accepts 1.5.9', () async {
+    test('the engine default ^1.5.16 accepts 1.5.16', () async {
       final result = await runScript(
         constraint: '',
-        activated: '1.5.9',
+        activated: '1.5.16',
         omitConstraint: true,
       );
       expect(result.exitCode, 0, reason: output(result));
-      expect(activated(), isFalse, reason: '1.5.9 satisfies ^1.5.7');
+      expect(activated(), isFalse, reason: '1.5.16 satisfies ^1.5.16');
       expect(ranCoverage(), isTrue);
     });
   });

@@ -36,7 +36,7 @@ external network calls or credentials are required.
 | `REQ-01` | Version, Re-exports & DI Bootstrap | `version`, `packageVersion`, `ZfaContainer`, `ZuraffaBootstrap`, `ZfaStartupReport` + `zuraffa_core` & 18 `zorphy_annotation` re-exports | Version parity with `../pubspec.yaml`, all re-exports resolve, `requireStore()` throws `ZfaMisuseError` before bootstrap, child container isolates bindings, double `dispose()` is idempotent | `PASS` |
 | `REQ-02` | Core Service Providers | `ClockSchedulerProvider`, `SystemClockProvider`, `VirtualClockProvider`, `SeededRandomIdProvider`, `UuidRandomIdProvider`, `Sha256CryptoHashProvider`, `MapI18nProvider`, `InMemorySessionProvider`, `PersistedSessionProvider`, `ProcessIdempotencyOwnerProvider` | System vs fixed virtual clock + scheduler cancel/zero-period guard, deterministic seeded IDs, UUID v4 format, SHA-256 vector for `'zuraffa'`, i18n interpolation/plurals/overlay/fallback, persisted session seed copy & hydrate reload, boot ID ladder | `PASS` |
 | `REQ-03` | File Rows & Key-Value Providers | `FileRowsReader`, `FileRowsWriter`, `FileKeyValueStoreProvider`, `InMemoryKeyValueStoreProvider` | Rows typedef round-trip, missing key returns `null`, persistence across reopen, corrupt WAL file surfaces typed `Err` (`key_value_store.read.failed`) | `PASS` |
-| `REQ-04` | Durable Storage Backends | `JsonlDurableStorage`, `SqliteDurableStorage` | Single-owner lock refusal (`storage.lock_held`), journal/idempotency/outbox/task/checkpoint reopen durability & order, idempotent double `close()` | `WORKAROUND(arrrrny/zuraffa_codegen#1964)` |
+| `REQ-04` | Durable Storage Backends | `JsonlDurableStorage`, `SqliteDurableStorage` | Single-owner lock refusal (`storage.lock_held`), journal/idempotency/outbox/task/checkpoint reopen durability & order, idempotent double `close()` | `PASS` |
 | `REQ-05` | Store Data Sources & WAL Recovery | `InMemoryStoreDataSource`, `PersistentStoreRows`, `PersistentStoreDataSource`, `FileWalRows`, `FileWalStoreDataSource`, `WalCorruption`, `SqliteStoreDataSource` | CRUD parity across memory/FileWal/SQLite, strict decode rejects unknown field, reopen hydration, `WalCorruption(tornTail: true)` on tail & auto-repair on append, `tornTail: false` on interior corruption | `PASS` |
 | `REQ-06` | Cross-Boundary Link Adapters | `InProcessZfaLink`, `IsolateZfaLinkAdapter`, `SocketZfaLinkAdapter` | FIFO frame delivery across in-process, isolate, and loopback TCP (`127.0.0.1:0`), idempotent double close and post-close send | `PASS` |
 | `REQ-07` | Runtime Providers & Compute Pool | `AppVersionGateProvider`, `FeatureFlagProvider`, `ZfaConnectivityProvider`, `ZfaMarketContextProvider`, `IsolateComputePool`, `FileFlightRecorderArchive`, `ZfaFlightRecorderProvider` | Version/flag JSON persistence, connectivity `whenOnline` & transitions, market fan-out to services, non-overwriting flight bundles, isolate compute + typed `Err` after `close()` | `PASS` |
@@ -54,15 +54,4 @@ external network calls or credentials are required.
 - `example/lib/src/task_item/task_item.dart` was scaffolded with
   `dart run zorphy:zorphy_cli create` and generated with `dart run build_runner build`.
 
-## Known Gaps & Workarounds
 
-- **`arrrrny/zuraffa_codegen#1964`** (`REQ-04`): In both
-  `JsonlDurableStorage` and `SqliteDurableStorage`, `_acquireOwner` calls
-  `client.close().ignore()` on accepted owner-probe sockets without first
-  draining the inbound stream (`client.drain<void>().ignore()`). After a
-  refused concurrent `open()` (`storage.lock_held`), the undrained server-side
-  socket keeps the Dart VM alive forever after `main()` returns.
-  - **Workaround in `example/bin/zuraffa_example.dart`**: flush stdout/stderr
-    and call `exit(0)` (or `exit(1)` on failure) after all checks finish.
-    All `REQ-04` assertions (including concurrent-open refusal and reopen
-    durability) still run normally.

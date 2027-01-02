@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:test/test.dart';
+import 'package:zorphy_annotation/zorphy_annotation.dart';
 import 'package:zuraffa/zuraffa.dart';
 import 'package:zuraffa/zuraffa_testing.dart';
 
@@ -325,14 +326,6 @@ void main() {
   });
 
   group('ZfaStoreAdapter conformance', () {
-    final harness = ZfaConformanceHarness(
-      group: group,
-      test: test,
-      expectEqual: expect,
-      fail: fail,
-      addTearDown: addTearDown,
-    );
-
     Listing buildEntity(int seed) {
       return listing('seller${seed % 3}', 'sku-$seed', price: seed.toDouble());
     }
@@ -344,6 +337,14 @@ void main() {
     ZorphyFilter<Listing> buildFilter(Listing entity) {
       return ListingFields.sellerId.equals(entity.sellerId);
     }
+
+    final harness = ZfaConformanceHarness(
+      group: group,
+      test: test,
+      expectEqual: expect,
+      fail: fail,
+      addTearDown: addTearDown,
+    );
 
     runStoreAdapterConformanceSuite<Listing>(
       harness: harness,
@@ -462,68 +463,78 @@ void main() {
     });
   });
 
-  group('a batch whose durable flush fails mid-way (the flush-failure reconcile)', () {
-    test(
-      'the mirror reconciles to durable and the batch answers the error',
-      () async {
-        final store = newStore();
-        // The flush writes the first entry, then fails on the second, so the
-        // durable rows hold one entry while the batch committed both to the
-        // mirror. The flush-failure path must reconcile the mirror to durable
-        // and still answer the typed error (#2613 review test suggestion).
-        final rows = FailingNthRows(failOnPut: 2);
-        final adapter = FileWalStoreDataSource<Listing>(
-          store,
-          Listing.descriptor,
-          rows: rows,
-        );
-        addTearDown(adapter.dispose);
+  group(
+    'a batch whose durable flush fails mid-way (the flush-failure reconcile)',
+    () {
+      test(
+        'the mirror reconciles to durable and the batch answers the error',
+        () async {
+          final store = newStore();
+          // The flush writes the first entry, then fails on the second, so the
+          // durable rows hold one entry while the batch committed both to the
+          // mirror. The flush-failure path must reconcile the mirror to durable
+          // and still answer the typed error (#2613 review test suggestion).
+          final rows = FailingNthRows(failOnPut: 2);
+          final adapter = FileWalStoreDataSource<Listing>(
+            store,
+            Listing.descriptor,
+            rows: rows,
+          );
+          addTearDown(adapter.dispose);
 
-        final first = listing('seller-1', 'sku-1');
-        final second = listing('seller-2', 'sku-2');
-        final batch = await adapter.batch((b) {
-          b.upsert<Listing>(Listing.descriptor, first);
-          b.upsert<Listing>(Listing.descriptor, second);
-        });
+          final first = listing('seller-1', 'sku-1');
+          final second = listing('seller-2', 'sku-2');
+          final batch = await adapter.batch((b) {
+            b.upsert<Listing>(Listing.descriptor, first);
+            b.upsert<Listing>(Listing.descriptor, second);
+          });
 
-        expect(
-          batch.isErr,
-          isTrue,
-          reason: 'the failed durable flush must answer a typed error',
-        );
+          expect(
+            batch.isErr,
+            isTrue,
+            reason: 'the failed durable flush must answer a typed error',
+          );
 
-        // A fresh adapter over the same rows reads the durable truth.
-        final reopened = FileWalStoreDataSource<Listing>(
-          newStore(),
-          Listing.descriptor,
-          rows: rows,
-        );
-        addTearDown(reopened.dispose);
-        final durable = (await reopened.load()).valueOrNull!;
+          // A fresh adapter over the same rows reads the durable truth.
+          final reopened = FileWalStoreDataSource<Listing>(
+            newStore(),
+            Listing.descriptor,
+            rows: rows,
+          );
+          addTearDown(reopened.dispose);
+          final durable = (await reopened.load()).valueOrNull!;
 
-        // The mirror must equal durable after the failure: the flushed entry
-        // survived, the un-flushed one did not, and the reconcile restored the
-        // mirror to the durable rows instead of leaving the committed batch in
-        // the mirror.
-        final mirror = (await adapter.readAll()).valueOrNull!;
-        expect(
-          mirror,
-          equals(durable),
-          reason: 'mirror must equal durable after the failed flush',
-        );
-        expect(
-          mirror.map((e) => e.sku),
-          isNot(contains(second.sku)),
-          reason: 'the un-flushed entry must not be in the mirror',
-        );
-        expect(
-          mirror.map((e) => e.sku),
-          contains(first.sku),
-          reason: 'the flushed entry must be in both the mirror and durable',
-        );
-      },
-    );
-  });
+          // The mirror must equal durable after the failure: atomic rollback
+          // restores the touched durable buckets and reconciles the mirror from
+          // them, so neither the flushed prefix nor the un-flushed sibling
+          // survives in either store.
+          final mirror = (await adapter.readAll()).valueOrNull!;
+          expect(
+            mirror,
+            equals(durable),
+            reason: 'mirror must equal durable after the failed flush',
+          );
+          expect(
+            mirror,
+            isEmpty,
+            reason:
+                'atomic rollback removes both the flushed prefix and the '
+                'un-flushed sibling',
+          );
+          expect(
+            mirror.map((e) => e.sku),
+            isNot(contains(first.sku)),
+            reason: 'the flushed prefix must be rolled back from the mirror',
+          );
+          expect(
+            mirror.map((e) => e.sku),
+            isNot(contains(second.sku)),
+            reason: 'the un-flushed entry must not be in the mirror',
+          );
+        },
+      );
+    },
+  );
 
   group('the store-bound repository', () {
     late ZfaStore store;

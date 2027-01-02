@@ -10,8 +10,10 @@ import 'package:zuraffa/zuraffa_testing.dart';
 /// exactly this key set, no more and no fewer.
 const List<String> kWorlds = <String>['InMemory', 'SQLite', 'FileWal'];
 
-Map<String, Object?> _parity(Object? Function(String world) perWorld) =>
-    <String, Object?>{for (final w in kWorlds) w: perWorld(w)};
+Map<String, ZfaDiffOutcome> _parity(Object? Function(String world) perWorld) =>
+    <String, ZfaDiffOutcome>{
+      for (final w in kWorlds) w: ZfaDiffOutcome.of(() => perWorld(w)),
+    };
 
 void main() {
   final gate = WorldDifferentialGate();
@@ -21,7 +23,13 @@ void main() {
       'runs every binding and answers each world payload keyed by world',
       () {
         final outcomes = gate.run({'InMemory': () => 1, 'SQLite': () => 2});
-        expect(outcomes, {'InMemory': 1, 'SQLite': 2});
+        expect(
+          {
+            for (final e in outcomes.entries)
+              e.key: (e.value.passed, e.value.payload),
+          },
+          {'InMemory': (true, 1), 'SQLite': (true, 2)},
+        );
       },
     );
 
@@ -34,9 +42,11 @@ void main() {
         });
         // The broken world never crashes the gate; it is contained as its error
         // payload and is distinguishable from the healthy world.
-        expect(outcomes['InMemory'], 1);
+        expect(outcomes['InMemory']!.passed, isTrue);
+        expect(outcomes['InMemory']!.payload, 1);
         expect(outcomes.containsKey('SQLite'), isTrue);
-        expect(outcomes['SQLite'], isNot(1));
+        expect(outcomes['SQLite']!.passed, isFalse);
+        expect(outcomes['SQLite']!.payload, isA<StateError>());
       },
     );
 
@@ -51,7 +61,10 @@ void main() {
         'SQLite': () => 'c',
         'InMemory': () => 'a',
       });
-      expect(a, b);
+      expect(
+        {for (final e in a.entries) e.key: (e.value.passed, e.value.payload)},
+        {for (final e in b.entries) e.key: (e.value.passed, e.value.payload)},
+      );
     });
   });
 
@@ -74,9 +87,9 @@ void main() {
     });
 
     test('false when a canonical world is missing', () {
-      final missing = <String, Object?>{
-        'InMemory': 1,
-        'SQLite': 1,
+      final missing = <String, ZfaDiffOutcome>{
+        'InMemory': ZfaDiffOutcome.of(() => 1),
+        'SQLite': ZfaDiffOutcome.of(() => 1),
       }; // no FileWal
       expect(gate.isParity(missing), isFalse);
     });
@@ -86,14 +99,14 @@ void main() {
       () {
         expect(
           gate.isParity({
-            'InMemory': 1,
-            'SQLite': 1,
-            'FileWal': 1,
-            'Extra': 1, // extra key beyond the canonical worlds
+            'InMemory': ZfaDiffOutcome.of(() => 1),
+            'SQLite': ZfaDiffOutcome.of(() => 1),
+            'FileWal': ZfaDiffOutcome.of(() => 1),
+            'Extra': ZfaDiffOutcome.of(() => 1), // extra key beyond canonical
           }),
           isFalse,
         );
-        expect(gate.isParity(<String, Object?>{}), isFalse);
+        expect(gate.isParity(<String, ZfaDiffOutcome>{}), isFalse);
       },
     );
 
