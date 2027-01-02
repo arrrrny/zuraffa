@@ -20,10 +20,19 @@ mixin _JsonlHelpers on _JsonlDurableStorageBase {
     if (!await _file.exists()) {
       return const Stream<String>.empty();
     }
-    return _file
-        .openRead()
-        .transform(const Utf8Decoder())
-        .transform(const LineSplitter());
+    final bytes = await _file.readAsBytes();
+    final lines = <String>[];
+    var start = 0;
+    for (var i = 0; i < bytes.length; i++) {
+      if (bytes[i] == 0x0A) {
+        lines.add(utf8.decode(bytes.sublist(start, i)));
+        start = i + 1;
+      }
+    }
+    if (start < bytes.length) {
+      lines.add(utf8.decode(bytes.sublist(start), allowMalformed: true));
+    }
+    return Stream<String>.fromIterable(lines);
   }
 
   void _apply(String kind, String op, String id, Map<String, Object?> wire) {
@@ -154,7 +163,12 @@ mixin _JsonlTaskPart on _JsonlJournalWalPart {
           existing.ownerId != ownerId) {
         return false;
       }
-      final updated = existing.copyWith(status: status);
+      final updated = existing.copyWith(
+        status: status,
+        updatedAtMillis: isTerminal(status)
+            ? DateTime.now().millisecondsSinceEpoch
+            : existing.updatedAtMillis,
+      );
       await _append('task', 'upsert', taskId, updated.toWire());
       _tasks[taskId] = updated;
       noteTerminal(updated);

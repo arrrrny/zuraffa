@@ -72,24 +72,20 @@ mixin _OutboxPart on _JournalWalPart {
       'SELECT wire FROM durable_outbox '
       'WHERE delivered = 0 '
       "AND (json_extract(wire, '\$.nextRetryAtMillis') IS NULL "
-      "OR CAST(json_extract(wire, '\$.nextRetryAtMillis') AS INTEGER) <= ?)",
-      <Object?>[nowMillis],
+      "OR CAST(json_extract(wire, '\$.nextRetryAtMillis') AS INTEGER) <= ?) "
+      'ORDER BY '
+      "CAST(json_extract(wire, '\$.createdAtMillis') AS INTEGER) ASC, "
+      "json_extract(wire, '\$.entryId') ASC LIMIT ?",
+      <Object?>[nowMillis, limit ?? (1 << 62)],
     );
-    final due =
-        rows
-            .map(
-              (r) =>
-                  ZfaOutboxEntry.fromWire(_decodeWire(r['wire']! as String))
-                      .getOrThrow(),
-            )
-            .toList()
-          ..sort((a, b) {
-            final byTime = a.createdAtMillis.compareTo(b.createdAtMillis);
-            return byTime != 0 ? byTime : a.entryId.compareTo(b.entryId);
-          });
-    return List<ZfaOutboxEntry>.unmodifiable(
-      limit == null ? due : due.take(limit),
-    );
+    final due = rows
+        .map(
+          (r) =>
+              ZfaOutboxEntry.fromWire(_decodeWire(r['wire']! as String))
+                  .getOrThrow(),
+        )
+        .toList();
+    return List<ZfaOutboxEntry>.unmodifiable(due);
   }
 
   Future<void> markDelivered(String entryId) {
@@ -204,6 +200,47 @@ Future<Database> _acquireOwner(File file) async {
       .normalizePath()
       .toFilePath();
   final ownerPath = '$lockPath.owner';
+  // Mixed-backend interop (#2736 finding 4): the JSONL backend claims the same
+  // store with live owner tokens `<lockBasename>.owner.<port>` beside the lock
+  // file. A sqlite open must refuse when a JSONL owner holds the fence, so the
+  // backends agree on ownership instead of each believing it does.
+  final lockDir0 = File(lockPath).parent;
+  final jsonlTokenPrefix = lockPath + '.owner.';
+  await for (final entity in lockDir0.list()) {
+    if (!entity.path.startsWith(jsonlTokenPrefix)) continue;
+    final port = int.tryParse(entity.path.substring(jsonlTokenPrefix.length));
+    if (port == null) continue;
+    bool live = false;
+    try {
+      final probe = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        port,
+        timeout: const Duration(seconds: 2),
+      );
+      try {
+        final answer = await utf8
+            .decodeStream(probe)
+            .timeout(const Duration(seconds: 2), onTimeout: () => '');
+        live = answer == lockPath;
+      } finally {
+        probe.destroy();
+      }
+    } on SocketException catch (error) {
+      final code = error.osError?.errorCode;
+      live = !(code == 111 || code == 61 || code == 10061);
+    } on Object {
+      live = false;
+    }
+    if (live) {
+      throw AppFailure.storage(
+        message:
+            'SqliteDurableStorage.open refused: the single-owner lock is already held for '
+            '$file --> fix: close the current handle before '
+            'opening another.',
+        code: 'storage.lock_held',
+      );
+    }
+  }
   // The owner-DB open is inside the boundary too: an unwritable store
   // directory makes sqlite3.open fail with a raw SqliteException(14), which
   // must not leak past the facade — the store refuses to open with the same

@@ -114,7 +114,7 @@ dependencies:
   zuraffa_codegen:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen
-      ref: 15639315cfb44a07ad1573ab5ae5ca8bf663ae7f
+      ref: c14edd8f924c018bd19df85d441ea8b9bc45574c
   zuraffa_core: 8.0.0-dev.72
 # The facade targets zuraffa_core 8.0.0-dev.72 (its published core), so the
 # gate resolves zuraffa_codegen 8.0.0-dev.72 against that SAME core. Pinned

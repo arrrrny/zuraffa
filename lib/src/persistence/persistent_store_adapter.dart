@@ -89,7 +89,7 @@ abstract base class PersistentStoreDataSource<
   }) async {
     final pool = computePool;
     if (pool == null) {
-      return _store.decode<T>(_descriptor, raw, mode: ZorphyWireMode.strict);
+      return _decodeStrict<T>(_descriptor, raw);
     }
     final outcome = await pool
         .run<

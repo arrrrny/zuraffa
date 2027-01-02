@@ -202,16 +202,16 @@ abstract class _PersistentStoreState<T extends ZorphyEntityBase<Object?>> {
 
   /// Snapshots the durable rows of every bucket [mutation] touches, keyed
   /// by principal key, so a failed flush can be undone (zuraffa_codegen#2279).
-  Future<Map<String, Map<Object, Map<String, Object?>>>>
+  Future<Map<String, Map<String, Map<String, Object?>>>>
   _snapshotTouchedDurable(ZfaStoreMutation mutation) async {
     final typeNames = <String>{};
     for (final entry in mutation.entries) {
       typeNames.add(entry.typeName);
     }
-    final snapshot = <String, Map<Object, Map<String, Object?>>>{};
+    final snapshot = <String, Map<String, Map<String, Object?>>>{};
     for (final typeName in typeNames) {
       final descriptor = _store.registry.require(typeName);
-      final byKey = <Object, Map<String, Object?>>{};
+      final bySlot = <String, Map<String, Object?>>{};
       for (final raw in await _rows.rows(typeName)) {
         final decoded = await _store.decode<ZorphyEntityBase<Object?>>(
           descriptor,
@@ -220,12 +220,16 @@ abstract class _PersistentStoreState<T extends ZorphyEntityBase<Object?>> {
         );
         switch (decoded) {
           case Ok(:final value):
-            byKey[descriptor.zfaPrincipalKeyOf(value)] = raw;
+            final slot = zfaPrincipalKeyDigest(
+              descriptor,
+              descriptor.zfaPrincipalKeyOf(value),
+            );
+            bySlot[slot] = raw;
           case Err():
             continue;
         }
       }
-      snapshot[typeName] = byKey;
+      snapshot[typeName] = bySlot;
     }
     return snapshot;
   }
@@ -233,13 +237,13 @@ abstract class _PersistentStoreState<T extends ZorphyEntityBase<Object?>> {
   /// Restores every bucket in [snapshot] to its captured durable rows,
   /// undoing the partial writes of a failed flush (zuraffa_codegen#2279).
   Future<void> _restoreDurableSnapshot(
-    Map<String, Map<Object, Map<String, Object?>>> snapshot,
+    Map<String, Map<String, Map<String, Object?>>> snapshot,
   ) async {
     for (final entry in snapshot.entries) {
       final typeName = entry.key;
-      final byKey = entry.value;
+      final bySlot = entry.value;
       final descriptor = _store.registry.require(typeName);
-      final currentKeys = <Object>{};
+      final currentSlots = <String>{};
       for (final raw in await _rows.rows(typeName)) {
         final decoded = await _store.decode<ZorphyEntityBase<Object?>>(
           descriptor,
@@ -247,19 +251,19 @@ abstract class _PersistentStoreState<T extends ZorphyEntityBase<Object?>> {
           mode: ZorphyWireMode.strict,
         );
         if (decoded case Ok(:final value)) {
-          currentKeys.add(descriptor.zfaPrincipalKeyOf(value));
+          currentSlots.add(
+            zfaPrincipalKeyDigest(
+              descriptor,
+              descriptor.zfaPrincipalKeyOf(value),
+            ),
+          );
         }
       }
-      for (final key in currentKeys) {
-        if (!byKey.containsKey(key))
-          await _rows.erase(typeName, zfaPrincipalKeyDigest(descriptor, key));
+      for (final slot in currentSlots) {
+        if (!bySlot.containsKey(slot)) await _rows.erase(typeName, slot);
       }
-      for (final keyed in byKey.entries) {
-        await _rows.put(
-          typeName,
-          zfaPrincipalKeyDigest(descriptor, keyed.key),
-          keyed.value,
-        );
+      for (final keyed in bySlot.entries) {
+        await _rows.put(typeName, keyed.key, keyed.value);
       }
     }
   }

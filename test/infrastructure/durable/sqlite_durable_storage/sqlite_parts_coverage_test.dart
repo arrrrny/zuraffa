@@ -450,11 +450,19 @@ void main() {
         replayPolicy: ZfaReplayPolicy.safe,
       );
 
-      await storage.commit(
-        rec('req1', 'o1', now + 60000, ZfaIdempotencyStatus.inFlight),
+      expect(
+        await storage.tryAcquire(
+          rec('req1', 'o1', now + 60000, ZfaIdempotencyStatus.inFlight),
+          nowMillis: now,
+        ),
+        isTrue,
       );
-      await storage.commit(
-        rec('req2', 'o1', now - 1000, ZfaIdempotencyStatus.inFlight),
+      expect(
+        await storage.tryAcquire(
+          rec('req2', 'o1', now - 1000, ZfaIdempotencyStatus.inFlight),
+          nowMillis: now,
+        ),
+        isTrue,
       );
       expect(await storage.load('req1'), isNotNull);
       expect(await storage.load('missing'), isNull);

@@ -40,7 +40,7 @@ void main() {
       await store.append(committed);
       await store.markCommitted(committed.recordId, commitMetadata: {'k': 'v'});
       // replacement pending upsert for the same id (sequence 2 keeps it live)
-      await store.append(rec(2, 'intent-b', 'id-X', ZfaWalStatus.pending));
+      await store.append(rec(2, 'intent-a', 'id-X', ZfaWalStatus.pending));
       // compact through the OLD commit only, keeping the pending replacement,
       // which forces a retained rewrite that must not emit the stale commit
       // envelope for id-X.
@@ -82,7 +82,7 @@ void main() {
       final committed = rec(1, 'intent-a', 'id-X', ZfaWalStatus.pending);
       await store.append(committed);
       await store.markCommitted(committed.recordId, commitMetadata: {'k': 'v'});
-      await store.append(rec(2, 'intent-b', 'id-X', ZfaWalStatus.pending));
+      await store.append(rec(2, 'intent-a', 'id-X', ZfaWalStatus.pending));
       await store.close();
 
       // Replay the stale log, then force a rewrite.

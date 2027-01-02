@@ -227,7 +227,12 @@ mixin _TaskPart on _JournalWalPart {
       if (isTerminal(existing.status) || existing.ownerId != ownerId) {
         return false;
       }
-      final updated = existing.copyWith(status: status);
+      final updated = existing.copyWith(
+        status: status,
+        updatedAtMillis: isTerminal(status)
+            ? DateTime.now().millisecondsSinceEpoch
+            : existing.updatedAtMillis,
+      );
       await _append('task', 'upsert', taskId, updated.toWire());
       return true;
     });

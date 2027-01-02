@@ -104,10 +104,14 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
         _journal[recordId] = committed;
         return;
       }
+      final metadataSnapshot = Map<String, Object?>.from(commitMetadata);
       await _append('wal', 'commit', recordId, <String, Object?>{
-        'commitMetadata': commitMetadata,
+        'commitMetadata': metadataSnapshot,
       });
-      _commitMetadata[recordId] = commitMetadata;
+      // Snapshot the caller's map before persisting it: the caller's mutable map
+      // must not be retained, or a later compaction would rewrite the commit
+      // envelope from the caller's edits (review finding).
+      _commitMetadata[recordId] = metadataSnapshot;
       _journal[recordId] = committed;
     });
   }
