@@ -41,14 +41,14 @@
 #   1. $ZURAFFA_CI_PACKAGE            — an explicit checkout
 #   2. a sibling `../zuraffa_ci`      — the usual development layout
 #   3. the published package          — `dart pub global activate` once, then
-#      `dart pub global run`. Pin it with $ZURAFFA_CI_VERSION (default ^1.5.7).
+#      `dart pub global run`. Pin it with $ZURAFFA_CI_VERSION (default ^1.5.16).
 #
 # The third path is what makes a fresh clone work: no sibling checkout, no
 # dependency in this repository's pubspec, one activation per machine.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ZURAFFA_CI_VERSION="${ZURAFFA_CI_VERSION:-^1.5.7}"; export ZURAFFA_CI_VERSION
+ZURAFFA_CI_VERSION="${ZURAFFA_CI_VERSION:-^1.5.16}"; export ZURAFFA_CI_VERSION
 
 # 1. explicit checkout, 2. the development sibling.
 PACKAGE_DIR=""
@@ -70,7 +70,7 @@ fi
 
 # 3. the published package. The engine resolution lives in
 # scripts/zci_engine.sh (canonical zuraffa_ci guard, ZURAFFA_CI_VERSION
-# default ^1.5.7): it activates the pin whenever the activated engine
+# default ^1.5.16): it activates the pin whenever the activated engine
 # does not satisfy it -- not only when nothing is installed -- and fails
 # with the remedy instead of running a stranger. Satisfaction is decided
 # by the engine itself (`zci version --satisfies`), so the contract and

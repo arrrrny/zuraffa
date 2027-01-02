@@ -81,9 +81,26 @@ void main() {
 
       final virtual = VirtualClockProvider(0);
 
-      expect(virtual.now(), DateTime.fromMillisecondsSinceEpoch(0));
-      await virtual.sleep(const Duration(days: 1));
-      expect(virtual.now(), DateTime.fromMillisecondsSinceEpoch(0));
+      expect(
+        virtual.now(),
+        DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      );
+      var woke = false;
+      final sleeper = virtual.sleep(const Duration(days: 1)).then((_) {
+        woke = true;
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(woke, isFalse);
+      virtual.advance(const Duration(days: 1));
+      await sleeper;
+      expect(woke, isTrue);
+      expect(
+        virtual.now(),
+        DateTime.fromMillisecondsSinceEpoch(
+          const Duration(days: 1).inMilliseconds,
+          isUtc: true,
+        ),
+      );
     });
 
     test('ProcessIdempotencyOwnerProvider derives a stable owner id', () {

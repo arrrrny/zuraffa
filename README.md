@@ -76,8 +76,8 @@ Add Zuraffa to your project:
 
 ```yaml
 dependencies:
-  zuraffa: ^8.0.0-dev.72
-  zorphy_annotation: ^3.8.0
+  zuraffa: ^8.0.0-dev.81
+  zorphy_annotation: ^5.0.1
 
 dev_dependencies:
   build_runner: ^2.16.1

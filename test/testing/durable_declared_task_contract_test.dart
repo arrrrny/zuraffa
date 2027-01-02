@@ -91,12 +91,11 @@ void main() {
           checkpoint.status == ZfaCheckpointStatus.committed,
     );
 
-    await expectLater(
-      world
-          .runner('owner-a', storageOverride: killed)
-          .runOrResume(world.task(world.input), world.context()),
-      throwsA(isA<StateError>()),
-    );
+    final firstRun = await world
+        .runner('owner-a', storageOverride: killed)
+        .runOrResume(world.task(world.input), world.context());
+    expect(firstRun.isErr, isTrue);
+    expect(firstRun.errorOrNull, isA<UnexpectedFailure>());
     expect(world.memoComputes, 1);
     expect(world.phaseRuns, <String>['fanOut', 'diffAndPatch']);
 
@@ -130,12 +129,11 @@ void main() {
           checkpoint.status == ZfaCheckpointStatus.committed,
     );
 
-    await expectLater(
-      world
-          .runner('owner-a', storageOverride: killed)
-          .runOrResume(world.task(world.input), world.context()),
-      throwsA(isA<StateError>()),
-    );
+    final firstRun = await world
+        .runner('owner-a', storageOverride: killed)
+        .runOrResume(world.task(world.input), world.context());
+    expect(firstRun.isErr, isTrue);
+    expect(firstRun.errorOrNull, isA<UnexpectedFailure>());
     expect(world.publishes, hasLength(1));
 
     world.clock.advance(_World.lease * 2);
@@ -186,12 +184,11 @@ void main() {
             checkpoint.status == ZfaCheckpointStatus.committed,
       );
 
-      await expectLater(
-        world
-            .runner('owner-a', storageOverride: killed)
-            .runOrResume(world.task(world.input), world.context()),
-        throwsA(isA<StateError>()),
-      );
+      final firstRun = await world
+          .runner('owner-a', storageOverride: killed)
+          .runOrResume(world.task(world.input), world.context());
+      expect(firstRun.isErr, isTrue);
+      expect(firstRun.errorOrNull, isA<UnexpectedFailure>());
       expect(world.childRuns, <String>['a', 'b', 'c']);
 
       final parentId = world.task(world.input).taskId;

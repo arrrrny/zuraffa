@@ -72,7 +72,7 @@ Future<void> checkReq02ServiceProviders() async {
     'SystemClockProvider.now() returns a plausible wall-clock reading',
   );
 
-  const virtualClock = VirtualClockProvider(1700000000000);
+  final virtualClock = VirtualClockProvider(1700000000000);
   checkEquals(
     virtualClock.now(),
     DateTime.fromMillisecondsSinceEpoch(1700000000000),
