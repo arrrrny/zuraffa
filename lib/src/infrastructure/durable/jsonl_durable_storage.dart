@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:sqlite3/sqlite3.dart';
 import 'package:zuraffa_core/durable.dart';
 import 'package:zuraffa_core/runtime.dart';
 
@@ -24,7 +25,7 @@ class _JsonlDurableStorageBase with DurableProjectionCore {
 
   bool _lockReleased = false;
 
-  late final ServerSocket _ownerSocket;
+  late final Database _ownerDatabase;
 
   int _inFlight = 0;
 
@@ -87,12 +88,12 @@ final class JsonlDurableStorage extends _JsonlDurableStorageBase
     // closing ANY handle to the file drops it for the whole process. The
     // process-wide arbiter is acquired first, and it is the only thing that may
     // open a lock handle:
-    final ownerSocket = await _acquireOwner(file);
+    final ownerDatabase = await _acquireOwner(file);
     final RandomAccessFile lockHandle;
     try {
       lockHandle = await lockFile.open(mode: FileMode.writeOnly);
     } on Object {
-      await _releaseOwner(lockFile, ownerSocket);
+      await _releaseOwner(lockFile, ownerDatabase);
       rethrow;
     }
     try {
@@ -106,7 +107,7 @@ final class JsonlDurableStorage extends _JsonlDurableStorageBase
       try {
         await lockHandle.close();
       } finally {
-        await _releaseOwner(lockFile, ownerSocket);
+        await _releaseOwner(lockFile, ownerDatabase);
       }
       throw AppFailure.storage(
         message:
@@ -120,7 +121,7 @@ final class JsonlDurableStorage extends _JsonlDurableStorageBase
     storage._file = file;
     storage._lockFile = lockFile;
     storage._lockHandle = lockHandle;
-    storage._ownerSocket = ownerSocket;
+    storage._ownerDatabase = ownerDatabase;
     try {
       await storage._replay();
     } on Object {
@@ -130,7 +131,7 @@ final class JsonlDurableStorage extends _JsonlDurableStorageBase
       try {
         await lockHandle.close();
       } finally {
-        await _releaseOwner(lockFile, ownerSocket);
+        await _releaseOwner(lockFile, ownerDatabase);
       }
       rethrow;
     }
@@ -162,13 +163,15 @@ final class JsonlDurableStorage extends _JsonlDurableStorageBase
       // Closing the handle releases the lock even when unlock fails.
     } finally {
       // The arbiter is released even when a close throws: closed is already
-      // true, so an orphaned socket would answer storage.lock_held to every
-      // later open of this store for the rest of the process.
+      // true, so an orphaned owner database would answer storage.lock_held to
+      // every later open of this store for the rest of the process.
       try {
         await _lockHandle.close();
       } finally {
         _lockReleased = true;
-        await _releaseOwner(_lockFile, _ownerSocket);
+        // The fence is the side-owner database both backends share (#2756), so
+        // the JSONL close releases it with the same ROLLBACK+close as SQLite.
+        await _releaseOwner(_lockFile, _ownerDatabase);
       }
     }
   }
@@ -181,7 +184,7 @@ final class JsonlDurableStorage extends _JsonlDurableStorageBase
   @override
   Future<void> fsync() {
     return serialized(() async {
-      final handle = await _file.open();
+      final handle = await _file.open(mode: FileMode.writeOnlyAppend);
       try {
         await handle.flush();
       } finally {

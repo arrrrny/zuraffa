@@ -89,7 +89,7 @@ abstract base class PersistentStoreDataSource<
   }) async {
     final pool = computePool;
     if (pool == null) {
-      return _decodeStrict<T>(_descriptor, raw);
+      return _store.decode<T>(_descriptor, raw, mode: ZorphyWireMode.strict);
     }
     final outcome = await pool
         .run<
@@ -277,8 +277,10 @@ abstract base class PersistentStoreDataSource<
   Future<Result<bool, AppFailure>> delete(Object key) async {
     try {
       return await _serialized(key, () async {
-        final keyDigest = zfaPrincipalKeyDigest(_descriptor, key);
-        await _rows.erase(_descriptor.typeName, keyDigest);
+        final storageKey = zfaCanonicalKeyText(
+          zfaEncodePrincipalKey(_descriptor, key),
+        );
+        await _rows.erase(_descriptor.typeName, storageKey);
         final removed = _store.delete<T>(_descriptor, key);
         _notify();
         return Result<bool, AppFailure>.ok(removed);
@@ -328,17 +330,24 @@ abstract base class PersistentStoreDataSource<
             try {
               await _flush(value);
             } on Object catch (error, stackTrace) {
-              // Restore the pre-batch durable rows, then reconcile every
-              // touched bucket from them, so neither the flushed prefix nor
-              // the un-flushed sibling entries survive in the mirror or on
-              // disk. Reconciliation reports its own outcome: emit the normal
-              // snapshot only when the mirror was actually restored, so a
-              // failed reconciliation never publishes the unreconciled batch
-              // as committed (zuraffa_codegen#1912, #2279).
-              await _restoreDurableSnapshot(snapshot);
-              if (await _reconcileMirrorToDurable(touchedTypeNames)) {
-                _notify();
+              // Restore the pre-batch durable rows, then reconcile the MIRROR
+              // to the pre-batch snapshot — not to the durable — so neither
+              // the flushed prefix nor the un-flushed sibling entries survive
+              // in the mirror. The reconcile is NOT skipped when the durable
+              // restore fails (zuraffa_codegen#2756 finding 9): when the
+              // restore succeeded the durable equals the snapshot, so the
+              // durable reconcile is used; when it failed the unrestored
+              // durable still holds the flushed prefix, and reconciling the
+              // mirror to it would re-promote the rejected batch (#2713), so
+              // the snapshot reconcile is used instead. The batch still
+              // answers its error (zuraffa_codegen#1912, #2279, #2713).
+              final restored = await _restoreDurableSnapshot(snapshot);
+              if (restored) {
+                await _reconcileMirrorToDurable(touchedTypeNames);
+              } else {
+                await _reconcileMirrorToSnapshot(snapshot, touchedTypeNames);
               }
+              _notify();
               return Result<ZfaStoreMutation, AppFailure>.err(
                 AppFailure.storage(
                   message:

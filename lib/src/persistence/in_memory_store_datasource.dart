@@ -71,7 +71,7 @@ final class InMemoryStoreDataSource<T extends ZorphyEntityBase<Object?>>
   }) async {
     final pool = computePool;
     if (pool == null) {
-      return _decodeStrict<T>(_descriptor, raw);
+      return _store.decode<T>(_descriptor, raw, mode: ZorphyWireMode.strict);
     }
     final outcome = await pool
         .run<

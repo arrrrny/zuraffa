@@ -104,14 +104,15 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
         _journal[recordId] = committed;
         return;
       }
-      final metadataSnapshot = Map<String, Object?>.from(commitMetadata);
       await _append('wal', 'commit', recordId, <String, Object?>{
-        'commitMetadata': metadataSnapshot,
+        'commitMetadata': commitMetadata,
       });
-      // Snapshot the caller's map before persisting it: the caller's mutable map
-      // must not be retained, or a later compaction would rewrite the commit
-      // envelope from the caller's edits (review finding).
-      _commitMetadata[recordId] = metadataSnapshot;
+      // Deep-copy before caching (review finding #2756 F4): Map.from would only
+      // copy the outer map, leaving nested mutable objects shared with the caller's
+      // map, so a later caller edit or compaction would rewrite the commit envelope
+      // from aliased state. json round-trip deep-copies the JSON-compatible metadata.
+      _commitMetadata[recordId] =
+          jsonDecode(jsonEncode(commitMetadata)) as Map<String, Object?>;
       _journal[recordId] = committed;
     });
   }

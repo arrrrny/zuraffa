@@ -397,28 +397,6 @@ final class FileWalRows implements PersistentStoreRows {
     if (key is DateTime) {
       return jsonEncode(key.toIso8601String());
     }
-    try {
-      final json = (key as dynamic).toJson();
-      if (json is Map) {
-        final entries = <MapEntry<String, String>>[
-          for (final entry in json.entries)
-            MapEntry<String, String>(
-              jsonEncode(entry.key.toString()),
-              _canonicalKeySlot(entry.value),
-            ),
-        ]..sort((a, b) => a.key.compareTo(b.key));
-        final parts = <String>[];
-        for (final entry in entries) {
-          parts.add(entry.key + ":" + entry.value);
-        }
-        return "{" + parts.join(",") + "}";
-      }
-      if (json is List) {
-        return "[" + json.map(_canonicalKeySlot).join(",") + "]";
-      }
-    } on Object {
-      // Not a toJson object: fall through to jsonEncode.
-    }
     return jsonEncode(key);
   }
 
@@ -503,7 +481,6 @@ final class FileWalRows implements PersistentStoreRows {
       var end = await reader.length();
       final pending = <int>[];
       var pendingLow = -1;
-      var firstVisit = true;
       bool visitLine(List<int> bytes, int offset) {
         String line;
         bool validUtf8;
@@ -513,27 +490,6 @@ final class FileWalRows implements PersistentStoreRows {
         } on FormatException {
           line = utf8.decode(bytes.reversed.toList(), allowMalformed: true);
           validUtf8 = false;
-        }
-        if (line.isNotEmpty && line.codeUnitAt(line.length - 1) == 0x0D) {
-          line = line.substring(0, line.length - 1);
-        }
-        if (line.isEmpty) return false;
-        if (firstVisit) {
-          firstVisit = false;
-          var complete = false;
-          if (validUtf8) {
-            try {
-              final rec = jsonDecode(line);
-              complete =
-                  rec is Map &&
-                  rec.containsKey("key") &&
-                  (rec["row"] is Map ||
-                      (rec["erased"] == true && !rec.containsKey("row")));
-            } on FormatException {
-              complete = false;
-            }
-          }
-          if (!complete) return false;
         }
         return visit(line, offset, validUtf8);
       }
@@ -555,30 +511,7 @@ final class FileWalRows implements PersistentStoreRows {
         }
         end = start;
       }
-      if (pending.isNotEmpty) {
-        final raw = utf8.decode(
-          pending.reversed.toList(),
-          allowMalformed: false,
-        );
-        final stripped = raw.endsWith("\r")
-            ? raw.substring(0, raw.length - 1)
-            : raw;
-        var complete = false;
-        if (stripped.isNotEmpty) {
-          try {
-            final rec = jsonDecode(stripped);
-            complete =
-                rec is Map &&
-                rec.containsKey("key") &&
-                (rec["row"] is Map ||
-                    (rec["erased"] == true && !rec.containsKey("row")));
-          } on FormatException {
-            complete = false;
-          }
-        }
-        if (complete) visit(stripped, pendingLow, true);
-        // invalid unterminated final: skip so _append repairs (#403)
-      }
+      if (pending.isNotEmpty) visitLine(pending, pendingLow);
     } finally {
       await reader.close();
     }

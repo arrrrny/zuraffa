@@ -81,7 +81,7 @@ final class MapI18nProvider implements I18nService {
   String _interpolate(String template, Map<String, Object?>? params) {
     final resolved = params ?? const <String, Object?>{};
     return template.replaceAllMapped(
-      RegExp(r'\{([^}]+)\}'),
+      RegExp(r'\{([^{}]+)\}'),
       (m) => resolved.containsKey(m[1]) ? '${resolved[m[1]]}' : m[0]!,
     );
   }

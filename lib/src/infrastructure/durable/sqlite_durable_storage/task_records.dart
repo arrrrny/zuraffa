@@ -227,12 +227,7 @@ mixin _TaskPart on _JournalWalPart {
       if (isTerminal(existing.status) || existing.ownerId != ownerId) {
         return false;
       }
-      final updated = existing.copyWith(
-        status: status,
-        updatedAtMillis: isTerminal(status)
-            ? DateTime.now().millisecondsSinceEpoch
-            : existing.updatedAtMillis,
-      );
+      final updated = existing.copyWith(status: status);
       await _append('task', 'upsert', taskId, updated.toWire());
       return true;
     });
@@ -430,18 +425,18 @@ mixin _TaskPart on _JournalWalPart {
         if (existing.status == ZfaTaskStatus.completed) {
           return false;
         }
-        // A non-due waiting task that is still actively leased (not reclaimable by
-        // an expired lease or a recovery park) is not acquireable: stealing it early
-        // would run the task before its retry schedule allows. A reclaimable parked
-        // task (expired lease) IS acquirable, so the non-due check is gated on it not
-        // being reclaimable (issue #680; the parked-due conformance case).
+        // A non-due waiting task is not acquireable before its retry schedule allows:
+        // stealing it early would run the task before its next attempt is due, and a
+        // lease-released (parked) record is still non-due, so the non-due check does
+        // not gate on lease expiry (issue #680). A DUE task with an expired lease is
+        // reclaimable and stays acquirable. A recovery park (compensationFailed) is
+        // the reclaimable recovery case and is not refused here.
         final sameOwner = existing.ownerId == record.ownerId;
         final leaseExpired = existing.leaseExpiresAtMillis <= nowMillis;
         final parkedForRecovery =
             existing.status == ZfaTaskStatus.compensationFailed;
         if (existing.status == ZfaTaskStatus.waiting &&
             (existing.nextAttemptAtMillis ?? 0) > nowMillis &&
-            !leaseExpired &&
             !parkedForRecovery) {
           return false;
         }

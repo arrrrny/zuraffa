@@ -333,16 +333,16 @@ final class ZuraffaBootstrap {
         // let the caller retry the container.
         Error.throwWithStackTrace(containerError, containerStack!);
       }
+      await _closeStorage();
+      final closeStorageOverride = _closeStorageOverride;
+      if (closeStorageOverride != null) {
+        await closeStorageOverride();
+      }
       try {
         ownedStore?.dispose();
       } on Object {
         // Isolated: a store that fails to dispose must not skip the
         // storage lock release.
-      }
-      await _closeStorage();
-      final closeStorageOverride = _closeStorageOverride;
-      if (closeStorageOverride != null) {
-        await closeStorageOverride();
       }
     } on Object catch (error, stackTrace) {
       // issue #2227: a failed shutdown clears the memo so a retry can
