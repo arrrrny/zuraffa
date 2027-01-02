@@ -111,7 +111,7 @@
 # 8.0.0-dev.75 emits the zuraffa_core 8.0.0-dev.75 surface, and the facade
 # is re-emitted against zuraffa_core 8.0.0-dev.75 (dev.74/dev.76 collide on
 # pub.dev with the hidden `zorphy_annotation.Field` import; dev.75 is clean
-# on the fleet registry pub.zuzu.dev). `verify --strict` is byte-identical
+# on pub.dev (arrrrny/zuraffa_codegen#2749)). `verify --strict` is byte-identical
 # against the re-emitted tree.
 name: zfa_self_host_gate
 publish_to: none
@@ -122,14 +122,11 @@ dependencies:
   # release line for this facade. dev.74, dev.76 and every pub.dev release
   # through dev.79 fail to compile against the issue's exact
   # `zorphy_annotation.Field` import collision (duplicate `Field` import),
-  # so the gate is git-pinned to the `v8.0.0-dev.75` tag — the same clean
-  # emitter, resolved from GitHub so CI needs no fleet registry. The facade
-  # is re-emitted against dev.75 and byte-locked by `zfa self-host verify
-  # --strict`. EXACT, never a caret.
-  zuraffa_codegen:
-    git:
-      url: https://github.com/arrrrny/zuraffa_codegen
-      ref: v8.0.0-dev.75
+  # so the gate pins the hosted `8.0.0-dev.75` (published to pub.dev by
+  # arrrrny/zuraffa_codegen#2749; the fleet registry copy is not needed). The
+  # facade is re-emitted against dev.75 and byte-locked by `zfa self-host
+  # verify --strict`. EXACT, never a caret.
+  zuraffa_codegen: 8.0.0-dev.75
   zuraffa_core: 8.0.0-dev.75
 # The facade targets zuraffa_core 8.0.0-dev.75 (its published core), so the
 # gate resolves zuraffa_codegen 8.0.0-dev.75 against that SAME core. Pinned
