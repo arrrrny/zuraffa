@@ -69,14 +69,24 @@ void main() {
       expect(storage.queuedFaults(ZfaTaskStorageOp.upsertTask), 1);
       expect(storage.calls, <ZfaTaskStorageOp>[ZfaTaskStorageOp.upsertTask]);
 
+      // Fire ONE queued failure before resetting so [faultLog] is populated:
+      // a reset that failed to clear the log would otherwise be invisible,
+      // because the log is still empty when the reset is asserted.
+      await expectLater(storage.loadTask('task-1'), throwsA(same(_boom)));
+      expect(storage.faultLog, <String>['loadTask:fail']);
+      // One of the three armed loadTask faults fired and was consumed; the
+      // other two (and the upsertTask fault) stay queued.
+      expect(storage.queuedFaults(ZfaTaskStorageOp.loadTask), 2);
+      expect(storage.queuedFaults(ZfaTaskStorageOp.upsertTask), 1);
+
       storage.resetFaults();
 
+      // The queue cleared: the armed faults are gone, so a later load cannot
+      // fire a stale one.
       expect(storage.queuedFaults(ZfaTaskStorageOp.loadTask), 0);
       expect(storage.queuedFaults(ZfaTaskStorageOp.upsertTask), 0);
-      // Counters reset: the armed faults are gone (a clean load passes
-      // through) and the call/faultLog counters were cleared, so only the
-      // fresh call shows and nothing stale fires or is logged after the
-      // reset.
+      // Both histories cleared: the counters were reset, so only the fresh
+      // call shows and nothing stale fires or is logged after the reset.
       final record = await storage.loadTask('task-1');
       expect(record, isNotNull);
       expect(storage.calls, <ZfaTaskStorageOp>[ZfaTaskStorageOp.loadTask]);
