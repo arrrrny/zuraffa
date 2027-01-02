@@ -501,6 +501,10 @@ final class FileWalRows implements PersistentStoreRows {
           line = utf8.decode(bytes.reversed.toList(), allowMalformed: true);
           validUtf8 = false;
         }
+        if (line.isNotEmpty && line.codeUnitAt(line.length - 1) == 0x0D) {
+          line = line.substring(0, line.length - 1);
+        }
+        if (line.isEmpty) return false;
         return visit(line, offset, validUtf8);
       }
 
@@ -521,7 +525,33 @@ final class FileWalRows implements PersistentStoreRows {
         }
         end = start;
       }
-      if (pending.isNotEmpty) visitLine(pending, pendingLow);
+      if (pending.isNotEmpty) {
+        String raw;
+        try {
+          raw = utf8.decode(pending.reversed.toList(), allowMalformed: false);
+        } on FormatException {
+          // torn multibyte tail: skip so _append repairs
+          raw = '';
+        }
+        final stripped = raw.endsWith("\r")
+            ? raw.substring(0, raw.length - 1)
+            : raw;
+        var complete = false;
+        if (stripped.isNotEmpty) {
+          try {
+            final rec = jsonDecode(stripped);
+            complete =
+                rec is Map &&
+                rec.containsKey("key") &&
+                (rec["row"] is Map ||
+                    (rec["erased"] == true && !rec.containsKey("row")));
+          } on FormatException {
+            complete = false;
+          }
+        }
+        if (complete) visit(stripped, pendingLow, true);
+        // invalid unterminated final: skip so _append repairs
+      }
     } finally {
       await reader.close();
     }

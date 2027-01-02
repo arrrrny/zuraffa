@@ -123,14 +123,16 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
 
   Future<void> compactThrough(int sequenceNumber) {
     return serialized(() async {
-      // Compaction is inclusive through [sequenceNumber] for EVERY record at or
-      // below it, pending included: the shared contract (zuraffa_core's journal
-      // conformance suite, and the SQLite backend which deletes rows without a
-      // status filter) drops all of them. A pending record below the compact point
-      // is superseded by the same id's later commit or is dead, and keeping it would
-      // diverge the JSONL log from the SQL store on the same contract.
+      // Compaction is inclusive through [sequenceNumber] for COMMITTED records but
+      // RETAINS pending ones — dropping a pending record at/below the boundary would
+      // lose an in-flight intent (#2679). Mirrors the zuraffa_core 8.0.0-dev.80
+      // compactThrough and the retain-pending emitter contract.
       final doomed = _journal.values
-          .where((r) => r.sequence <= sequenceNumber)
+          .where(
+            (r) =>
+                r.sequence <= sequenceNumber &&
+                r.status != ZfaWalStatus.pending,
+          )
           .map((r) => r.recordId)
           .toList();
       final removed = <String, ZfaWalRecord>{};
