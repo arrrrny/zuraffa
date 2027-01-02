@@ -8,9 +8,10 @@ import 'example_harness.dart';
 /// A controllable [ClockService] for the scheduler check: [sleep] parks until
 /// [advance] moves simulated time past the sleep's due instant, so a scheduled
 /// callback can be shown pending before its deadline and fired only after the
-/// clock advances to it. A fixed clock (e.g. [VirtualClockProvider]) completes
-/// [sleep] immediately, which fires callbacks early and lets a count pass
-/// without ever measuring the wait.
+/// clock advances to it. [VirtualClockProvider] is likewise advance-driven
+/// (its [sleep] waits for [VirtualClockProvider.advance] rather than completing
+/// immediately); [ManualClock] is used here to inspect pending sleeps and to
+/// prove a callback stays pending until the clock reaches its deadline.
 class _ManualClock implements ClockService {
   _ManualClock(this._nowMillis);
 
@@ -72,15 +73,16 @@ Future<void> checkReq02ServiceProviders() async {
     'SystemClockProvider.now() returns a plausible wall-clock reading',
   );
 
-  const virtualClock = VirtualClockProvider(1700000000000);
+  final virtualClock = VirtualClockProvider(1700000000000);
   checkEquals(
     virtualClock.now(),
-    DateTime.fromMillisecondsSinceEpoch(1700000000000),
+    DateTime.fromMillisecondsSinceEpoch(1700000000000, isUtc: true),
     'VirtualClockProvider.now()',
   );
-  // The scheduler needs a CONTROLLABLE clock: VirtualClockProvider is fixed
-  // (sleep completes immediately), which fires scheduled callbacks early and
-  // lets the count pass without ever measuring the wait.
+  // The scheduler needs a CONTROLLABLE clock: VirtualClockProvider is
+  // advance-driven (sleep waits for advance() rather than completing
+  // immediately), so _ManualClock is used here to inspect pending sleeps and
+  // to prove a callback stays pending until the clock reaches its deadline.
   final schedClock = _ManualClock(1700000000000);
   final scheduler = ClockSchedulerProvider(schedClock);
   var fired = 0;
