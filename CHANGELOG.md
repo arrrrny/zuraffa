@@ -1,3 +1,8 @@
+## [8.0.0-dev.82] - 2027-01-02
+
+### Change
+- Lockstep release 8.0.0-dev.82: re-emit verbatim from hosted `zuraffa_codegen 8.0.0-dev.82` against `zuraffa_core 8.0.0-dev.82` (`zorphy_annotation ^5.0.1`, `zuraffa_core >=8.0.0-dev.82 <9.0.0`, `zuraffa_ci ^1.5.16`).
+
 ## [8.0.0-dev.81] - 2027-01-02
 
 ### Change
