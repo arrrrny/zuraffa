@@ -108,7 +108,7 @@ jobs:
         # facade, and `zuraffa_flutter` has its own checkout.
         run: |
           set -euo pipefail
-          (cd tool/zfa_self_host_gate && PUB_HOSTED_URL=https://pub.zuzu.dev PUB_ZUZU_TOKEN="${{ secrets.PUB_ZUZU_TOKEN }}" dart pub get)
+          (cd tool/zfa_self_host_gate && dart pub get)
           ZFA_SCRIPT="$(python3 -c 'import json,urllib.parse;pc=json.load(open("tool/zfa_self_host_gate/.dart_tool/package_config.json"));r=[p for p in pc["packages"] if p["name"]=="zuraffa_codegen"][0]["rootUri"];print(urllib.parse.urlparse(r).path+"/bin/zfa.dart")')"
           core_version=$(awk '/^  zuraffa_core:/{found=1} found&&/version:/{gsub(/"/,"",$2); print $2; exit}' pubspec.lock)
           core_barrel="$HOME/.pub-cache/hosted/pub.dev/zuraffa_core-$core_version/lib/zuraffa_core.dart"
@@ -144,7 +144,7 @@ jobs:
         # crash that still prints a verdict cannot pass as green.
         run: |
           set -euo pipefail
-          (cd tool/zfa_self_host_gate && PUB_HOSTED_URL=https://pub.zuzu.dev PUB_ZUZU_TOKEN="${{ secrets.PUB_ZUZU_TOKEN }}" dart pub get)
+          (cd tool/zfa_self_host_gate && dart pub get)
           ZFA_SCRIPT="$(python3 -c 'import json,urllib.parse;pc=json.load(open("tool/zfa_self_host_gate/.dart_tool/package_config.json"));r=[p for p in pc["packages"] if p["name"]=="zuraffa_codegen"][0]["rootUri"];print(urllib.parse.urlparse(r).path+"/bin/zfa.dart")')"
           report="$(dart run --packages=tool/zfa_self_host_gate/.dart_tool/package_config.json "$ZFA_SCRIPT" proof check --json)" || { printf '%s\n' "$report"; exit 1; }
           printf '%s\n' "$report"
@@ -189,7 +189,7 @@ jobs:
         # back to HEAD would audit an empty range and pass by accident.
         run: |
           set -euo pipefail
-          (cd tool/zfa_self_host_gate && PUB_HOSTED_URL=https://pub.zuzu.dev PUB_ZUZU_TOKEN="${{ secrets.PUB_ZUZU_TOKEN }}" dart pub get)
+          (cd tool/zfa_self_host_gate && dart pub get)
           ZFA_SCRIPT="$(python3 -c 'import json,urllib.parse;pc=json.load(open("tool/zfa_self_host_gate/.dart_tool/package_config.json"));r=[p for p in pc["packages"] if p["name"]=="zuraffa_codegen"][0]["rootUri"];print(urllib.parse.urlparse(r).path+"/bin/zfa.dart")')"
           target="origin/${GITHUB_BASE_REF:-master}"
           if [ -n "${GITHUB_BASE_REF:-}" ]; then

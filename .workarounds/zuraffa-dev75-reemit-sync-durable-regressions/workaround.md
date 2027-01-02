@@ -13,28 +13,37 @@ Re-emitting the zuraffa facade on zuraffa_core 8.0.0-dev.75 regenerates 60
 lib/ files. Several regenerated sync/durable behaviors now fail hand-written
 contract tests that passed on the dev.72 baseline. These are behavioral
 regressions/changes in the dev.75 emit, not test staleness — the assertions
-encode real contracts. The facade bump is required by
-`test/release/dependency_floor_test.dart` (facade must resolve to
-zuraffa_core >= 8.0.0-dev.75), so these cannot be avoided by not bumping.
+encode real contracts. Note: there is no `test/release/dependency_floor_test.dart`
+requiring a dev.75 minimum — the committed constraint (`pubspec.yaml:13`,
+`zuraffa_core: '>=8.0.0-dev.72 <9.0.0'`) permits dev.72, and
+`test/release/emitted_core_pin_test.dart:102-119` only checks that the constraint
+floor equals the locked core (dev.72). The dev.75 bump is a deliberate future
+step (blocked by #2715 until the dev.75 durable-task regressions are fixed), not
+something a floor test forces.
 
 ## What (skipped tests)
 
-- `test/sync/in_memory_sync_transport_test.dart` — "a seed lands in the history
-  so a delta from v0 sees it": after `seed()`, `remotePatches(cursor:'v0')`
-  returns `Err` instead of `Ok`.
-- `test/repository/store_bound_repository_proof_test.dart` — the
-  `ZfaStoreAdapter conformance` group (batch sub-case: core conformance
-  `singleWhere` sees an empty mutation set) and "the mirror reconciles to
-  durable and the batch answers the error" (after a flush-failure the mirror
-  is empty instead of reconciling to durable).
-- `test/testing/durable_owner_arbiter_test.dart` — "an abruptly closed probe
-  never surfaces an unhandled socket error" and "equal token timestamps back
-  the claimant off": the re-emit replaced the sqlite arbiter's socket-probe
-  mechanism (`_ownerSocket`, port-in-token) with a database fence
-  (`_ownerDatabase` via `DurableProjectionCore`/`durable_shared.dart`), so the
-  socket-probe-based tests no longer apply.
+On the current dev.72 tree this PR does not re-emit to dev.75, so there are NO
+inline `WORKAROUND(...)` markers in `test/` and none of these tests are skipped —
+they are active and pass on dev.72:
 
-Each skipped test carries an inline `WORKAROUND(...)` marker naming this issue.
+- `test/sync/in_memory_sync_transport_test.dart` — "a seed lands in the history
+  so a delta from v0 sees it" (line 159) is ACTIVE. The reported dev.75
+  `remotePatches(cursor:'v0')` returning `Err` instead of `Ok` is zuerg #2734
+  behavior, not current.
+- `test/repository/store_bound_repository_proof_test.dart` — the
+  `ZfaStoreAdapter conformance` group (line 327) and "the mirror reconciles to
+  durable and the batch answers the error" are ACTIVE. The empty-mutation-set
+  and empty-mirror behaviors are the reported dev.75 emit differences (#2734),
+  not current.
+- `test/testing/durable_owner_arbiter_test.dart` — "an abruptly closed probe
+  never surfaces an unhandled socket error" (line 80) and "equal token timestamps
+  back the claimant off" (line 110) are ACTIVE. The socket-probe→database-fence
+  change is the reported dev.75 re-emit difference, not current.
+
+Each of these would carry an inline `WORKAROUND(...)` marker naming #2734 only if
+and when the facade actually re-emits on dev.75. On the current dev.72 tree they
+are unskipped.
 
 ## Proper implementation plan
 
