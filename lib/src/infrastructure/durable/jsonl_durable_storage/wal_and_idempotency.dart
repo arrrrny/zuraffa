@@ -131,11 +131,7 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
       // is superseded by the same id's later commit or is dead, and keeping it would
       // diverge the JSONL log from the SQL store on the same contract.
       final doomed = _journal.values
-          .where(
-            (r) =>
-                r.sequence <= sequenceNumber &&
-                r.status != ZfaWalStatus.pending,
-          )
+          .where((r) => r.sequence <= sequenceNumber)
           .map((r) => r.recordId)
           .toList();
       final removed = <String, ZfaWalRecord>{};
@@ -310,9 +306,6 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
       for (final e in _idempotency.entries) {
         lines.add(_encodeEnvelope('idem', 'upsert', e.key, e.value.toWire()));
       }
-      // Prune metadata for records compaction removed, so a reused id can never
-      // be re-emitted with a stale commit envelope (#2093).
-      _commitMetadata.removeWhere((key, _) => !_journal.containsKey(key));
       for (final e in _journal.entries) {
         lines.add(_encodeEnvelope('wal', 'upsert', e.key, e.value.toWire()));
         final metadata = _commitMetadata[e.key];

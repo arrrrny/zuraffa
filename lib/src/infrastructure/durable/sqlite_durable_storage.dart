@@ -25,32 +25,7 @@ class _SqliteDurableStorageBase with DurableProjectionCore {
 
   late final bool _ownsDatabase;
 
-<<<<<<< HEAD
-  bool _closed = false;
-
-  Future<void> _writeTail = Future<void>.value();
-
-  late final ServerSocket _ownerSocket;
-
-  final Map<String, ZfaTaskRecord> _tasks = <String, ZfaTaskRecord>{};
-
-  final Map<String, ZfaTaskCheckpoint> _checkpoints =
-      <String, ZfaTaskCheckpoint>{};
-
-  final Map<String, ZfaIdempotencyRecord> _idempotency =
-      <String, ZfaIdempotencyRecord>{};
-
-  final Map<String, ZfaWalRecord> _journal = <String, ZfaWalRecord>{};
-
-  final Map<String, ZfaOutboxEntry> _outbox = <String, ZfaOutboxEntry>{};
-
-  final Set<String> _delivered = <String>{};
-
-  final Map<String, Map<String, String>> _entryIdByKey =
-      <String, Map<String, String>>{};
-=======
   late final Database _ownerDatabase;
->>>>>>> d1f50d42d (fix(reemit): correct in_memory_sync_transport _baseVersion over-rejection (zuaffa#2740))
 
   String? _cursor;
 
@@ -240,11 +215,7 @@ final class SqliteDurableStorage extends _SqliteDurableStorageBase
         try {
           await _lockHandle.close();
         } finally {
-<<<<<<< HEAD
-          await _releaseOwner(_lockFile, _ownerSocket);
-=======
           await _releaseOwner(_lockFile, _ownerDatabase);
->>>>>>> d1f50d42d (fix(reemit): correct in_memory_sync_transport _baseVersion over-rejection (zuaffa#2740))
         }
       }
     }

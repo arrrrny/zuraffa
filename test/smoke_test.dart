@@ -50,17 +50,16 @@ void main() {
     final clock = ZfaVirtualClock(0);
     final taskId = _task(executed: executed, compensated: compensated).taskId;
 
-    await expectLater(
-      ZfaTaskRunner(
-        storage: storage,
-        registry: registry,
-        ownerId: 'lane-a',
-      ).runOrResume(
-        _task(executed: executed, compensated: compensated),
-        ZfaContext.root(clock: clock),
-      ),
-      throwsA(isA<StateError>()),
-    );
+    final firstRun =
+        await ZfaTaskRunner(
+          storage: storage,
+          registry: registry,
+          ownerId: 'lane-a',
+        ).runOrResume(
+          _task(executed: executed, compensated: compensated),
+          ZfaContext.root(clock: clock),
+        );
+    expect(firstRun.isErr, isTrue);
 
     // The kill left the journal intact: `reserve` committed, `commit` never ran.
     expect((await storage.loadTask(taskId))!.status, ZfaTaskStatus.running);
