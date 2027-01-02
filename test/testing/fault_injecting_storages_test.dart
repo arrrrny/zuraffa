@@ -233,6 +233,46 @@ void main() {
       expect(reached, isTrue);
     });
 
+    test(
+      'resetFaults clears queued faults, the call log and the fault log',
+      () async {
+        storage.fail(ZfaTaskStorageOp.loadTask, failure: _boom);
+        storage.fail(
+          ZfaTaskStorageOp.recordAttempt,
+          failure: _boom,
+        ); // still queued
+        await expectLater(
+          storage.loadTask('task-1'),
+          throwsA(isA<AppFailure>()),
+        );
+        expect(storage.calls, isNotEmpty);
+        expect(storage.faultLog, isNotEmpty);
+        expect(
+          storage.queuedFaults(ZfaTaskStorageOp.recordAttempt),
+          1,
+          reason: 'the second failure is still queued',
+        );
+
+        storage.resetFaults();
+
+        expect(
+          storage.calls,
+          isEmpty,
+          reason: 'resetFaults clears the recorded calls',
+        );
+        expect(
+          storage.faultLog,
+          isEmpty,
+          reason: 'resetFaults clears the fault log',
+        );
+        expect(
+          storage.queuedFaults(ZfaTaskStorageOp.recordAttempt),
+          0,
+          reason: 'resetFaults clears the queued faults',
+        );
+      },
+    );
+
     test('a non-positive count is an argument error, not a silent no-op', () {
       expect(
         () => storage.fail(ZfaTaskStorageOp.loadTask, times: 0, failure: _boom),
@@ -392,6 +432,43 @@ void main() {
       expect(reached, isTrue);
     });
 
+    test(
+      'resetFaults clears queued faults, the call log and the fault log',
+      () async {
+        storage.fail(ZfaIdempotencyStorageOp.load, failure: _boom);
+        storage.fail(
+          ZfaIdempotencyStorageOp.commit,
+          failure: _boom,
+        ); // still queued
+        await expectLater(storage.load('req-1'), throwsA(isA<AppFailure>()));
+        expect(storage.calls, isNotEmpty);
+        expect(storage.faultLog, isNotEmpty);
+        expect(
+          storage.queuedFaults(ZfaIdempotencyStorageOp.commit),
+          1,
+          reason: 'the second failure is still queued',
+        );
+
+        storage.resetFaults();
+
+        expect(
+          storage.calls,
+          isEmpty,
+          reason: 'resetFaults clears the recorded calls',
+        );
+        expect(
+          storage.faultLog,
+          isEmpty,
+          reason: 'resetFaults clears the fault log',
+        );
+        expect(
+          storage.queuedFaults(ZfaIdempotencyStorageOp.commit),
+          0,
+          reason: 'resetFaults clears the queued faults',
+        );
+      },
+    );
+
     test('a non-positive count is an argument error', () {
       expect(
         () => storage.fail(
@@ -522,6 +599,43 @@ void main() {
       signal.complete();
       await pending;
     });
+
+    test(
+      'resetFaults clears queued faults, the call log and the fault log',
+      () async {
+        storage.fail(ZfaJournalStorageOp.readAll, failure: _boom);
+        storage.fail(
+          ZfaJournalStorageOp.append,
+          failure: _boom,
+        ); // still queued
+        await expectLater(storage.readAll(), throwsA(isA<AppFailure>()));
+        expect(storage.calls, isNotEmpty);
+        expect(storage.faultLog, isNotEmpty);
+        expect(
+          storage.queuedFaults(ZfaJournalStorageOp.append),
+          1,
+          reason: 'the second failure is still queued',
+        );
+
+        storage.resetFaults();
+
+        expect(
+          storage.calls,
+          isEmpty,
+          reason: 'resetFaults clears the recorded calls',
+        );
+        expect(
+          storage.faultLog,
+          isEmpty,
+          reason: 'resetFaults clears the fault log',
+        );
+        expect(
+          storage.queuedFaults(ZfaJournalStorageOp.append),
+          0,
+          reason: 'resetFaults clears the queued faults',
+        );
+      },
+    );
 
     test('a non-positive count is an argument error', () {
       expect(
@@ -691,6 +805,43 @@ void main() {
       signal.complete();
       await pending;
     });
+
+    test(
+      'resetFaults clears queued faults, the call log and the fault log',
+      () async {
+        storage.fail(ZfaOutboxStorageOp.readPending, failure: _boom);
+        storage.fail(
+          ZfaOutboxStorageOp.enqueue,
+          failure: _boom,
+        ); // still queued
+        await expectLater(storage.readPending(), throwsA(isA<AppFailure>()));
+        expect(storage.calls, isNotEmpty);
+        expect(storage.faultLog, isNotEmpty);
+        expect(
+          storage.queuedFaults(ZfaOutboxStorageOp.enqueue),
+          1,
+          reason: 'the second failure is still queued',
+        );
+
+        storage.resetFaults();
+
+        expect(
+          storage.calls,
+          isEmpty,
+          reason: 'resetFaults clears the recorded calls',
+        );
+        expect(
+          storage.faultLog,
+          isEmpty,
+          reason: 'resetFaults clears the fault log',
+        );
+        expect(
+          storage.queuedFaults(ZfaOutboxStorageOp.enqueue),
+          0,
+          reason: 'resetFaults clears the queued faults',
+        );
+      },
+    );
 
     test('a non-positive count is an argument error', () {
       expect(
