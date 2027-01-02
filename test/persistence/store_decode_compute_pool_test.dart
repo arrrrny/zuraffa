@@ -221,6 +221,41 @@ void main() {
       final failure = result.errorOrNull;
       expect(failure, isNotNull);
       expect(failure!.message, contains('/schemaVersion must be an int'));
+      final violation = (failure as BoundaryViolationFailure).violations
+          .where((v) => v.code == 'invalid_schema_version')
+          .first;
+      expect(violation.path, '/schemaVersion');
+    });
+
+    test('FileWalStoreDataSource.decode rejects a non-int schemaVersion with '
+        'invalid_schema_version (file-backed #703 guard, #2706)', () async {
+      final store = newStore();
+      final dir = await Directory.systemTemp.createTemp(
+        'zuraffa-decode-schema-',
+      );
+      addTearDown(() => dir.delete(recursive: true));
+      final adapter = FileWalStoreDataSource<Listing>(
+        store,
+        Listing.descriptor,
+        rows: FileWalRows(directoryPath: dir.path),
+      );
+      addTearDown(adapter.dispose);
+
+      final wire = {...listingEntity().toWire(), 'schemaVersion': 'not-an-int'};
+      final result = await adapter.decode(wire, computePool: pool);
+
+      expect(
+        result.isErr,
+        isTrue,
+        reason: 'the file-backed adapter must fail closed on a non-int schemaVersion',
+      );
+      final failure = result.errorOrNull;
+      expect(failure, isNotNull);
+      expect(failure!.message, contains('/schemaVersion must be an int'));
+      final violation = (failure as BoundaryViolationFailure).violations
+          .where((v) => v.code == 'invalid_schema_version')
+          .first;
+      expect(violation.path, '/schemaVersion');
     });
   });
 }

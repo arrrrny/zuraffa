@@ -111,18 +111,20 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  # Pinned to arrrrny/zuraffa_codegen commit ca3fffd7 (82b96f65 + the #2691
-  # strong-72 safe-closure patch + the #703 fail-closed schemaVersion block):
-  # it emits the isolate-safe _decodeStrict/_decodePooled closure (#2123) AND
-  # the #703 fail-closed schemaVersion guard, on the dev.72 core the facade
-  # targets. A git commit sha, never a branch name (fail-closed; CI has no
-  # sibling checkouts). NOTE: ca3fffd7 emits persistent_rows on the
-  # _canonicalKeySlot form; master's _canonicalJson is the #2667 routing-correct
-  # refinement — see the re-emit verification before landing.
+  # Pinned to arrrrny/zuraffa_codegen commit 4b6d8b02 (ca3fffd7 + the
+  # fix/issue-2744-torn-tail-guard commit): the #2691 strong-72 safe-closure
+  # patch + the #703 fail-closed schemaVersion block, PLUS the F1 guard that
+  # wraps the _walkBackwards trailing-pending utf8.decode in try/catch so a
+  # crash-torn multibyte tail skips for _append to repair instead of throwing
+  # Utf8Error out of erase(). A git commit sha, never a branch name
+  # (fail-closed; CI has no sibling checkouts). NOTE: this line emits
+  # persistent_rows on the _canonicalKeySlot form; master's _canonicalJson is
+  # the #2667 routing-correct refinement — see the re-emit verification before
+  # landing.
   zuraffa_codegen:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen
-      ref: ca3fffd760cd91768653bf4710b1134ebac7e77c
+      ref: 4b6d8b02691abb4b17eca8d07f02124f3918ad11
   zuraffa_core: 8.0.0-dev.72
 # The facade targets zuraffa_core 8.0.0-dev.72 (its published core), so the
 # gate resolves zuraffa_codegen against that SAME core. #2691/#2706: the facade

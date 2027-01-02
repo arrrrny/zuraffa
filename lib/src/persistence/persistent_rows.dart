@@ -525,10 +525,13 @@ final class FileWalRows implements PersistentStoreRows {
         end = start;
       }
       if (pending.isNotEmpty) {
-        final raw = utf8.decode(
-          pending.reversed.toList(),
-          allowMalformed: false,
-        );
+        String raw;
+        try {
+          raw = utf8.decode(pending.reversed.toList(), allowMalformed: false);
+        } on FormatException {
+          // torn multibyte tail: skip so _append repairs
+          raw = '';
+        }
         final stripped = raw.endsWith("\r")
             ? raw.substring(0, raw.length - 1)
             : raw;
@@ -546,7 +549,7 @@ final class FileWalRows implements PersistentStoreRows {
           }
         }
         if (complete) visit(stripped, pendingLow, true);
-        // invalid unterminated final: skip so _append repairs (#403)
+        // invalid unterminated final: skip so _append repairs
       }
     } finally {
       await reader.close();
