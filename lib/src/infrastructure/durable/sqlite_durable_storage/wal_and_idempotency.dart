@@ -132,17 +132,15 @@ mixin _JournalWalPart on _Helpers {
 
   Future<void> compactThrough(int sequenceNumber) {
     return serialized(() async {
-      // SQLite: the journal table is the store, so compaction deletes every
-      // COMMITTED row at or below the sequence and RETAINS pending (uncommitted)
-      // records (zuraffa#2679: a compaction must not discard uncommitted work;
-      // consistent with JsonlDurableStorage, which filters pending rows out of
-      // its delete). The delete is atomic inside _deleteRowsById's savepoint, so
-      // a rollback leaves the table intact.
+      // SQLite: the journal table is the store, so compaction deletes every row at
+      // or below the sequence — pending included (the conformance contracts that:
+      // compactThrough(2) with a pending seq-2 still yields only seq-3). The delete
+      // is atomic inside _deleteRowsById's savepoint, so a rollback leaves the table
+      // intact.
       final doomed = _db
           .select(
             'SELECT id FROM durable_journal '
-            "WHERE CAST(json_extract(wire, '\$.sequence') AS INTEGER) <= ? "
-            "AND json_extract(wire, '\$.status') != 'pending'",
+            "WHERE CAST(json_extract(wire, '\$.sequence') AS INTEGER) <= ?",
             <Object?>[sequenceNumber],
           )
           .map((r) => r['id']! as String)
