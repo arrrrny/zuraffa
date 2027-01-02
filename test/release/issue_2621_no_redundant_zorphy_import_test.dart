@@ -58,12 +58,10 @@ void main() {
 
     // Resolve the self-host gate to its committed pin with a FRESH resolution
     // (mirrors scripts/lockstep_release_gate.sh, which `dart pub get`s the
-    // gate before emitting). The .dart_tool is gitignored build state; clearing
-    // it avoids a stale/partial package_config from a fresh checkout so the
-    // emitter compiles against the complete dependency graph.
+    // gate before emitting). `dart pub get` is idempotent and lock-safe, so
+    // parallel tests can share the gate directory without racing on the
+    // gitignored .dart_tool build state.
     final gate = Directory('tool/zfa_self_host_gate');
-    final gateTool = Directory('${gate.path}/.dart_tool');
-    if (gateTool.existsSync()) gateTool.deleteSync(recursive: true);
     final pubGet = await Process.run(Platform.resolvedExecutable, [
       'pub',
       'get',
