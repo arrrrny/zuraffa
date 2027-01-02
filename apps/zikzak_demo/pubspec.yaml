@@ -3,7 +3,7 @@ description: >-
   Minimal mock ZikZak app validating User Story 3 (EngagementHook) of spec
   011-usecase-hook-system — remediation for GitHub issue #501.
 publish_to: none
-version: 8.0.0-dev.72
+version: 8.0.0-dev.77
 
 environment:
   sdk: ^3.11.0
