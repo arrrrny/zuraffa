@@ -204,7 +204,10 @@ void main() {
 
     test('non-int schemaVersion fails closed with invalid_schema_version under computePool', () async {
       final store = newStore();
-      final adapter = InMemoryStoreDataSource<Listing>(store, Listing.descriptor);
+      final adapter = InMemoryStoreDataSource<Listing>(
+        store,
+        Listing.descriptor,
+      );
       addTearDown(adapter.dispose);
 
       final wire = {...listingEntity().toWire(), 'schemaVersion': 'not-an-int'};
@@ -213,8 +216,7 @@ void main() {
       expect(
         result.isErr,
         isTrue,
-        reason:
-            'a non-int schemaVersion must fail closed instead of coercing to v1',
+        reason: 'a non-int schemaVersion must fail closed instead of coercing to v1',
       );
       final failure = result.errorOrNull;
       expect(failure, isNotNull);
