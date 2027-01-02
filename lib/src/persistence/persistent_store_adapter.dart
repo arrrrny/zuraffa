@@ -342,12 +342,17 @@ abstract base class PersistentStoreDataSource<
               // the snapshot reconcile is used instead. The batch still
               // answers its error (zuraffa_codegen#1912, #2279, #2713).
               final restored = await _restoreDurableSnapshot(snapshot);
-              if (restored) {
-                await _reconcileMirrorToDurable(touchedTypeNames);
-              } else {
-                await _reconcileMirrorToSnapshot(snapshot, touchedTypeNames);
+              final reconciled = restored
+                  ? await _reconcileMirrorToDurable(touchedTypeNames)
+                  : await _reconcileMirrorToSnapshot(
+                      snapshot,
+                      touchedTypeNames,
+                    );
+              // #2763: a failed mirror reconciliation must not publish a
+              // normal snapshot — suppress the notification when it is false.
+              if (reconciled) {
+                _notify();
               }
-              _notify();
               return Result<ZfaStoreMutation, AppFailure>.err(
                 AppFailure.storage(
                   message:

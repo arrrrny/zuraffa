@@ -110,6 +110,35 @@ void main() {
       await storage.close();
       await storage.close();
     });
+
+    test('fsync() on a host connection held in a transaction is refused with '
+        'storage.host_transaction, not a raw sqlite error', () async {
+      final dir = await Directory.systemTemp.createTemp('sqlite_txn_');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/d.db');
+      final host = sqlite3.open(file.path);
+      addTearDown(host.close);
+      final storage = await SqliteDurableStorage.open(file, database: host);
+      addTearDown(storage.close);
+      host.execute('BEGIN');
+      addTearDown(() {
+        host.execute('ROLLBACK');
+      });
+      await expectLater(
+        storage.fsync(),
+        throwsA(
+          isA<AppFailure>().having(
+            (f) => f.code,
+            'code',
+            'storage.host_transaction',
+          ),
+        ),
+        reason:
+            'the fsync autocommit guard must refuse the in-transaction '
+            'host connection with a typed failure before issuing the '
+            'checkpoint PRAGMA (#2763 #6)',
+      );
+    });
   });
 
   group('task records: claim/renew/status/attempt/checkpoint/list/compact', () {

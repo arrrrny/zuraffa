@@ -248,4 +248,51 @@ void main() {
     expect(live.map((r) => r['v']), isNot(contains(2)));
     expect(live.map((r) => r['v']), contains(1));
   });
+
+  test(
+    'rows() recovers from a torn multibyte tail by truncating it (F1 #2763)',
+    () async {
+      final dir = _tmp();
+      addTearDown(() => dir.deleteSync(recursive: true));
+      // One complete row, then a valid-record prefix truncated mid-multibyte-
+      // character (no trailing newline, invalid UTF-8). The fold must treat the
+      // undecodable final line as a crash-torn tail: truncate it and replay the
+      // complete records instead of raising WalCorruption (F1 #2763 #9).
+      final bytes = <int>[
+        ...utf8.encode('{"key":"a","row":{"v":1}}\n'),
+        ...utf8.encode('{"key":"b","row":{"v":"'),
+        0xF0,
+        0x9F,
+      ];
+      await _write(dir, 'c', bytes);
+      final rows = FileWalRows(directoryPath: dir.path);
+      final live = await rows.rows('c');
+      expect(
+        live.map((r) => r['v']),
+        contains(1),
+        reason: 'the complete row before the torn tail must survive the fold',
+      );
+      expect(
+        live.map((r) => r['v']),
+        isNot(contains(2)),
+        reason: 'the torn tail must be truncated, not read as row b',
+      );
+    },
+  );
+
+  test('rows() raises WalCorruption on a valid-JSON but shape-invalid final line (F1 #2763)', () async {
+    final dir = _tmp();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    // One complete row, then a final line that is valid JSON and decodes but
+    // has no 'key' and no trailing newline. It is a complete record that is
+    // corrupt in shape, not a torn tail: the fold must raise WalCorruption
+    // rather than truncate it away and report a clean log (F1 #2763 #10).
+    final bytes = <int>[
+      ...utf8.encode('{"key":"a","row":{"v":1}}\n'),
+      ...utf8.encode('{"row":{"v":9}}'),
+    ];
+    await _write(dir, 'c', bytes);
+    final rows = FileWalRows(directoryPath: dir.path);
+    await expectLater(rows.rows('c'), throwsA(isA<WalCorruption>()));
+  });
 }

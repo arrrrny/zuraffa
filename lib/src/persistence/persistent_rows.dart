@@ -238,19 +238,38 @@ final class FileWalRows implements PersistentStoreRows {
     final segment = _segment(collection);
     if (!await segment.exists()) return (latest, 0);
     var records = 0;
-    var lineNumber = 0;
-    String? pending;
     final size = await segment.length();
-    bool endsWithNewline = false;
+    List<int> bytes = <int>[];
     if (size > 0) {
       final reader = await segment.open();
       try {
-        await reader.setPosition(size - 1);
-        final last = await reader.read(1);
-        endsWithNewline = last.isNotEmpty && last.first == 0x0A;
+        bytes.addAll(await reader.read(size));
       } finally {
         await reader.close();
       }
+    }
+    var lastNewlineOffset = -1;
+    for (var i = bytes.length - 1; i >= 0; i--) {
+      if (bytes[i] == 0x0A) {
+        lastNewlineOffset = i;
+        break;
+      }
+    }
+    final endsWithNewline = lastNewlineOffset == size - 1;
+    final completeEnd = endsWithNewline ? size : lastNewlineOffset + 1;
+    String completeText;
+    try {
+      completeText = utf8.decode(
+        bytes.sublist(0, completeEnd),
+        allowMalformed: false,
+      );
+    } on FormatException {
+      throw WalCorruption(
+        collection: collection,
+        lineNumber: 1,
+        line: '',
+        tornTail: false,
+      );
     }
     void fold(String line, int number, bool tornTail) {
       if (line.isEmpty) return;
@@ -299,39 +318,73 @@ final class FileWalRows implements PersistentStoreRows {
       }
     }
 
-    final lines = segment
-        .openRead()
-        .transform(const Utf8Decoder(allowMalformed: false))
-        .transform(const LineSplitter());
-    try {
-      await for (final line in lines) {
+    var lineNumber = 0;
+    if (completeText.isNotEmpty) {
+      for (final line in const LineSplitter().convert(completeText)) {
+        if (line.isEmpty) continue;
         lineNumber++;
-        final previous = pending;
-        if (previous != null) fold(previous, lineNumber - 1, false);
-        pending = line;
+        fold(line, lineNumber, false);
       }
-    } on FormatException {
-      throw WalCorruption(
-        collection: collection,
-        lineNumber: lineNumber + 1,
-        line: '',
-        tornTail: false,
-      );
     }
-    final tail = pending;
-    if (tail != null) {
+    if (!endsWithNewline && lastNewlineOffset + 1 < size) {
+      final finalLineBytes = bytes.sublist(lastNewlineOffset + 1);
+      String finalLine;
       try {
-        fold(tail, lineNumber, !endsWithNewline);
-      } on WalCorruption {
-        if (endsWithNewline) rethrow;
-        final tornBytes = utf8.encode(tail);
+        finalLine = utf8.decode(finalLineBytes, allowMalformed: false);
+      } on FormatException {
         final handle = await segment.open(mode: FileMode.append);
         try {
-          await handle.truncate(size - tornBytes.length);
+          await handle.truncate(lastNewlineOffset + 1);
         } finally {
           await handle.close();
         }
         return _fold(collection);
+      }
+      lineNumber++;
+      Object? parsed;
+      try {
+        parsed = jsonDecode(finalLine);
+      } on FormatException {
+        final handle = await segment.open(mode: FileMode.append);
+        try {
+          await handle.truncate(lastNewlineOffset + 1);
+        } finally {
+          await handle.close();
+        }
+        return _fold(collection);
+      }
+      if (parsed is! Map) {
+        throw WalCorruption(
+          collection: collection,
+          lineNumber: lineNumber,
+          line: finalLine,
+          tornTail: true,
+        );
+      }
+      if (!parsed.containsKey('key')) {
+        throw WalCorruption(
+          collection: collection,
+          lineNumber: lineNumber,
+          line: finalLine,
+          tornTail: true,
+        );
+      }
+      final row = parsed['row'];
+      if (row is Map) {
+        records++;
+        latest[_canonicalKeySlot(parsed['key'])] = <String, Object?>{
+          for (final entry in parsed.entries) '${entry.key}': entry.value,
+        };
+      } else if (parsed['erased'] == true && !parsed.containsKey('row')) {
+        records++;
+        latest.remove(_canonicalKeySlot(parsed['key']));
+      } else {
+        throw WalCorruption(
+          collection: collection,
+          lineNumber: lineNumber,
+          line: finalLine,
+          tornTail: true,
+        );
       }
     }
     return (latest, records);

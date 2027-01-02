@@ -229,6 +229,7 @@ final class SqliteDurableStorage extends _SqliteDurableStorageBase
   @override
   Future<void> fsync() {
     return serialized(() async {
+      _requireAutocommit();
       _db.execute('PRAGMA wal_checkpoint(TRUNCATE);');
     });
   }
