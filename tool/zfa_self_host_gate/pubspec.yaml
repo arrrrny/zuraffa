@@ -111,27 +111,31 @@ publish_to: none
 environment:
   sdk: ^3.11.0
 dependencies:
-  # Pinned to arrrrny/zuraffa_codegen commit 4b6d8b02 (ca3fffd7 + the
-  # fix/issue-2744-torn-tail-guard commit): the #2691 strong-72 safe-closure
-  # patch + the #703 fail-closed schemaVersion block, PLUS the F1 guard that
-  # wraps the _walkBackwards trailing-pending utf8.decode in try/catch so a
-  # crash-torn multibyte tail skips for _append to repair instead of throwing
-  # Utf8Error out of erase(). A git commit sha, never a branch name
-  # (fail-closed; CI has no sibling checkouts). NOTE: this line emits
-  # persistent_rows on the _canonicalKeySlot form; master's _canonicalJson is
-  # the #2667 routing-correct refinement — see the re-emit verification before
-  # landing.
+  # Pinned to arrrrny/zuraffa_codegen branch fix/issue-2681-safe703 (ca3fffd7,
+  # based on 82b96f65):
+  # the #2650 umbrella DI shim emitter (662e560f) plus the persistence fixes
+  # from #2038 (3fcb37ec) and #2286 (76919be7) — FileWalRows._append repairs a
+  # valid newline-less tail instead of truncating it, _fold requires a key and
+  # accepts only a Map row or an explicit tombstone (WalCorruption otherwise),
+  # and decodes strictly (WalCorruption on invalid UTF-8 instead of U+FFFD).
+  # #2667 adds _canonicalKeySlot (custom/composite keys canonicalize for put and
+  # erase) and the erase scan skipping a CRLF/invalid-untornated final record so
+  # _append can repair it (82b96f65).
+  # ca3fffd7 ports the #2691 strong-72 safe-closure patch onto 82b96f65: it
+  # emits the isolate-safe _decodeStrict/_decodePooled closure (fixing the #2123
+  # regression in the 82b96f65 emit) and the #703 fail-closed schemaVersion
+  # block, and wires decodeStrictHelperMethod/decodePooledHelperMethod into the
+  # two persistence datasources' emitter method lists. The committed dev.72
+  # facade already carries that hybrid, so no re-emit is needed — with ca3fffd7
+  # `zfa self-host verify --strict` is byte-identical (exit 0), whereas the
+  # bare 82b96f65 pin reported DRIFT (exit 3).
+  # A git ref, never a path override (CI has no sibling checkouts).
   zuraffa_codegen:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen
-      ref: 4b6d8b02691abb4b17eca8d07f02124f3918ad11
+      ref: d2f3ae56cdcc3dcd5792c434cb6bda7a22489504
   zuraffa_core: 8.0.0-dev.72
 # The facade targets zuraffa_core 8.0.0-dev.72 (its published core), so the
-# gate resolves zuraffa_codegen against that SAME core. #2691/#2706: the facade
-# decode is the strong form (record input + static _decodePooled tear-off,
-# capturing nothing) plus the #703 fail-closed schemaVersion guard, which the
-# released 8.0.0-dev.72 closure does not emit, so the gate is git-pinned to
-# ca3fffd7 (strong + #703, dev.72-compatible) until a strong 8.0.0-dev.N
-# publishing it does. Pinned as a regular git dependency, not
-# dependency_overrides: the manifest registry law bans overrides of
-# pub.dev-only packages — arrrrny/zuraffa#2633.
+# gate resolves zuraffa_codegen 8.0.0-dev.72 against that SAME core. Pinned
+# as regular dependencies, not dependency_overrides: the manifest registry
+# law bans overrides of pub.dev-only packages — arrrrny/zuraffa#2633.
