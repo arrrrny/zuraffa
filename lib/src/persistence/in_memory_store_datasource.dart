@@ -59,80 +59,15 @@ final class InMemoryStoreDataSource<T extends ZorphyEntityBase<Object?>>
     if (pool == null) {
       return _store.decode<T>(_descriptor, raw, mode: ZorphyWireMode.strict);
     }
-    final outcome = await pool
-        .run<
-          ({ZorphyEntityDescriptor<T> descriptor, Map<String, Object?> raw}),
-          Result<T, AppFailure>
-        >((descriptor: _descriptor, raw: raw), _decodePooled<T>);
+    final outcome = await pool.run<Map<String, Object?>, Result<T, AppFailure>>(
+      raw,
+      (input) =>
+          _store.decode<T>(_descriptor, input, mode: ZorphyWireMode.strict),
+    );
     return outcome.fold(
       (decoded) => decoded,
       (failure) => Result<T, AppFailure>.err(failure),
     );
-  }
-
-  /// Pure strict decode mirroring [ZfaStore.decode]: applies [ZorphyEntityDescriptor.migrateWire] for older schemas, wrapping a throw in [AppFailure.boundaryViolation], then decodes with [ZorphyWireMode.strict]. Static and descriptor-parameterised so the `computePool` closure captures only the descriptor (issue #2123).
-  static Result<E, AppFailure> _decodeStrict<
-    E extends ZorphyEntityBase<Object?>
-  >(ZorphyEntityDescriptor<E> descriptor, Map<String, Object?> raw) {
-    final current = descriptor.schemaVersion;
-    final rawVersion = raw['schemaVersion'];
-    // A non-int non-null `schemaVersion` is corrupt, not an older version:
-    // fail closed here instead of coercing it to v1 and letting `migrateWire`
-    // rewrite the record with `current` (issue #703).
-    if (rawVersion != null && rawVersion is! int) {
-      return Result<E, AppFailure>.err(
-        AppFailure.boundaryViolation(
-          message:
-              'decode failed for ${descriptor.typeName}: /schemaVersion must be an int, got ${rawVersion.runtimeType}',
-          violations: <FieldViolation>[
-            FieldViolation(
-              path: '/schemaVersion',
-              expected: 'an int',
-              actual: '${rawVersion.runtimeType}',
-              code: 'invalid_schema_version',
-            ),
-          ],
-        ),
-      );
-    }
-    // `rawVersion` is null (omitted, means v1) or an int here.
-    final fromVersion = rawVersion is int ? rawVersion : 1;
-    final migrate = descriptor.migrateWire;
-    var effective = raw;
-    if (migrate != null && fromVersion < current) {
-      try {
-        effective = <String, Object?>{
-          ...migrate(raw, fromVersion),
-          'schemaVersion': current,
-        };
-      } on Object catch (error) {
-        return Result<E, AppFailure>.err(
-          AppFailure.boundaryViolation(
-            message:
-                'decode failed for ${descriptor.typeName}: migrateWire threw $error',
-            violations: <FieldViolation>[],
-          ),
-        );
-      }
-    }
-    return descriptor
-        .fromWire(effective, mode: ZorphyWireMode.strict)
-        .fold(
-          (value) => Result<E, AppFailure>.ok(value),
-          (error) => Result<E, AppFailure>.err(
-            AppFailure.boundaryViolation(
-              message: 'decode failed for ${descriptor.typeName}',
-              violations: error.violations,
-            ),
-          ),
-        );
-  }
-
-  /// Record-taking strict decode worker for the `computePool` offload (issue #2691): the pool input is a record of the descriptor and the raw row and this static tear-off captures nothing, so the isolate closure cannot capture `this`, the mutable store, or the descriptor as a closure local. Delegates to the static `_decodeStrict` (issue #2123).
-  static Result<T, AppFailure> _decodePooled<
-    T extends ZorphyEntityBase<Object?>
-  >(({ZorphyEntityDescriptor<T> descriptor, Map<String, Object?> raw}) record) {
-    return _decodeStrict<T>(record.descriptor, record.raw);
   }
 
   @override
