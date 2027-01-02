@@ -2,8 +2,8 @@ environment:
   sdk: ^3.14.0
 package:zuraffa/zuraffa.dart:
   kZfaPluginApiVersion (static const getter: int = 1)
-  packageVersion (static const getter: String = '8.0.0-dev.77')
-  version (static const getter: String = '8.0.0-dev.77')
+  packageVersion (static const getter: String = '8.0.0-dev.80')
+  version (static const getter: String = '8.0.0-dev.80')
   zfaDefaultSensitiveKeyFragments (static const getter: Set<String> = {'authorization', 'cookie', 'credential', 'password', 'passwd', 'secret', 'token', 'apikey', 'privatekey', 'session', 'email', 'phone', 'iban', 'cardnumber', 'ssn', 'passport'})
   zfaIncidentBundleSchemaVersion (static const getter: String = 'zfa.trace.v1')
   zfaIso4217MinorUnits (static const getter: Map<String, int> = {'BIF': 0, 'CLP': 0, 'DJF': 0, 'GNF': 0, 'ISK': 0, 'JPY': 0, 'KMF': 0, 'KRW': 0, 'PYG': 0, 'RWF': 0, 'UGX': 0, 'UYI': 0, 'VND': 0, 'VUV': 0, 'XAF': 0, 'XOF': 0, 'XPF': 0, 'BHD': 3, 'IQD': 3, 'JOD': 3, 'KWD': 3, 'LYD': 3, 'OMR': 3, 'TND': 3, 'CLF': 4, 'UYW': 4})
@@ -1145,6 +1145,12 @@ package:zuraffa/zuraffa.dart:
     tryAcquire (method: Future<bool> Function(ZfaTaskRecord, {required int nowMillis}))
     updateTaskStatus (method: Future<bool> Function(String, ZfaTaskStatus, {required String ownerId}))
     upsertTask (method: Future<void> Function(ZfaTaskRecord))
+  InMemoryZfaLink (class<T> extends ZfaLinkBase<T>, final):
+    new (constructor: InMemoryZfaLink<T> Function(ZorphyPatch<T> Function(Map<String, Object?>), {StreamBackpressurePolicy? backpressure}))
+    disposeTransport (method: Future<void> Function())
+    onPauseInput (method: void Function())
+    onResumeInput (method: void Function())
+    writeFrame (method: Future<void> Function(Map<String, Object?>))
   InMemoryZfaStore (class<T extends ZorphyEntityBase<Object?>> extends Object implements ZfaStoreAdapter<T>, final):
     new (constructor: InMemoryZfaStore<T> Function({required ZorphyEntityDescriptor<T> descriptor, required ZfaStore store}))
     descriptor (getter: ZorphyEntityDescriptor<T>)
@@ -1227,6 +1233,12 @@ package:zuraffa/zuraffa.dart:
     stats (getter: ZfaPoolStats)
     close (method: Future<void> Function())
     run (method: Future<Result<O, AppFailure>> Function<I, O>(I, O Function(I), {ZfaContext? context}))
+  IsolateZfaLink (class<T> extends ZfaLinkBase<T>, final):
+    new (constructor: IsolateZfaLink<T> Function({StreamBackpressurePolicy? backpressure, required ZorphyPatch<T> Function(Map<String, Object?>) decoder, required ReceivePort incoming, required SendPort outgoing}))
+    disposeTransport (method: Future<void> Function())
+    onPauseInput (method: void Function())
+    onResumeInput (method: void Function())
+    writeFrame (method: Future<void> Function(Map<String, Object?>))
   IsolateZfaLinkAdapter (class<T> extends Object implements ZfaLink<T>, final):
     new (constructor: IsolateZfaLinkAdapter<T> Function(SendPort, ReceivePort, ZorphyPatch<T> Function(Map<String, Object?>), {StreamBackpressurePolicy? backpressure, ZfaContext? context}))
     patches (getter: Stream<ZorphyPatch<T>>)
@@ -1695,6 +1707,12 @@ package:zuraffa/zuraffa.dart:
   Sha256CryptoHashProvider (class extends Object implements CryptoHashService, final):
     new (const constructor: Sha256CryptoHashProvider Function())
     sha256 (method: String Function(List<int>))
+  SocketZfaLink (class<T> extends ZfaLinkBase<T>, final):
+    new (constructor: SocketZfaLink<T> Function({StreamBackpressurePolicy? backpressure, required ZorphyPatch<T> Function(Map<String, Object?>) decoder, required Socket socket}))
+    disposeTransport (method: Future<void> Function())
+    onPauseInput (method: void Function())
+    onResumeInput (method: void Function())
+    writeFrame (method: Future<void> Function(Map<String, Object?>))
   SocketZfaLinkAdapter (class<T> extends Object implements ZfaLink<T>, final):
     new (constructor: SocketZfaLinkAdapter<T> Function(Socket, ZorphyPatch<T> Function(Map<String, Object?>), {StreamBackpressurePolicy? backpressure, ZfaContext? context}))
     patches (getter: Stream<ZorphyPatch<T>>)
@@ -2965,6 +2983,22 @@ package:zuraffa/zuraffa.dart:
   ZfaLeakReportWireFixtures (class extends Object):
     corruptMaps (static method: List<Map<String, Object?>> Function())
     validMap (static method: Map<String, Object?> Function({int seed = 0}))
+  ZfaLink (class<T> extends Object, abstract, interface):
+    patches (getter: Stream<ZorphyPatch<T>>)
+    close (method: Future<void> Function())
+    send (method: Future<void> Function(ZorphyPatch<T>))
+  ZfaLinkBase (class<T> extends Object implements ZfaLink<T>, abstract):
+    new (constructor: ZfaLinkBase<T> Function(ZorphyPatch<T> Function(Map<String, Object?>), {StreamBackpressurePolicy? backpressure}))
+    controller (getter: StreamController<ZorphyPatch<T>>, protected)
+    isClosed (getter: bool, protected)
+    patches (getter: Stream<ZorphyPatch<T>>)
+    close (method: Future<void> Function())
+    disposeTransport (method: Future<void> Function(), protected)
+    onPauseInput (method: void Function(), protected)
+    onResumeInput (method: void Function(), protected)
+    receive (method: void Function(Object?))
+    send (method: Future<void> Function(ZorphyPatch<T>))
+    writeFrame (method: Future<void> Function(Map<String, Object?>), protected)
   ZfaMarketContext (class extends Object implements ZorphyValueBase, ZorphyBoundedWireEncodable, final):
     countryCodePointer (static const getter: String = '/countryCode')
     currencyCodePointer (static const getter: String = '/currencyCode')
@@ -4740,9 +4774,702 @@ package:zuraffa/zuraffa.dart:
   ZfaHandler (type alias<I, O> for Future<Result<O, AppFailure>> Function(I, ZfaContext))
   ZfaMockSeedBuilder (type alias<T> for T Function({int seed}))
   ZfaNext (type alias<I, O> for Future<Result<O, AppFailure>> Function(I, ZfaContext))
+  ZfaPatchDecoder (type alias<T> for ZorphyPatch<T> Function(Map<String, Object?>))
   ZfaReactionRunner (type alias for Future<Result<Object?, AppFailure>> Function(Object?, ZfaContext))
   ZfaStoreIndex (type alias<T extends ZorphyEntityBase<Object?>> for ZorphyIndex<T>)
   ZfaTokenMint (type alias for Future<Result<String, AppFailure>> Function(String?))
+package:zuraffa/io.dart:
+  kZfaPluginApiVersion (see above)
+  packageVersion (see above)
+  version (see above)
+  zfaDefaultSensitiveKeyFragments (see above)
+  zfaIncidentBundleSchemaVersion (see above)
+  zfaIso4217MinorUnits (see above)
+  zfaPlatformChannelErrorCode (see above)
+  zfaPlatformMissingPluginCode (see above)
+  zfaPlatformNativeErrorCode (see above)
+  zfaRedactedMarker (see above)
+  zfaTransportErrorTypeNames (see above)
+  appFailureFromWireChecked (see above)
+  asyncSliceFromWire (see above)
+  checkpointKey (see above)
+  compareAppVersions (see above)
+  intentDigest (see above)
+  tryCompareAppVersions (see above)
+  tryDecodePluginContract (see above)
+  zfaAwaitDrain (see above)
+  zfaBatch (see above)
+  zfaCanonicalDigest (see above)
+  zfaCanonicalJson (see above)
+  zfaCanonicalKeyText (see above)
+  zfaContextSpanRecord (see above)
+  zfaDecodeOutboxEntry (see above)
+  zfaDecodePrincipalKey (see above)
+  zfaDecodeTaskRecord (see above)
+  zfaDescriptorOutboxCodec (see above)
+  zfaEncodePrincipalKey (see above)
+  zfaIncidentBundleFromTraceJson (see above)
+  zfaIso4217MinorUnitDigits (see above)
+  zfaMergeThreeWay (see above)
+  zfaMetricRecord (see above)
+  zfaPrincipalKeyDigest (see above)
+  zfaPrincipalKeyWireDigest (see above)
+  zfaPrincipalKeyWireValue (see above)
+  zfaSamePrincipalKey (see above)
+  zfaSpanRecord (see above)
+  zfaStableFailureName (see above)
+  zfaStoreIndex (see above)
+  zfaSyncIdempotencyKey (see above)
+  zfaUntracked (see above)
+  $AppFailure (see above)
+  $AsyncSlice (see above)
+  $AsyncSliceFailed (see above)
+  $AsyncSliceIdle (see above)
+  $AsyncSliceLoading (see above)
+  $AsyncSliceReady (see above)
+  $BoundaryViolationFailure (see above)
+  $CacheFirstPolicy (see above)
+  $CachePolicy (see above)
+  $CancelledFailure (see above)
+  $CompositeAbortFailure (see above)
+  $ConflictFailure (see above)
+  $DeferRecoveryPolicy (see above)
+  $EagerSingletonPolicy (see above)
+  $FileWalPersistenceDescriptor (see above)
+  $InMemoryPersistenceDescriptor (see above)
+  $InterruptedFailure (see above)
+  $LazySingletonPolicy (see above)
+  $NetworkFailure (see above)
+  $NetworkFirstPolicy (see above)
+  $NoCachePolicy (see above)
+  $NotFoundFailure (see above)
+  $PolicyDeniedFailure (see above)
+  $RateLimitFailure (see above)
+  $RecoverOnStartupPolicy (see above)
+  $SqlitePersistenceDescriptor (see above)
+  $StaleWhileRevalidatePolicy (see above)
+  $StorageFailure (see above)
+  $SyncCursorRejectedFailure (see above)
+  $TelemetryRecord (see above)
+  $TimeoutFailure (see above)
+  $UnauthenticatedFailure (see above)
+  $UnexpectedFailure (see above)
+  $ZfaAppVersionPolicy (see above)
+  $ZfaBackgroundSchedule (see above)
+  $ZfaDiBootstrapDescriptor (see above)
+  $ZfaFeatureFlag (see above)
+  $ZfaFlightRecord (see above)
+  $ZfaFxRate (see above)
+  $ZfaIncidentBundle (see above)
+  $ZfaLayerSpec (see above)
+  $ZfaLeakReport (see above)
+  $ZfaMarketContext (see above)
+  $ZfaMoney (see above)
+  $ZfaPersistenceDescriptor (see above)
+  $ZfaPluginContract (see above)
+  $ZfaRecoveryPolicy (see above)
+  $ZfaRoute (see above)
+  $ZfaSingletonPolicy (see above)
+  $ZfaTaskRecoveryOutcome (see above)
+  $ZfaTestingContract (see above)
+  $ZfaWidgetBridgeDescriptor (see above)
+  AppFailure (see above)
+  AppFailureMockData (see above)
+  AppFailureWireCodecs (see above)
+  AppFailureWireFixtures (see above)
+  AppVersionGateProvider (see above)
+  AppVersionGateService (see above)
+  AppVersionPolicySource (see above)
+  AppVersionStatus (see above)
+  AsyncSlice (see above)
+  AsyncSliceFailed (see above)
+  AsyncSliceFailedCopyWith (see above)
+  AsyncSliceIdle (see above)
+  AsyncSliceIdleCopyWith (see above)
+  AsyncSliceLoading (see above)
+  AsyncSliceLoadingCopyWith (see above)
+  AsyncSliceReady (see above)
+  AsyncSliceReadyCopyWith (see above)
+  BoundaryErr (see above)
+  BoundaryOk (see above)
+  BoundaryViolationFailure (see above)
+  BoundaryViolationFailureCopyWith (see above)
+  BoundaryViolationFailureFields (see above)
+  BoundaryViolationFailureLenses (see above)
+  BoundaryViolationFailureMockData (see above)
+  BoundaryViolationFailureWireFixtures (see above)
+  BulkheadMiddleware (see above)
+  CacheFirstPolicy (see above)
+  CacheFirstPolicyCopyWith (see above)
+  CacheFirstPolicyFields (see above)
+  CacheFirstPolicyLenses (see above)
+  CacheFirstPolicyMockData (see above)
+  CacheFirstPolicyWireFixtures (see above)
+  CachePolicy (see above)
+  CachePolicyMockData (see above)
+  CachePolicyWireCodecs (see above)
+  CachePolicyWireFixtures (see above)
+  CachedAsset (see above)
+  CancellationToken (see above)
+  CancelledFailure (see above)
+  CancelledFailureCopyWith (see above)
+  CancelledFailureFields (see above)
+  CancelledFailureLenses (see above)
+  CancelledFailureMockData (see above)
+  CancelledFailureWireFixtures (see above)
+  CircuitBreakerMiddleware (see above)
+  ClockSchedulerProvider (see above)
+  ClockService (see above)
+  CompositeAbortFailure (see above)
+  CompositeAbortFailureCopyWith (see above)
+  CompositeAbortFailureFields (see above)
+  CompositeAbortFailureLenses (see above)
+  CompositeAbortFailureMockData (see above)
+  CompositeAbortFailureWireFixtures (see above)
+  ConflictFailure (see above)
+  ConflictFailureCopyWith (see above)
+  ConflictFailureFields (see above)
+  ConflictFailureLenses (see above)
+  ConflictFailureMockData (see above)
+  ConflictFailureWireFixtures (see above)
+  CostBudget (see above)
+  CryptoHashService (see above)
+  DedupeMiddleware (see above)
+  DeferRecoveryPolicy (see above)
+  DeferRecoveryPolicyCopyWith (see above)
+  DeferRecoveryPolicyMockData (see above)
+  DeferRecoveryPolicyWireFixtures (see above)
+  DurableProjectionCore (see above)
+  EagerSingletonPolicy (see above)
+  EagerSingletonPolicyCopyWith (see above)
+  EagerSingletonPolicyMockData (see above)
+  EagerSingletonPolicyWireFixtures (see above)
+  EntityQuery (see above)
+  Err (see above)
+  FeatureFlagCache (see above)
+  FeatureFlagProvider (see above)
+  FeatureFlagService (see above)
+  FeatureFlagSource (see above)
+  FieldViolation (see above)
+  FileFlightRecorderArchive (see above)
+  FileKeyValueStoreProvider (see above)
+  FileWalPersistenceDescriptor (see above)
+  FileWalPersistenceDescriptorCopyWith (see above)
+  FileWalPersistenceDescriptorFields (see above)
+  FileWalPersistenceDescriptorLenses (see above)
+  FileWalPersistenceDescriptorMockData (see above)
+  FileWalPersistenceDescriptorWireFixtures (see above)
+  FileWalRows (see above)
+  FileWalStoreDataSource (see above)
+  GraphQLSyncTransport (see above)
+  HttpJsonSyncTransport (see above)
+  I18nService (see above)
+  IdempotencyOwnerService (see above)
+  InMemoryFlightRecorderArchive (see above)
+  InMemoryIdempotencyStorage (see above)
+  InMemoryJournalSegment (see above)
+  InMemoryJournalStorage (see above)
+  InMemoryKeyValueStoreProvider (see above)
+  InMemoryOutboxStorage (see above)
+  InMemoryPersistenceDescriptor (see above)
+  InMemoryPersistenceDescriptorCopyWith (see above)
+  InMemoryPersistenceDescriptorMockData (see above)
+  InMemoryPersistenceDescriptorWireFixtures (see above)
+  InMemoryReactionDeadLetter (see above)
+  InMemorySessionProvider (see above)
+  InMemoryStoreDataSource (see above)
+  InMemorySyncTransport (see above)
+  InMemoryTaskStorage (see above)
+  InMemoryZfaLink (see above)
+  InMemoryZfaStore (see above)
+  InProcessZfaLink (see above)
+  InlineComputePool (see above)
+  InterruptedFailure (see above)
+  InterruptedFailureCopyWith (see above)
+  InterruptedFailureFields (see above)
+  InterruptedFailureLenses (see above)
+  InterruptedFailureMockData (see above)
+  InterruptedFailureWireFixtures (see above)
+  IsolateComputePool (see above)
+  IsolateZfaLink (see above)
+  IsolateZfaLinkAdapter (see above)
+  JsonlDurableStorage (see above)
+  JsonlJournalStorage (see above)
+  KeyValueStore (see above)
+  LazySingletonPolicy (see above)
+  LazySingletonPolicyCopyWith (see above)
+  LazySingletonPolicyMockData (see above)
+  LazySingletonPolicyWireFixtures (see above)
+  MapI18nProvider (see above)
+  NetworkFailure (see above)
+  NetworkFailureCopyWith (see above)
+  NetworkFailureFields (see above)
+  NetworkFailureLenses (see above)
+  NetworkFailureMockData (see above)
+  NetworkFailureReason (see above)
+  NetworkFailureWireFixtures (see above)
+  NetworkFirstPolicy (see above)
+  NetworkFirstPolicyCopyWith (see above)
+  NetworkFirstPolicyFields (see above)
+  NetworkFirstPolicyLenses (see above)
+  NetworkFirstPolicyMockData (see above)
+  NetworkFirstPolicyWireFixtures (see above)
+  NoCachePolicy (see above)
+  NoCachePolicyCopyWith (see above)
+  NoCachePolicyMockData (see above)
+  NoCachePolicyWireFixtures (see above)
+  NotFoundFailure (see above)
+  NotFoundFailureCopyWith (see above)
+  NotFoundFailureFields (see above)
+  NotFoundFailureLenses (see above)
+  NotFoundFailureMockData (see above)
+  NotFoundFailureWireFixtures (see above)
+  Ok (see above)
+  PatchDraft (see above)
+  PatchValue (see above)
+  PersistedSessionProvider (see above)
+  PersistentStoreDataSource (see above)
+  PersistentStoreRows (see above)
+  PolicyDeniedFailure (see above)
+  PolicyDeniedFailureCopyWith (see above)
+  PolicyDeniedFailureFields (see above)
+  PolicyDeniedFailureLenses (see above)
+  PolicyDeniedFailureMockData (see above)
+  PolicyDeniedFailureWireFixtures (see above)
+  PolicyMiddleware (see above)
+  ProcessIdempotencyOwnerProvider (see above)
+  RandomIdService (see above)
+  RateLimitFailure (see above)
+  RateLimitFailureCopyWith (see above)
+  RateLimitFailureFields (see above)
+  RateLimitFailureLenses (see above)
+  RateLimitFailureMockData (see above)
+  RateLimitFailureWireFixtures (see above)
+  RateLimitMiddleware (see above)
+  RecoverOnStartupPolicy (see above)
+  RecoverOnStartupPolicyCopyWith (see above)
+  RecoverOnStartupPolicyMockData (see above)
+  RecoverOnStartupPolicyWireFixtures (see above)
+  RemovableKeyValueStore (see above)
+  Result (see above)
+  RetryMiddleware (see above)
+  SchedulerService (see above)
+  SecureCredentialService (see above)
+  SeededRandomIdProvider (see above)
+  SessionService (see above)
+  Sha256CryptoHashProvider (see above)
+  SocketZfaLink (see above)
+  SocketZfaLinkAdapter (see above)
+  SqliteDurableStorage (see above)
+  SqlitePersistenceDescriptor (see above)
+  SqlitePersistenceDescriptorCopyWith (see above)
+  SqlitePersistenceDescriptorFields (see above)
+  SqlitePersistenceDescriptorLenses (see above)
+  SqlitePersistenceDescriptorMockData (see above)
+  SqlitePersistenceDescriptorWireFixtures (see above)
+  SqliteStoreDataSource (see above)
+  StaleWhileRevalidatePolicy (see above)
+  StaleWhileRevalidatePolicyCopyWith (see above)
+  StaleWhileRevalidatePolicyFields (see above)
+  StaleWhileRevalidatePolicyLenses (see above)
+  StaleWhileRevalidatePolicyMockData (see above)
+  StaleWhileRevalidatePolicyWireFixtures (see above)
+  StorageFailure (see above)
+  StorageFailureCopyWith (see above)
+  StorageFailureFields (see above)
+  StorageFailureLenses (see above)
+  StorageFailureMockData (see above)
+  StorageFailureWireFixtures (see above)
+  StreamBackpressurePolicy (see above)
+  SyncCursorRejectedFailure (see above)
+  SyncCursorRejectedFailureCopyWith (see above)
+  SyncCursorRejectedFailureFields (see above)
+  SyncCursorRejectedFailureLenses (see above)
+  SyncCursorRejectedFailureMockData (see above)
+  SyncCursorRejectedFailureWireFixtures (see above)
+  SystemClockProvider (see above)
+  TelemetryInstrumentation (see above)
+  TelemetryMiddleware (see above)
+  TelemetryRecord (see above)
+  TelemetryRecordCopyWith (see above)
+  TelemetryRecordFields (see above)
+  TelemetryRecordLenses (see above)
+  TelemetryRecordMockData (see above)
+  TelemetryRecordWireFixtures (see above)
+  TelemetrySeverity (see above)
+  TelemetrySignalKind (see above)
+  TelemetrySinkService (see above)
+  TelemetryStatus (see above)
+  TimeoutFailure (see above)
+  TimeoutFailureCopyWith (see above)
+  TimeoutFailureFields (see above)
+  TimeoutFailureLenses (see above)
+  TimeoutFailureMockData (see above)
+  TimeoutFailureWireFixtures (see above)
+  TokenRefreshMiddleware (see above)
+  UnauthenticatedFailure (see above)
+  UnauthenticatedFailureCopyWith (see above)
+  UnauthenticatedFailureFields (see above)
+  UnauthenticatedFailureLenses (see above)
+  UnauthenticatedFailureMockData (see above)
+  UnauthenticatedFailureWireFixtures (see above)
+  UnexpectedFailure (see above)
+  UnexpectedFailureCopyWith (see above)
+  UnexpectedFailureFields (see above)
+  UnexpectedFailureLenses (see above)
+  UnexpectedFailureMockData (see above)
+  UnexpectedFailureWireFixtures (see above)
+  UuidRandomIdProvider (see above)
+  VirtualClockProvider (see above)
+  WalCorruption (see above)
+  ZfaAppVersionPolicy (see above)
+  ZfaAppVersionPolicyCopyWith (see above)
+  ZfaAppVersionPolicyFields (see above)
+  ZfaAppVersionPolicyLenses (see above)
+  ZfaAppVersionPolicyMockData (see above)
+  ZfaAppVersionPolicyWireFixtures (see above)
+  ZfaBackgroundBackoffPolicy (see above)
+  ZfaBackgroundCheckpointLedger (see above)
+  ZfaBackgroundRunOutcome (see above)
+  ZfaBackgroundSchedule (see above)
+  ZfaBackgroundScheduleCopyWith (see above)
+  ZfaBackgroundScheduleFields (see above)
+  ZfaBackgroundScheduleLenses (see above)
+  ZfaBackgroundScheduleMockData (see above)
+  ZfaBackgroundScheduleWireFixtures (see above)
+  ZfaBackgroundSchedulerPort (see above)
+  ZfaBackgroundSchedulerSubject (see above)
+  ZfaBackgroundShutdownPolicy (see above)
+  ZfaBackgroundUseCase (see above)
+  ZfaBootstrapBuilder (see above)
+  ZfaCallbackFailureClassifier (see above)
+  ZfaChainedFailureClassifier (see above)
+  ZfaCheckpointStatus (see above)
+  ZfaCircuitState (see above)
+  ZfaClock (see above)
+  ZfaCodec (see above)
+  ZfaComputePool (see above)
+  ZfaComputed (see above)
+  ZfaConflictStrategy (see above)
+  ZfaConnectivityProvider (see above)
+  ZfaConnectivityService (see above)
+  ZfaConnectivityState (see above)
+  ZfaContainer (see above)
+  ZfaContext (see above)
+  ZfaContextAbortedException (see above)
+  ZfaController (see above)
+  ZfaCostLedger (see above)
+  ZfaDecodedOutboxMutation (see above)
+  ZfaDefaultController (see above)
+  ZfaDependency (see above)
+  ZfaDiBootstrapDescriptorCopyWith (see above)
+  ZfaDiBootstrapDescriptorFields (see above)
+  ZfaDiBootstrapDescriptorLenses (see above)
+  ZfaDiBootstrapDescriptorMockData (see above)
+  ZfaDiBootstrapDescriptorWireFixtures (see above)
+  ZfaDocument (see above)
+  ZfaDrainOutcome (see above)
+  ZfaDurableTask (see above)
+  ZfaDurableUseCase (see above)
+  ZfaEffect (see above)
+  ZfaFailureClassifier (see above)
+  ZfaFeatureFlag (see above)
+  ZfaFeatureFlagCopyWith (see above)
+  ZfaFeatureFlagFields (see above)
+  ZfaFeatureFlagLenses (see above)
+  ZfaFeatureFlagMockData (see above)
+  ZfaFeatureFlagType (see above)
+  ZfaFeatureFlagWireFixtures (see above)
+  ZfaFeatureState (see above)
+  ZfaFlightRecord (see above)
+  ZfaFlightRecordCopyWith (see above)
+  ZfaFlightRecordFields (see above)
+  ZfaFlightRecordKind (see above)
+  ZfaFlightRecordLenses (see above)
+  ZfaFlightRecordMockData (see above)
+  ZfaFlightRecordWireFixtures (see above)
+  ZfaFlightRecorder (see above)
+  ZfaFlightRecorderArchive (see above)
+  ZfaFlightRecorderProvider (see above)
+  ZfaFxRate (see above)
+  ZfaFxRateCopyWith (see above)
+  ZfaFxRateFields (see above)
+  ZfaFxRateLenses (see above)
+  ZfaFxRateMockData (see above)
+  ZfaFxRateWireFixtures (see above)
+  ZfaIdempotencyRecord (see above)
+  ZfaIdempotencyRecordCopyWith (see above)
+  ZfaIdempotencyRecordLenses (see above)
+  ZfaIdempotencyStatus (see above)
+  ZfaIdempotencyStorage (see above)
+  ZfaIdempotencyStore (see above)
+  ZfaIncidentBundle (see above)
+  ZfaIncidentBundleCopyWith (see above)
+  ZfaIncidentBundleFields (see above)
+  ZfaIncidentBundleLenses (see above)
+  ZfaIncidentBundleMockData (see above)
+  ZfaIncidentBundleWireFixtures (see above)
+  ZfaIndexPlanKind (see above)
+  ZfaIntentRegistry (see above)
+  ZfaJournalSegment (see above)
+  ZfaJournalStorage (see above)
+  ZfaJournalStorageDurability (see above)
+  ZfaLayerSpec (see above)
+  ZfaLayerSpecCopyWith (see above)
+  ZfaLayerSpecFields (see above)
+  ZfaLayerSpecLenses (see above)
+  ZfaLayerSpecMockData (see above)
+  ZfaLayerSpecWireFixtures (see above)
+  ZfaLeakReport (see above)
+  ZfaLeakReportCopyWith (see above)
+  ZfaLeakReportFields (see above)
+  ZfaLeakReportLenses (see above)
+  ZfaLeakReportMockData (see above)
+  ZfaLeakReportWireFixtures (see above)
+  ZfaLink (see above)
+  ZfaLinkBase (see above)
+  ZfaMarketContext (see above)
+  ZfaMarketContextCopyWith (see above)
+  ZfaMarketContextFields (see above)
+  ZfaMarketContextLenses (see above)
+  ZfaMarketContextMockData (see above)
+  ZfaMarketContextProvider (see above)
+  ZfaMarketContextWireFixtures (see above)
+  ZfaMediaCacheService (see above)
+  ZfaMemo (see above)
+  ZfaMiddleware (see above)
+  ZfaMisuseError (see above)
+  ZfaModule (see above)
+  ZfaMoney (see above)
+  ZfaMoneyCopyWith (see above)
+  ZfaMoneyFields (see above)
+  ZfaMoneyLenses (see above)
+  ZfaMoneyMockData (see above)
+  ZfaMoneyRounding (see above)
+  ZfaMoneyWireFixtures (see above)
+  ZfaNavigationPort (see above)
+  ZfaNode (see above)
+  ZfaOutboxCodec (see above)
+  ZfaOutboxDrain (see above)
+  ZfaOutboxEntry (see above)
+  ZfaOutboxEntryCopyWith (see above)
+  ZfaOutboxEntryLenses (see above)
+  ZfaOutboxStorage (see above)
+  ZfaOwned (see above)
+  ZfaPersistenceDescriptor (see above)
+  ZfaPersistenceDescriptorMockData (see above)
+  ZfaPersistenceDescriptorWireCodecs (see above)
+  ZfaPersistenceDescriptorWireFixtures (see above)
+  ZfaPhase (see above)
+  ZfaPhaseRuntime (see above)
+  ZfaPiiRedactionPolicy (see above)
+  ZfaPipeline (see above)
+  ZfaPlatformCallGuard (see above)
+  ZfaPlatformFailureMapper (see above)
+  ZfaPlatformPort (see above)
+  ZfaPlatformPortRegistry (see above)
+  ZfaPluginContract (see above)
+  ZfaPluginContractCopyWith (see above)
+  ZfaPluginContractFields (see above)
+  ZfaPluginContractLenses (see above)
+  ZfaPluginContractMockData (see above)
+  ZfaPluginContractWireFixtures (see above)
+  ZfaPool (see above)
+  ZfaPoolStats (see above)
+  ZfaPoolStatsCopyWith (see above)
+  ZfaPoolStatsLenses (see above)
+  ZfaPresenter (see above)
+  ZfaPrincipal (see above)
+  ZfaPrincipalCopyWith (see above)
+  ZfaPrincipalKind (see above)
+  ZfaPrincipalLenses (see above)
+  ZfaProfileScope (see above)
+  ZfaProfileScoped (see above)
+  ZfaQuery (see above)
+  ZfaQueryPlan (see above)
+  ZfaReaction (see above)
+  ZfaReactionBus (see above)
+  ZfaReactionDeadLetter (see above)
+  ZfaReactionDeadLetterEntry (see above)
+  ZfaReactionHop (see above)
+  ZfaReactionIntentCodec (see above)
+  ZfaReactionRetryPolicy (see above)
+  ZfaReactionRun (see above)
+  ZfaRecoveryPolicy (see above)
+  ZfaRecoveryPolicyMockData (see above)
+  ZfaRecoveryPolicyWireCodecs (see above)
+  ZfaRecoveryPolicyWireFixtures (see above)
+  ZfaReplayDeclaringIntent (see above)
+  ZfaReplayPolicy (see above)
+  ZfaRoute (see above)
+  ZfaRouteCopyWith (see above)
+  ZfaRouteFields (see above)
+  ZfaRouteGuard (see above)
+  ZfaRouteIngress (see above)
+  ZfaRouteLenses (see above)
+  ZfaRouteMockData (see above)
+  ZfaRouteParams (see above)
+  ZfaRouteState (see above)
+  ZfaRouteStateCopyWith (see above)
+  ZfaRouteStateLenses (see above)
+  ZfaRouteWireFixtures (see above)
+  ZfaRuntimeTypeFailureClassifier (see above)
+  ZfaSchemaMigration (see above)
+  ZfaSchemaMigrationPlan (see above)
+  ZfaServiceKey (see above)
+  ZfaServiceRegistry (see above)
+  ZfaServiceScope (see above)
+  ZfaSignal (see above)
+  ZfaSignalLeakDetector (see above)
+  ZfaSingletonPolicy (see above)
+  ZfaSingletonPolicyMockData (see above)
+  ZfaSingletonPolicyWireCodecs (see above)
+  ZfaSingletonPolicyWireFixtures (see above)
+  ZfaStartupReport (see above)
+  ZfaStore (see above)
+  ZfaStoreAdapter (see above)
+  ZfaStoreBatch (see above)
+  ZfaStoreCacheMiddleware (see above)
+  ZfaStoreCommit (see above)
+  ZfaStoreKeyRef (see above)
+  ZfaStoreMutation (see above)
+  ZfaStoreMutationEntry (see above)
+  ZfaStoreMutationKind (see above)
+  ZfaStoreOp (see above)
+  ZfaStreamUseCase (see above)
+  ZfaSupervisor (see above)
+  ZfaSyncConflict (see above)
+  ZfaSyncCoordinator (see above)
+  ZfaSyncDrainPolicy (see above)
+  ZfaSyncEntityReport (see above)
+  ZfaSyncOutbox (see above)
+  ZfaSyncOutcome (see above)
+  ZfaSyncPull (see above)
+  ZfaSyncRegistration (see above)
+  ZfaSyncReport (see above)
+  ZfaSyncTick (see above)
+  ZfaSyncTransport (see above)
+  ZfaSyncUseCase (see above)
+  ZfaSyncWorker (see above)
+  ZfaSystemClock (see above)
+  ZfaTask (see above)
+  ZfaTaskCheckpoint (see above)
+  ZfaTaskCheckpointCopyWith (see above)
+  ZfaTaskCheckpointLenses (see above)
+  ZfaTaskPhase (see above)
+  ZfaTaskRecord (see above)
+  ZfaTaskRecordCopyWith (see above)
+  ZfaTaskRecordLenses (see above)
+  ZfaTaskRecoveryOutcome (see above)
+  ZfaTaskRecoveryOutcomeCopyWith (see above)
+  ZfaTaskRecoveryOutcomeFields (see above)
+  ZfaTaskRecoveryOutcomeLenses (see above)
+  ZfaTaskRecoveryOutcomeMockData (see above)
+  ZfaTaskRecoveryOutcomeWireFixtures (see above)
+  ZfaTaskRegistry (see above)
+  ZfaTaskResumeOutcome (see above)
+  ZfaTaskRetryPolicy (see above)
+  ZfaTaskRunner (see above)
+  ZfaTaskStatus (see above)
+  ZfaTaskStorage (see above)
+  ZfaTestingContract (see above)
+  ZfaTestingContractCopyWith (see above)
+  ZfaTestingContractFields (see above)
+  ZfaTestingContractLenses (see above)
+  ZfaTestingContractMockData (see above)
+  ZfaTestingContractWireFixtures (see above)
+  ZfaTokenRefresher (see above)
+  ZfaTransportFailureClassifier (see above)
+  ZfaTypeRegistry (see above)
+  ZfaUseCase (see above)
+  ZfaVirtualClock (see above)
+  ZfaWalJournal (see above)
+  ZfaWalReactionDeadLetter (see above)
+  ZfaWalRecord (see above)
+  ZfaWalRecordCopyWith (see above)
+  ZfaWalRecordLenses (see above)
+  ZfaWalStatus (see above)
+  ZfaWatch (see above)
+  ZfaWidgetBridgeDescriptorCopyWith (see above)
+  ZfaWidgetBridgeDescriptorFields (see above)
+  ZfaWidgetBridgeDescriptorLenses (see above)
+  ZfaWidgetBridgeDescriptorMockData (see above)
+  ZfaWidgetBridgeDescriptorWireFixtures (see above)
+  ZorphyBoundaryResult (see above)
+  ZorphyBoundedWireEncodable (see above)
+  ZorphyEntity (see above)
+  ZorphyEntityBase (see above)
+  ZorphyEntityDescriptor (see above)
+  ZorphyFilter (see above)
+  ZorphyIntent (see above)
+  ZorphyIntentBase (see above)
+  ZorphyLens (see above)
+  ZorphyPatch (see above)
+  ZorphyPatchWire (see above)
+  ZorphyState (see above)
+  ZorphyStateBase (see above)
+  ZorphyWireMode (see above)
+  ZuraffaBootstrap (see above)
+  AppFailureClassification (see above)
+  AppFailureWhenE (see above)
+  AsyncSliceFailedMorphing (see above)
+  AsyncSliceIdleMorphing (see above)
+  AsyncSliceLoadingMorphing (see above)
+  AsyncSliceReadyMorphing (see above)
+  AsyncSliceWhenE (see above)
+  BoundaryViolationFailureMorphing (see above)
+  CacheFirstPolicyMorphing (see above)
+  CachePolicyWhenE (see above)
+  CancelledFailureMorphing (see above)
+  CompositeAbortFailureMorphing (see above)
+  ConflictFailureMorphing (see above)
+  DeferRecoveryPolicyMorphing (see above)
+  EagerSingletonPolicyMorphing (see above)
+  FileWalPersistenceDescriptorMorphing (see above)
+  InMemoryPersistenceDescriptorMorphing (see above)
+  InterruptedFailureMorphing (see above)
+  LazySingletonPolicyMorphing (see above)
+  NetworkFailureMorphing (see above)
+  NetworkFirstPolicyMorphing (see above)
+  NoCachePolicyMorphing (see above)
+  NotFoundFailureMorphing (see above)
+  PolicyDeniedFailureMorphing (see above)
+  RateLimitFailureMorphing (see above)
+  RecoverOnStartupPolicyMorphing (see above)
+  SqlitePersistenceDescriptorMorphing (see above)
+  StaleWhileRevalidatePolicyMorphing (see above)
+  StorageFailureMorphing (see above)
+  SyncCursorRejectedFailureMorphing (see above)
+  TimeoutFailureMorphing (see above)
+  UnauthenticatedFailureMorphing (see above)
+  UnexpectedFailureMorphing (see above)
+  ZfaDescriptorPrincipalKey (see above)
+  ZfaIdempotencyStorageProfiles (see above)
+  ZfaIncidentBundleConnectivity (see above)
+  ZfaIncidentBundleTraceJson (see above)
+  ZfaJournalStorageProfiles (see above)
+  ZfaLeakReportDerived (see above)
+  ZfaMoneyArithmetic (see above)
+  ZfaOutboxStorageProfiles (see above)
+  ZfaPersistenceDescriptorWhenE (see above)
+  ZfaRecoveryPolicyWhenE (see above)
+  ZfaSingletonPolicyWhenE (see above)
+  ZfaStoreIndexTuple (see above)
+  ZfaTaskStorageProfiles (see above)
+  ZfaWalRecordKey (see above)
+  FailureClassifier (see above)
+  FileRowsReader (see above)
+  FileRowsWriter (see above)
+  ZfaCacheDecoder (see above)
+  ZfaCancellation (see above)
+  ZfaCollectionPressure (see above)
+  ZfaHandler (see above)
+  ZfaMockSeedBuilder (see above)
+  ZfaNext (see above)
+  ZfaPatchDecoder (see above)
+  ZfaReactionRunner (see above)
+  ZfaStoreIndex (see above)
+  ZfaTokenMint (see above)
 package:zuraffa/zuraffa_testing.dart:
   xrayExtensionPrefix (static const getter: String = 'ext.zuraffa.')
   expectXrayCoherent (function: void Function(Map<String, Object?>, {Map<String, Object?>? tree}))
@@ -5723,6 +6450,7 @@ package:zuraffa/zuraffa_web.dart:
   InMemoryStoreDataSource (see above)
   InMemorySyncTransport (see above)
   InMemoryTaskStorage (see above)
+  InMemoryZfaLink (see above)
   InMemoryZfaStore (see above)
   InProcessZfaLink (see above)
   InlineComputePool (see above)
@@ -5954,6 +6682,8 @@ package:zuraffa/zuraffa_web.dart:
   ZfaLeakReportLenses (see above)
   ZfaLeakReportMockData (see above)
   ZfaLeakReportWireFixtures (see above)
+  ZfaLink (see above)
+  ZfaLinkBase (see above)
   ZfaMarketContext (see above)
   ZfaMarketContextCopyWith (see above)
   ZfaMarketContextFields (see above)
@@ -6190,6 +6920,7 @@ package:zuraffa/zuraffa_web.dart:
   ZfaHandler (see above)
   ZfaMockSeedBuilder (see above)
   ZfaNext (see above)
+  ZfaPatchDecoder (see above)
   ZfaReactionRunner (see above)
   ZfaStoreIndex (see above)
   ZfaTokenMint (see above)
@@ -6211,6 +6942,7 @@ dart:async:
   Future (referenced)
   FutureOr (referenced)
   Stream (referenced)
+  StreamController (referenced)
   Timer (referenced)
 dart:core:
   DateTime (referenced)
@@ -6245,7 +6977,7 @@ package:http/src/client.dart (^1.2.0):
   Client (referenced)
 package:sqlite3/src/ffi/api.dart (^3.0.0):
   Database (referenced)
-package:zorphy_annotation/src/archetype_bases.dart (^5.0.0):
+package:zorphy_annotation/src/archetype_bases.dart (^5.0.1):
   ZorphyBoundedWireEncodable (see above)
   ZorphyEntityBase (see above)
   ZorphyIntentBase (see above)
@@ -6254,48 +6986,48 @@ package:zorphy_annotation/src/archetype_bases.dart (^5.0.0):
   ZorphyUnionBase (referenced)
   ZorphyValueBase (referenced)
   ZorphyWireEncodable (referenced)
-package:zorphy_annotation/src/archetypes.dart (^5.0.0):
+package:zorphy_annotation/src/archetypes.dart (^5.0.1):
   ZorphyEntity (see above)
   ZorphyIntent (see above)
   ZorphyState (see above)
-package:zorphy_annotation/src/boundary.dart (^5.0.0):
+package:zorphy_annotation/src/boundary.dart (^5.0.1):
   BoundaryErr (see above)
   BoundaryOk (see above)
   FieldViolation (see above)
   ZorphyBoundaryResult (see above)
-package:zorphy_annotation/src/lens.dart (^5.0.0):
+package:zorphy_annotation/src/lens.dart (^5.0.1):
   ZorphyLens (see above)
-package:zorphy_annotation/src/patch.dart (^5.0.0):
+package:zorphy_annotation/src/patch.dart (^5.0.1):
   ListPatchDelta (referenced)
   MapPatchDelta (referenced)
   PatchValue (see above)
   SetPatchDelta (referenced)
   ZorphyPatch (see above)
-package:zorphy_annotation/src/patch_wire.dart (^5.0.0):
+package:zorphy_annotation/src/patch_wire.dart (^5.0.1):
   ZorphyPatchWire (see above)
-package:zorphy_annotation/src/query/field.dart (^5.0.0):
+package:zorphy_annotation/src/query/field.dart (^5.0.1):
   ZorphyDescriptorField (referenced)
-package:zorphy_annotation/src/wire_codec_table.dart (^5.0.0):
+package:zorphy_annotation/src/wire_codec_table.dart (^5.0.1):
   ZorphyWireCodecTable (referenced)
-package:zorphy_annotation/src/zorphy_entity_descriptor.dart (^5.0.0):
+package:zorphy_annotation/src/zorphy_entity_descriptor.dart (^5.0.1):
   ZorphyEntityDescriptor (see above)
   ZorphyTypeDescriptor (referenced)
   ZorphyValueDescriptor (referenced)
-package:zorphy_annotation/src/zorphy_field.dart (^5.0.0):
+package:zorphy_annotation/src/zorphy_field.dart (^5.0.1):
   ZorphyField (referenced)
   ZorphyIndex (referenced)
-package:zorphy_annotation/src/zorphy_query_predicates.dart (^5.0.0):
+package:zorphy_annotation/src/zorphy_query_predicates.dart (^5.0.1):
   ZorphyFilter (see above)
   ZorphySort (referenced)
-package:zorphy_annotation/src/zorphy_wire_mode.dart (^5.0.0):
+package:zorphy_annotation/src/zorphy_wire_mode.dart (^5.0.1):
   ZorphyWireMode (see above)
-package:zuraffa_core/src/di/zfa_container.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/di/zfa_container.dart (^8.0.0-dev.80):
   ZfaContainer (see above)
-package:zuraffa_core/src/durable/background/in_memory_background_scheduler.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/background/in_memory_background_scheduler.dart (^8.0.0-dev.80):
   InMemoryBackgroundScheduler (see above)
-package:zuraffa_core/src/durable/background/zfa_background_run_outcome.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/background/zfa_background_run_outcome.dart (^8.0.0-dev.80):
   ZfaBackgroundRunOutcome (see above)
-package:zuraffa_core/src/durable/background/zfa_background_schedule.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/background/zfa_background_schedule.dart (^8.0.0-dev.80):
   $ZfaBackgroundSchedule (see above)
   ZfaBackgroundBackoffPolicy (see above)
   ZfaBackgroundSchedule (see above)
@@ -6304,11 +7036,11 @@ package:zuraffa_core/src/durable/background/zfa_background_schedule.dart (^8.0.0
   ZfaBackgroundScheduleLenses (see above)
   ZfaBackgroundScheduleMockData (see above)
   ZfaBackgroundScheduleWireFixtures (see above)
-package:zuraffa_core/src/durable/background/zfa_background_scheduler_port.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/background/zfa_background_scheduler_port.dart (^8.0.0-dev.80):
   ZfaBackgroundCheckpointLedger (see above)
   ZfaBackgroundSchedulerPort (see above)
   ZfaBackgroundSchedulerSubject (see above)
-package:zuraffa_core/src/durable/cache/cache_policy.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/cache/cache_policy.dart (^8.0.0-dev.80):
   $CacheFirstPolicy (see above)
   $CachePolicy (see above)
   $NetworkFirstPolicy (see above)
@@ -6345,16 +7077,16 @@ package:zuraffa_core/src/durable/cache/cache_policy.dart (^8.0.0-dev.77):
   NetworkFirstPolicyMorphing (see above)
   NoCachePolicyMorphing (see above)
   StaleWhileRevalidatePolicyMorphing (see above)
-package:zuraffa_core/src/durable/cache/zfa_media_cache_service.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/cache/zfa_media_cache_service.dart (^8.0.0-dev.80):
   CachedAsset (see above)
   ZfaMediaCacheService (see above)
-package:zuraffa_core/src/durable/cache/zfa_store_cache_middleware.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/cache/zfa_store_cache_middleware.dart (^8.0.0-dev.80):
   ZfaStoreCacheMiddleware (see above)
   ZfaCacheDecoder (see above)
-package:zuraffa_core/src/durable/canonical_json.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/canonical_json.dart (^8.0.0-dev.80):
   zfaCanonicalDigest (see above)
   zfaCanonicalJson (see above)
-package:zuraffa_core/src/durable/idempotency/zfa_idempotency_store.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/idempotency/zfa_idempotency_store.dart (^8.0.0-dev.80):
   InMemoryIdempotencyStorage (see above)
   ZfaIdempotencyRecord (see above)
   ZfaIdempotencyRecordCopyWith (see above)
@@ -6364,13 +7096,13 @@ package:zuraffa_core/src/durable/idempotency/zfa_idempotency_store.dart (^8.0.0-
   ZfaIdempotencyStore (see above)
   ZfaReplayPolicy (see above)
   ZfaIdempotencyStorageProfiles (see above)
-package:zuraffa_core/src/durable/migration/zfa_schema_migration.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/migration/zfa_schema_migration.dart (^8.0.0-dev.80):
   ZfaSchemaMigration (see above)
   ZfaSchemaMigrationPlan (see above)
-package:zuraffa_core/src/durable/module/zfa_module.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/module/zfa_module.dart (^8.0.0-dev.80):
   ZfaBootstrapBuilder (see above)
   ZfaModule (see above)
-package:zuraffa_core/src/durable/observability/zfa_flight_record.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/observability/zfa_flight_record.dart (^8.0.0-dev.80):
   $ZfaFlightRecord (see above)
   ZfaFlightRecord (see above)
   ZfaFlightRecordCopyWith (see above)
@@ -6379,12 +7111,12 @@ package:zuraffa_core/src/durable/observability/zfa_flight_record.dart (^8.0.0-de
   ZfaFlightRecordLenses (see above)
   ZfaFlightRecordMockData (see above)
   ZfaFlightRecordWireFixtures (see above)
-package:zuraffa_core/src/durable/observability/zfa_flight_recorder.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/observability/zfa_flight_recorder.dart (^8.0.0-dev.80):
   zfaStableFailureName (see above)
   InMemoryFlightRecorderArchive (see above)
   ZfaFlightRecorder (see above)
   ZfaFlightRecorderArchive (see above)
-package:zuraffa_core/src/durable/observability/zfa_incident_bundle.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/observability/zfa_incident_bundle.dart (^8.0.0-dev.80):
   zfaIncidentBundleSchemaVersion (see above)
   zfaIncidentBundleFromTraceJson (see above)
   $ZfaIncidentBundle (see above)
@@ -6396,28 +7128,28 @@ package:zuraffa_core/src/durable/observability/zfa_incident_bundle.dart (^8.0.0-
   ZfaIncidentBundleWireFixtures (see above)
   ZfaIncidentBundleConnectivity (see above)
   ZfaIncidentBundleTraceJson (see above)
-package:zuraffa_core/src/durable/observability/zfa_pii_redaction.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/observability/zfa_pii_redaction.dart (^8.0.0-dev.80):
   zfaDefaultSensitiveKeyFragments (see above)
   zfaRedactedMarker (see above)
   ZfaPiiRedactionPolicy (see above)
-package:zuraffa_core/src/durable/profile/zfa_profile_scope.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/profile/zfa_profile_scope.dart (^8.0.0-dev.80):
   ZfaProfileScope (see above)
   ZfaProfileScoped (see above)
-package:zuraffa_core/src/durable/reaction/zfa_wal_reaction_dead_letter.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/reaction/zfa_wal_reaction_dead_letter.dart (^8.0.0-dev.80):
   ZfaWalReactionDeadLetter (see above)
-package:zuraffa_core/src/durable/store/fault_injecting_store_adapter.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/store/fault_injecting_store_adapter.dart (^8.0.0-dev.80):
   FaultInjectingStoreAdapter (see above)
-package:zuraffa_core/src/durable/store/in_memory_zfa_store.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/store/in_memory_zfa_store.dart (^8.0.0-dev.80):
   InMemoryZfaStore (see above)
-package:zuraffa_core/src/durable/store/zfa_document.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/store/zfa_document.dart (^8.0.0-dev.80):
   ZfaDocument (see above)
-package:zuraffa_core/src/durable/store/zfa_index.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/store/zfa_index.dart (^8.0.0-dev.80):
   zfaStoreIndex (see above)
   ZfaIndexPlanKind (see above)
   ZfaQueryPlan (see above)
   ZfaStoreIndexTuple (see above)
   ZfaStoreIndex (see above)
-package:zuraffa_core/src/durable/store/zfa_principal_key.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/store/zfa_principal_key.dart (^8.0.0-dev.80):
   zfaCanonicalKeyText (see above)
   zfaDecodePrincipalKey (see above)
   zfaEncodePrincipalKey (see above)
@@ -6425,9 +7157,9 @@ package:zuraffa_core/src/durable/store/zfa_principal_key.dart (^8.0.0-dev.77):
   zfaPrincipalKeyWireDigest (see above)
   zfaPrincipalKeyWireValue (see above)
   zfaSamePrincipalKey (see above)
-package:zuraffa_core/src/durable/store/zfa_query.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/store/zfa_query.dart (^8.0.0-dev.80):
   ZfaQuery (see above)
-package:zuraffa_core/src/durable/store/zfa_store.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/store/zfa_store.dart (^8.0.0-dev.80):
   ZfaStore (see above)
   ZfaStoreBatch (see above)
   ZfaStoreCommit (see above)
@@ -6435,21 +7167,21 @@ package:zuraffa_core/src/durable/store/zfa_store.dart (^8.0.0-dev.77):
   ZfaStoreMutation (see above)
   ZfaStoreMutationEntry (see above)
   ZfaStoreMutationKind (see above)
-package:zuraffa_core/src/durable/store/zfa_store_access.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/store/zfa_store_access.dart (^8.0.0-dev.80):
   ZfaStoreAccess (referenced)
-package:zuraffa_core/src/durable/store/zfa_store_adapter.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/store/zfa_store_adapter.dart (^8.0.0-dev.80):
   ZfaStoreAdapter (see above)
   ZfaStoreOp (see above)
   ZfaMockSeedBuilder (see above)
-package:zuraffa_core/src/durable/store/zfa_type_registry.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/store/zfa_type_registry.dart (^8.0.0-dev.80):
   ZfaTypeRegistry (see above)
-package:zuraffa_core/src/durable/store/zfa_watch.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/store/zfa_watch.dart (^8.0.0-dev.80):
   ZfaWatch (see above)
-package:zuraffa_core/src/durable/supervisor/zfa_supervisor.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/supervisor/zfa_supervisor.dart (^8.0.0-dev.80):
   ZfaSupervisor (see above)
-package:zuraffa_core/src/durable/sync/zfa_sync_drain_policy.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/sync/zfa_sync_drain_policy.dart (^8.0.0-dev.80):
   ZfaSyncDrainPolicy (see above)
-package:zuraffa_core/src/durable/sync/zfa_sync_outbox.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/sync/zfa_sync_outbox.dart (^8.0.0-dev.80):
   zfaDecodeOutboxEntry (see above)
   zfaDescriptorOutboxCodec (see above)
   zfaMergeThreeWay (see above)
@@ -6468,14 +7200,14 @@ package:zuraffa_core/src/durable/sync/zfa_sync_outbox.dart (^8.0.0-dev.77):
   ZfaSyncOutbox (see above)
   ZfaSyncTick (see above)
   ZfaOutboxStorageProfiles (see above)
-package:zuraffa_core/src/durable/sync/zfa_sync_transport.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/sync/zfa_sync_transport.dart (^8.0.0-dev.80):
   ZfaSyncPull (see above)
   ZfaSyncTransport (see above)
-package:zuraffa_core/src/durable/sync/zfa_sync_worker.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/sync/zfa_sync_worker.dart (^8.0.0-dev.80):
   ZfaSyncWorker (see above)
-package:zuraffa_core/src/durable/task/zfa_memo.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/task/zfa_memo.dart (^8.0.0-dev.80):
   ZfaMemo (see above)
-package:zuraffa_core/src/durable/task/zfa_task_checkpoint.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/task/zfa_task_checkpoint.dart (^8.0.0-dev.80):
   zfaDecodeTaskRecord (see above)
   ZfaCheckpointStatus (see above)
   ZfaTaskCheckpoint (see above)
@@ -6485,7 +7217,7 @@ package:zuraffa_core/src/durable/task/zfa_task_checkpoint.dart (^8.0.0-dev.77):
   ZfaTaskRecordCopyWith (see above)
   ZfaTaskRecordLenses (see above)
   ZfaTaskStatus (see above)
-package:zuraffa_core/src/durable/task/zfa_task_runner.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/task/zfa_task_runner.dart (^8.0.0-dev.80):
   ZfaDurableUseCase (see above)
   ZfaPhaseRuntime (see above)
   ZfaTask (see above)
@@ -6493,15 +7225,15 @@ package:zuraffa_core/src/durable/task/zfa_task_runner.dart (^8.0.0-dev.77):
   ZfaTaskRegistry (see above)
   ZfaTaskResumeOutcome (see above)
   ZfaTaskRunner (see above)
-package:zuraffa_core/src/durable/task/zfa_task_storage.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/task/zfa_task_storage.dart (^8.0.0-dev.80):
   InMemoryTaskStorage (see above)
   ZfaTaskStorage (see above)
   ZfaTaskStorageProfiles (see above)
-package:zuraffa_core/src/durable/wal/jsonl_journal_storage.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/wal/jsonl_journal_storage.dart (^8.0.0-dev.80):
   InMemoryJournalSegment (see above)
   JsonlJournalStorage (see above)
   ZfaJournalSegment (see above)
-package:zuraffa_core/src/durable/wal/zfa_wal_journal.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/durable/wal/zfa_wal_journal.dart (^8.0.0-dev.80):
   InMemoryJournalStorage (see above)
   ZfaIntentRegistry (see above)
   ZfaJournalStorage (see above)
@@ -6513,11 +7245,11 @@ package:zuraffa_core/src/durable/wal/zfa_wal_journal.dart (^8.0.0-dev.77):
   ZfaWalStatus (see above)
   ZfaJournalStorageProfiles (see above)
   ZfaWalRecordKey (see above)
-package:zuraffa_core/src/runtime/annotation/zfa_durable_task.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/annotation/zfa_durable_task.dart (^8.0.0-dev.80):
   ZfaDurableTask (see above)
-package:zuraffa_core/src/runtime/annotation/zfa_phase.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/annotation/zfa_phase.dart (^8.0.0-dev.80):
   ZfaPhase (see above)
-package:zuraffa_core/src/runtime/annotation/zfa_route.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/annotation/zfa_route.dart (^8.0.0-dev.80):
   $ZfaRoute (see above)
   ZfaRoute (see above)
   ZfaRouteCopyWith (see above)
@@ -6525,18 +7257,18 @@ package:zuraffa_core/src/runtime/annotation/zfa_route.dart (^8.0.0-dev.77):
   ZfaRouteLenses (see above)
   ZfaRouteMockData (see above)
   ZfaRouteWireFixtures (see above)
-package:zuraffa_core/src/runtime/config/app_version_gate_service.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/config/app_version_gate_service.dart (^8.0.0-dev.80):
   AppVersionGateService (see above)
   AppVersionPolicySource (see above)
   AppVersionStatus (see above)
-package:zuraffa_core/src/runtime/config/feature_flag_service.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/config/feature_flag_service.dart (^8.0.0-dev.80):
   FeatureFlagCache (see above)
   FeatureFlagService (see above)
   FeatureFlagSource (see above)
-package:zuraffa_core/src/runtime/config/zfa_app_version.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/config/zfa_app_version.dart (^8.0.0-dev.80):
   compareAppVersions (see above)
   tryCompareAppVersions (see above)
-package:zuraffa_core/src/runtime/config/zfa_app_version_policy.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/config/zfa_app_version_policy.dart (^8.0.0-dev.80):
   $ZfaAppVersionPolicy (see above)
   ZfaAppVersionPolicy (see above)
   ZfaAppVersionPolicyCopyWith (see above)
@@ -6544,7 +7276,7 @@ package:zuraffa_core/src/runtime/config/zfa_app_version_policy.dart (^8.0.0-dev.
   ZfaAppVersionPolicyLenses (see above)
   ZfaAppVersionPolicyMockData (see above)
   ZfaAppVersionPolicyWireFixtures (see above)
-package:zuraffa_core/src/runtime/config/zfa_feature_flag.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/config/zfa_feature_flag.dart (^8.0.0-dev.80):
   $ZfaFeatureFlag (see above)
   ZfaFeatureFlag (see above)
   ZfaFeatureFlagCopyWith (see above)
@@ -6553,22 +7285,22 @@ package:zuraffa_core/src/runtime/config/zfa_feature_flag.dart (^8.0.0-dev.77):
   ZfaFeatureFlagMockData (see above)
   ZfaFeatureFlagType (see above)
   ZfaFeatureFlagWireFixtures (see above)
-package:zuraffa_core/src/runtime/connectivity/zfa_connectivity_service.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/connectivity/zfa_connectivity_service.dart (^8.0.0-dev.80):
   ZfaConnectivityService (see above)
   ZfaConnectivityState (see above)
-package:zuraffa_core/src/runtime/context/cancellation_token.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/context/cancellation_token.dart (^8.0.0-dev.80):
   CancellationToken (see above)
-package:zuraffa_core/src/runtime/context/cost_budget.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/context/cost_budget.dart (^8.0.0-dev.80):
   CostBudget (see above)
-package:zuraffa_core/src/runtime/context/cost_ledger.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/context/cost_ledger.dart (^8.0.0-dev.80):
   ZfaCostLedger (see above)
-package:zuraffa_core/src/runtime/context/zfa_clock.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/context/zfa_clock.dart (^8.0.0-dev.80):
   ZfaClock (see above)
   ZfaSystemClock (see above)
-package:zuraffa_core/src/runtime/context/zfa_context.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/context/zfa_context.dart (^8.0.0-dev.80):
   ZfaContext (see above)
   ZfaContextAbortedException (see above)
-package:zuraffa_core/src/runtime/context/zfa_market_context.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/context/zfa_market_context.dart (^8.0.0-dev.80):
   $ZfaMarketContext (see above)
   ZfaMarketContext (see above)
   ZfaMarketContextCopyWith (see above)
@@ -6576,20 +7308,20 @@ package:zuraffa_core/src/runtime/context/zfa_market_context.dart (^8.0.0-dev.77)
   ZfaMarketContextLenses (see above)
   ZfaMarketContextMockData (see above)
   ZfaMarketContextWireFixtures (see above)
-package:zuraffa_core/src/runtime/context/zfa_principal.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/context/zfa_principal.dart (^8.0.0-dev.80):
   ZfaPrincipal (see above)
   ZfaPrincipalCopyWith (see above)
   ZfaPrincipalKind (see above)
   ZfaPrincipalLenses (see above)
-package:zuraffa_core/src/runtime/context/zfa_virtual_clock.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/context/zfa_virtual_clock.dart (^8.0.0-dev.80):
   ZfaVirtualClock (see above)
-package:zuraffa_core/src/runtime/controller/zfa_controller.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/controller/zfa_controller.dart (^8.0.0-dev.80):
   ZfaController (see above)
   ZfaDefaultController (see above)
   ZfaPresenter (see above)
-package:zuraffa_core/src/runtime/descriptor/zfa_descriptor_key.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/descriptor/zfa_descriptor_key.dart (^8.0.0-dev.80):
   ZfaDescriptorPrincipalKey (see above)
-package:zuraffa_core/src/runtime/failure/app_failure.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/failure/app_failure.dart (^8.0.0-dev.80):
   zfaTransportErrorTypeNames (see above)
   $AppFailure (see above)
   $BoundaryViolationFailure (see above)
@@ -6710,27 +7442,33 @@ package:zuraffa_core/src/runtime/failure/app_failure.dart (^8.0.0-dev.77):
   TimeoutFailureMorphing (see above)
   UnauthenticatedFailureMorphing (see above)
   UnexpectedFailureMorphing (see above)
-package:zuraffa_core/src/runtime/failure/app_failure_extensions.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/failure/app_failure_extensions.dart (^8.0.0-dev.80):
   appFailureFromWireChecked (see above)
   AppFailureClassification (see above)
-package:zuraffa_core/src/runtime/failure/failure_classifier.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/failure/failure_classifier.dart (^8.0.0-dev.80):
   ZfaCallbackFailureClassifier (see above)
   ZfaChainedFailureClassifier (see above)
   ZfaRuntimeTypeFailureClassifier (see above)
   ZfaTransportFailureClassifier (see above)
   FailureClassifier (see above)
-package:zuraffa_core/src/runtime/failure/network_failure_reason.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/failure/network_failure_reason.dart (^8.0.0-dev.80):
   NetworkFailureReason (see above)
-package:zuraffa_core/src/runtime/failure/result.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/failure/result.dart (^8.0.0-dev.80):
   Err (see above)
   Ok (see above)
   Result (see above)
-package:zuraffa_core/src/runtime/lifecycle/zfa_drain.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/lifecycle/zfa_drain.dart (^8.0.0-dev.80):
   zfaAwaitDrain (see above)
   ZfaDrainOutcome (see above)
-package:zuraffa_core/src/runtime/link/zfa_link.dart (^8.0.0-dev.77):
-  ZfaLink (referenced)
-package:zuraffa_core/src/runtime/money/zfa_money.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/link/zfa_link.dart (^8.0.0-dev.80):
+  IsolateZfaLink (see above)
+  SocketZfaLink (see above)
+package:zuraffa_core/src/runtime/link/zfa_link_core.dart (^8.0.0-dev.80):
+  InMemoryZfaLink (see above)
+  ZfaLink (see above)
+  ZfaLinkBase (see above)
+  ZfaPatchDecoder (see above)
+package:zuraffa_core/src/runtime/money/zfa_money.dart (^8.0.0-dev.80):
   $ZfaFxRate (see above)
   $ZfaMoney (see above)
   ZfaFxRate (see above)
@@ -6745,56 +7483,56 @@ package:zuraffa_core/src/runtime/money/zfa_money.dart (^8.0.0-dev.77):
   ZfaMoneyLenses (see above)
   ZfaMoneyMockData (see above)
   ZfaMoneyWireFixtures (see above)
-package:zuraffa_core/src/runtime/money/zfa_money_extensions.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/money/zfa_money_extensions.dart (^8.0.0-dev.80):
   zfaIso4217MinorUnits (see above)
   zfaIso4217MinorUnitDigits (see above)
   ZfaMoneyRounding (see above)
   ZfaMoneyArithmetic (see above)
-package:zuraffa_core/src/runtime/pipeline/zfa_middleware.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/pipeline/zfa_middleware.dart (^8.0.0-dev.80):
   ZfaMiddleware (see above)
   ZfaPipeline (see above)
   ZfaHandler (see above)
   ZfaNext (see above)
-package:zuraffa_core/src/runtime/pipeline/zfa_middlewares.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/pipeline/zfa_middlewares.dart (^8.0.0-dev.80):
   intentDigest (see above)
   DedupeMiddleware (see above)
   PolicyMiddleware (see above)
   RetryMiddleware (see above)
   TelemetryMiddleware (see above)
-package:zuraffa_core/src/runtime/pipeline/zfa_reaction.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/pipeline/zfa_reaction.dart (^8.0.0-dev.80):
   ZfaReaction (see above)
   ZfaReactionHop (see above)
   ZfaReactionRun (see above)
   ZfaReactionRunner (see above)
-package:zuraffa_core/src/runtime/pipeline/zfa_reaction_bus.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/pipeline/zfa_reaction_bus.dart (^8.0.0-dev.80):
   ZfaReactionBus (see above)
-package:zuraffa_core/src/runtime/pipeline/zfa_reaction_dead_letter.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/pipeline/zfa_reaction_dead_letter.dart (^8.0.0-dev.80):
   InMemoryReactionDeadLetter (see above)
   ZfaReactionDeadLetter (see above)
   ZfaReactionDeadLetterEntry (see above)
   ZfaReactionIntentCodec (see above)
-package:zuraffa_core/src/runtime/pipeline/zfa_reaction_retry_policy.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/pipeline/zfa_reaction_retry_policy.dart (^8.0.0-dev.80):
   ZfaReactionRetryPolicy (see above)
-package:zuraffa_core/src/runtime/pipeline/zfa_resilience_middlewares.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/pipeline/zfa_resilience_middlewares.dart (^8.0.0-dev.80):
   BulkheadMiddleware (see above)
   CircuitBreakerMiddleware (see above)
   RateLimitMiddleware (see above)
   ZfaCircuitState (see above)
-package:zuraffa_core/src/runtime/pipeline/zfa_token_refresh.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/pipeline/zfa_token_refresh.dart (^8.0.0-dev.80):
   TokenRefreshMiddleware (see above)
   ZfaTokenRefresher (see above)
   ZfaTokenMint (see above)
-package:zuraffa_core/src/runtime/platform/zfa_platform_call_guard.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/platform/zfa_platform_call_guard.dart (^8.0.0-dev.80):
   ZfaPlatformCallGuard (see above)
-package:zuraffa_core/src/runtime/platform/zfa_platform_failure_mapper.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/platform/zfa_platform_failure_mapper.dart (^8.0.0-dev.80):
   zfaPlatformChannelErrorCode (see above)
   zfaPlatformMissingPluginCode (see above)
   zfaPlatformNativeErrorCode (see above)
   ZfaPlatformFailureMapper (see above)
-package:zuraffa_core/src/runtime/platform/zfa_platform_port.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/platform/zfa_platform_port.dart (^8.0.0-dev.80):
   ZfaPlatformPort (see above)
   ZfaPlatformPortRegistry (see above)
-package:zuraffa_core/src/runtime/plugin/zfa_plugin_contract.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/plugin/zfa_plugin_contract.dart (^8.0.0-dev.80):
   kZfaPluginApiVersion (see above)
   tryDecodePluginContract (see above)
   $ZfaPluginContract (see above)
@@ -6804,7 +7542,7 @@ package:zuraffa_core/src/runtime/plugin/zfa_plugin_contract.dart (^8.0.0-dev.77)
   ZfaPluginContractLenses (see above)
   ZfaPluginContractMockData (see above)
   ZfaPluginContractWireFixtures (see above)
-package:zuraffa_core/src/runtime/proof/zfa_boundary_fuzz_runner.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/proof/zfa_boundary_fuzz_runner.dart (^8.0.0-dev.80):
   $ZfaFuzzCase (see above)
   $ZfaFuzzOutcome (see above)
   $ZfaFuzzRejection (see above)
@@ -6835,7 +7573,7 @@ package:zuraffa_core/src/runtime/proof/zfa_boundary_fuzz_runner.dart (^8.0.0-dev
   ZfaFuzzReportMockData (see above)
   ZfaFuzzReportWireFixtures (see above)
   ZfaFuzzReportDerived (see above)
-package:zuraffa_core/src/runtime/proof/zfa_proof_harness.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/proof/zfa_proof_harness.dart (^8.0.0-dev.80):
   $ZfaMutantRow (see above)
   $ZfaProofReport (see above)
   ZfaBaselineMutant (see above)
@@ -6855,7 +7593,7 @@ package:zuraffa_core/src/runtime/proof/zfa_proof_harness.dart (^8.0.0-dev.77):
   ZfaProofReportWireFixtures (see above)
   ZfaSeededMutant (see above)
   ZfaProofReportDerived (see above)
-package:zuraffa_core/src/runtime/proof/zfa_proof_suite.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/proof/zfa_proof_suite.dart (^8.0.0-dev.80):
   $ZfaProofSuiteReport (see above)
   ZfaProofFlow (see above)
   ZfaProofSuite (see above)
@@ -6866,7 +7604,7 @@ package:zuraffa_core/src/runtime/proof/zfa_proof_suite.dart (^8.0.0-dev.77):
   ZfaProofSuiteReportMockData (see above)
   ZfaProofSuiteReportWireFixtures (see above)
   ZfaProofSuiteReportCertified (see above)
-package:zuraffa_core/src/runtime/proof/zfa_signal_leak_detector.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/proof/zfa_signal_leak_detector.dart (^8.0.0-dev.80):
   $ZfaLeakReport (see above)
   ZfaLeakReport (see above)
   ZfaLeakReportCopyWith (see above)
@@ -6877,9 +7615,9 @@ package:zuraffa_core/src/runtime/proof/zfa_signal_leak_detector.dart (^8.0.0-dev
   ZfaSignalLeakDetector (see above)
   ZfaLeakReportDerived (see above)
   ZfaCollectionPressure (see above)
-package:zuraffa_core/src/runtime/proof/zfa_wire_boundary_proof.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/proof/zfa_wire_boundary_proof.dart (^8.0.0-dev.80):
   ZfaWireBoundaryProof (see above)
-package:zuraffa_core/src/runtime/proof/zfa_world_differential_gate.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/proof/zfa_world_differential_gate.dart (^8.0.0-dev.80):
   $ZfaDiffReport (see above)
   $ZfaDiffRow (see above)
   ZfaDiffClass (see above)
@@ -6900,25 +7638,25 @@ package:zuraffa_core/src/runtime/proof/zfa_world_differential_gate.dart (^8.0.0-
   ZfaDifferentialBehavior (see above)
   ZfaWorldDifferentialGate (see above)
   ZfaDiffReportDerived (see above)
-package:zuraffa_core/src/runtime/query/entity_query.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/query/entity_query.dart (^8.0.0-dev.80):
   EntityQuery (see above)
-package:zuraffa_core/src/runtime/route/zfa_navigation_port.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/route/zfa_navigation_port.dart (^8.0.0-dev.80):
   ZfaNavigationPort (see above)
-package:zuraffa_core/src/runtime/route/zfa_route_guard.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/route/zfa_route_guard.dart (^8.0.0-dev.80):
   ZfaRouteGuard (see above)
-package:zuraffa_core/src/runtime/route/zfa_route_params.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/route/zfa_route_params.dart (^8.0.0-dev.80):
   ZfaRouteParams (see above)
-package:zuraffa_core/src/runtime/route/zfa_route_state.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/route/zfa_route_state.dart (^8.0.0-dev.80):
   ZfaRouteIngress (see above)
   ZfaRouteState (see above)
   ZfaRouteStateCopyWith (see above)
   ZfaRouteStateLenses (see above)
-package:zuraffa_core/src/runtime/service/telemetry_instrumentation.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/service/telemetry_instrumentation.dart (^8.0.0-dev.80):
   zfaContextSpanRecord (see above)
   zfaMetricRecord (see above)
   zfaSpanRecord (see above)
   TelemetryInstrumentation (see above)
-package:zuraffa_core/src/runtime/service/telemetry_record.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/service/telemetry_record.dart (^8.0.0-dev.80):
   $TelemetryRecord (see above)
   TelemetryRecord (see above)
   TelemetryRecordCopyWith (see above)
@@ -6929,14 +7667,14 @@ package:zuraffa_core/src/runtime/service/telemetry_record.dart (^8.0.0-dev.77):
   TelemetrySeverity (see above)
   TelemetrySignalKind (see above)
   TelemetryStatus (see above)
-package:zuraffa_core/src/runtime/service/zfa_compute_pool.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/service/zfa_compute_pool.dart (^8.0.0-dev.80):
   InlineComputePool (see above)
   ZfaComputePool (see above)
-package:zuraffa_core/src/runtime/service/zfa_service_registry.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/service/zfa_service_registry.dart (^8.0.0-dev.80):
   ZfaServiceKey (see above)
   ZfaServiceRegistry (see above)
   ZfaServiceScope (see above)
-package:zuraffa_core/src/runtime/service/zfa_services.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/service/zfa_services.dart (^8.0.0-dev.80):
   ClockService (see above)
   CryptoHashService (see above)
   I18nService (see above)
@@ -6949,7 +7687,7 @@ package:zuraffa_core/src/runtime/service/zfa_services.dart (^8.0.0-dev.77):
   SessionService (see above)
   TelemetrySinkService (see above)
   ZfaCancellation (see above)
-package:zuraffa_core/src/runtime/signals/zfa_signals.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/signals/zfa_signals.dart (^8.0.0-dev.80):
   zfaBatch (see above)
   zfaUntracked (see above)
   ZfaComputed (see above)
@@ -6958,7 +7696,7 @@ package:zuraffa_core/src/runtime/signals/zfa_signals.dart (^8.0.0-dev.77):
   ZfaNode (see above)
   ZfaOwned (see above)
   ZfaSignal (see above)
-package:zuraffa_core/src/runtime/spec/zfa_layer_spec.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/spec/zfa_layer_spec.dart (^8.0.0-dev.80):
   $DeferRecoveryPolicy (see above)
   $EagerSingletonPolicy (see above)
   $FileWalPersistenceDescriptor (see above)
@@ -7061,7 +7799,7 @@ package:zuraffa_core/src/runtime/spec/zfa_layer_spec.dart (^8.0.0-dev.77):
   ZfaPersistenceDescriptorWhenE (see above)
   ZfaRecoveryPolicyWhenE (see above)
   ZfaSingletonPolicyWhenE (see above)
-package:zuraffa_core/src/runtime/state/async_slice.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/state/async_slice.dart (^8.0.0-dev.80):
   asyncSliceFromWire (see above)
   $AsyncSlice (see above)
   $AsyncSliceFailed (see above)
@@ -7083,55 +7821,55 @@ package:zuraffa_core/src/runtime/state/async_slice.dart (^8.0.0-dev.77):
   AsyncSliceLoadingMorphing (see above)
   AsyncSliceReadyMorphing (see above)
   AsyncSliceWhenE (see above)
-package:zuraffa_core/src/runtime/state/zfa_feature_state.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/state/zfa_feature_state.dart (^8.0.0-dev.80):
   PatchDraft (see above)
   ZfaFeatureState (see above)
-package:zuraffa_core/src/runtime/usecase/zfa_usecase.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/usecase/zfa_usecase.dart (^8.0.0-dev.80):
   StreamBackpressurePolicy (see above)
   ZfaBackgroundUseCase (see above)
   ZfaReplayDeclaringIntent (see above)
   ZfaStreamUseCase (see above)
   ZfaSyncUseCase (see above)
   ZfaUseCase (see above)
-package:zuraffa_core/src/runtime/zfa_pool.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/zfa_pool.dart (^8.0.0-dev.80):
   ZfaPool (see above)
   ZfaPoolStats (see above)
   ZfaPoolStatsCopyWith (see above)
   ZfaPoolStatsLenses (see above)
-package:zuraffa_core/src/runtime/zfa_task_retry_policy.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/runtime/zfa_task_retry_policy.dart (^8.0.0-dev.80):
   ZfaTaskRetryPolicy (see above)
-package:zuraffa_core/src/testing/background_scheduler_conformance_suite.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/testing/background_scheduler_conformance_suite.dart (^8.0.0-dev.80):
   ZfaBackgroundSchedulerConformanceSuite (see above)
-package:zuraffa_core/src/testing/config_providers.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/testing/config_providers.dart (^8.0.0-dev.80):
   InMemoryAppVersionPolicySource (see above)
   InMemoryFeatureFlagCache (see above)
   InMemoryFeatureFlagSource (see above)
-package:zuraffa_core/src/testing/conformance/harness.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/testing/conformance/harness.dart (^8.0.0-dev.80):
   ZfaConformanceHarness (see above)
   ZfaConformanceExpectEqualFn (see above)
   ZfaConformanceFailFn (see above)
   ZfaConformanceGroupFn (see above)
   ZfaConformanceTearDownFn (see above)
   ZfaConformanceTestFn (see above)
-package:zuraffa_core/src/testing/conformance/idempotency_suite.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/testing/conformance/idempotency_suite.dart (^8.0.0-dev.80):
   runIdempotencyStorageConformanceSuite (see above)
-package:zuraffa_core/src/testing/conformance/journal_suite.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/testing/conformance/journal_suite.dart (^8.0.0-dev.80):
   runJournalStorageConformanceSuite (see above)
-package:zuraffa_core/src/testing/conformance/outbox_suite.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/testing/conformance/outbox_suite.dart (^8.0.0-dev.80):
   runOutboxStorageConformanceSuite (see above)
-package:zuraffa_core/src/testing/conformance/store_adapter_suite.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/testing/conformance/store_adapter_suite.dart (^8.0.0-dev.80):
   runStoreAdapterConformanceSuite (see above)
-package:zuraffa_core/src/testing/conformance/task_suite.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/testing/conformance/task_suite.dart (^8.0.0-dev.80):
   runTaskStorageConformanceSuite (see above)
-package:zuraffa_core/src/testing/mock_scenario_policy.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/testing/mock_scenario_policy.dart (^8.0.0-dev.80):
   MockScenarioPolicy (see above)
-package:zuraffa_core/src/testing/platform_conformance_suite.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/testing/platform_conformance_suite.dart (^8.0.0-dev.80):
   ZfaPlatformConformanceSubject (see above)
   ZfaPlatformConformanceSuite (see above)
-package:zuraffa_core/src/testing/telemetry_sink_providers.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/testing/telemetry_sink_providers.dart (^8.0.0-dev.80):
   NoopTelemetrySink (see above)
   RecordingTelemetrySink (see above)
-package:zuraffa_core/src/testing/zfa_incident_replay.dart (^8.0.0-dev.77):
+package:zuraffa_core/src/testing/zfa_incident_replay.dart (^8.0.0-dev.80):
   ZfaIncidentReplay (see above)
   ZfaIncidentReplayResult (see above)
   ZfaIncidentReplayHandler (see above)

@@ -11,5 +11,5 @@ dependencies:
   zuraffa_codegen:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen.git
-      ref: 904842d2087713801c0c3ee0ff7d6969a1596161
-  zuraffa_core: 8.0.0-dev.77
+      ref: 4854404dc60aeeb5e73aa976a0ed85d6bf93890b
+  zuraffa_core: 8.0.0-dev.80
