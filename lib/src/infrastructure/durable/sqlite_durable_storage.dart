@@ -25,8 +25,6 @@ class _SqliteDurableStorageBase {
 
   bool _closed = false;
 
-  bool _lockReleased = false;
-
   Future<void> _writeTail = Future<void>.value();
 
   late final ServerSocket _ownerSocket;
@@ -228,7 +226,6 @@ final class SqliteDurableStorage extends _SqliteDurableStorageBase
         try {
           await _lockHandle.close();
         } finally {
-          _lockReleased = true;
           await _releaseOwner(_lockFile, _ownerSocket);
         }
       }

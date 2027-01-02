@@ -8,8 +8,8 @@ import 'package:zuraffa_core/zuraffa_core.dart';
 final class WorldDifferentialGate {
   const WorldDifferentialGate();
 
-  /// The four storage worlds a self-host proof runs, in canonical order.
-  static const List<String> worlds = ['InMemory', 'Hive', 'SQLite', 'FileWal'];
+  /// The three storage worlds a self-host proof runs, in canonical order.
+  static const List<String> worlds = ['InMemory', 'SQLite', 'FileWal'];
 
   /// Runs [bindings] once per world and returns each world's outcome. A world that throws is contained as its error payload via [ZfaDiffOutcome], so a broken world never crashes the gate.
   Map<String, Object?> run(Map<String, Object? Function()> bindings) {

@@ -8,7 +8,7 @@ import 'package:zuraffa/zuraffa_testing.dart';
 
 /// The canonical worlds a parity verdict is judged over — `isParity` requires
 /// exactly this key set, no more and no fewer.
-const List<String> kWorlds = <String>['InMemory', 'Hive', 'SQLite', 'FileWal'];
+const List<String> kWorlds = <String>['InMemory', 'SQLite', 'FileWal'];
 
 Map<String, Object?> _parity(Object? Function(String world) perWorld) =>
     <String, Object?>{for (final w in kWorlds) w: perWorld(w)};
@@ -43,14 +43,12 @@ void main() {
     test('is order-independent over the bindings map', () {
       final a = gate.run({
         'InMemory': () => 'a',
-        'Hive': () => 'b',
         'SQLite': () => 'c',
         'FileWal': () => 'd',
       });
       final b = gate.run({
         'FileWal': () => 'd',
         'SQLite': () => 'c',
-        'Hive': () => 'b',
         'InMemory': () => 'a',
       });
       expect(a, b);
@@ -76,24 +74,22 @@ void main() {
     });
 
     test('false when a canonical world is missing', () {
-      final three = <String, Object?>{
+      final missing = <String, Object?>{
         'InMemory': 1,
-        'Hive': 1,
         'SQLite': 1,
       }; // no FileWal
-      expect(gate.isParity(three), isFalse);
+      expect(gate.isParity(missing), isFalse);
     });
 
     test(
-      'false when the key set has an extra world beyond the canonical four',
+      'false when the key set has an extra world beyond the canonical three',
       () {
         expect(
           gate.isParity({
             'InMemory': 1,
-            'Hive': 1,
             'SQLite': 1,
             'FileWal': 1,
-            'Hive2': 1, // extra key
+            'Extra': 1, // extra key beyond the canonical worlds
           }),
           isFalse,
         );
@@ -104,7 +100,7 @@ void main() {
     test('compares nested collections structurally, not by identity', () {
       // Two distinct but structurally-equal nested collections must read as
       // parity; `==` on a List/Map is identity, so this exercises the recursive
-      // deep-equality across all four canonical worlds.
+      // deep-equality across all three canonical worlds.
       expect(
         gate.isParity(
           _parity(

@@ -87,7 +87,16 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
       final existing = _journal[recordId];
       if (existing == null) return;
       final committed = existing.copyWith(status: ZfaWalStatus.committed);
-      await _append('wal', 'upsert', recordId, committed.toWire());
+      if (commitMetadata == null) {
+        _commitMetadata.remove(recordId);
+        await _append('wal', 'upsert', recordId, committed.toWire());
+        _journal[recordId] = committed;
+        return;
+      }
+      await _append('wal', 'commit', recordId, <String, Object?>{
+        'commitMetadata': commitMetadata,
+      });
+      _commitMetadata[recordId] = commitMetadata;
       _journal[recordId] = committed;
     });
   }
@@ -249,8 +258,19 @@ mixin _JsonlJournalWalPart on _JsonlHelpers {
       for (final e in _idempotency.entries) {
         lines.add(_encodeEnvelope('idem', 'upsert', e.key, e.value.toWire()));
       }
+      // Prune metadata for records compaction removed, so a reused id can never
+      // be re-emitted with a stale commit envelope (#2093).
+      _commitMetadata.removeWhere((key, _) => !_journal.containsKey(key));
       for (final e in _journal.entries) {
         lines.add(_encodeEnvelope('wal', 'upsert', e.key, e.value.toWire()));
+        final metadata = _commitMetadata[e.key];
+        if (metadata != null) {
+          lines.add(
+            _encodeEnvelope('wal', 'commit', e.key, <String, Object?>{
+              'commitMetadata': metadata,
+            }),
+          );
+        }
       }
       for (final e in _outbox.entries) {
         lines.add(_encodeEnvelope('out', 'upsert', e.key, e.value.toWire()));

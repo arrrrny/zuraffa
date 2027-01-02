@@ -23,17 +23,6 @@ mixin _Helpers on _SqliteDurableStorageBase {
     return result;
   }
 
-  void _requireOpen() {
-    if (_lockReleased) {
-      throw AppFailure.storage(
-        message:
-            'durable storage refused: the storage is closed --> fix: open a new '
-            'storage instead of reusing a closed one.',
-        code: 'storage.closed',
-      );
-    }
-  }
-
   void _createTables() {
     _db.execute(
       'CREATE TABLE IF NOT EXISTS durable_tasks ('
