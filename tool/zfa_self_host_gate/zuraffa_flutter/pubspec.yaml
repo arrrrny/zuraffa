@@ -20,6 +20,8 @@ dev_dependencies:
   zuraffa_mutation_gate: ^0.20.1
   zuraffa_mutation_test: ^2.0.9
   zuraffa_ci: ^1.5.12
+  zuraffa_flutter_testing:
+    path: ../zuraffa_flutter_testing
 
 workspace:
   - zuraffa_background
