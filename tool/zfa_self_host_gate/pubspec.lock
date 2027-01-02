@@ -5,18 +5,18 @@ packages:
     dependency: transitive
     description:
       name: _fe_analyzer_shared
-      sha256: "382eb47d696a0c17fe583f2542aa5492e0d52573c817d9e3ad626a02844e5a4e"
+      sha256: "1c5591cc6f252d5f440d96ab87c03e43504be552a3fa49d7cb7563f04c51fb0a"
       url: "https://pub.dev"
     source: hosted
-    version: "112.0.0"
+    version: "111.0.0"
   analyzer:
     dependency: transitive
     description:
       name: analyzer
-      sha256: "6efeb296e805e7e4b67d1685193ffb6a34eb39486b16bdfc8e38b31e59ccb946"
+      sha256: "6c39bd5486a310e56217bed7cb1691377959f31be4227e41750107db7e6dd55c"
       url: "https://pub.dev"
     source: hosted
-    version: "14.8.0"
+    version: "14.7.0"
   args:
     dependency: transitive
     description:
@@ -229,10 +229,10 @@ packages:
     dependency: transitive
     description:
       name: package_config
-      sha256: ffcf4cf3d6c0b74ac43708d9f56625506e8a68aa935abe9d267a7330f320eb5d
+      sha256: f096c55ebb7deb7e384101542bfba8c52696c1b56fca2eb62827989ef2353bbc
       url: "https://pub.dev"
     source: hosted
-    version: "3.0.0"
+    version: "2.2.0"
   path:
     dependency: transitive
     description:
@@ -293,10 +293,10 @@ packages:
     dependency: transitive
     description:
       name: sqlite3
-      sha256: ee2510857ac90734df2daed5cf662f75214f5261fb7d18bdc78239e8ec6578d3
+      sha256: "6739b101e64a0e7c882e64aae4bbba985a655a59cbb0fac7d67765e29ae35e24"
       url: "https://pub.dev"
     source: hosted
-    version: "3.9.5"
+    version: "3.9.4"
   stack_trace:
     dependency: transitive
     description:
@@ -333,10 +333,10 @@ packages:
     dependency: transitive
     description:
       name: test_api
-      sha256: "66fba8bafcac29831bcc317f93836447cdf6dc24da57d773d0be5665f5d8d544"
+      sha256: "47481c58bb92d0b1d218f0510ff5647e768f8e1256d07077a151fb520923b51d"
       url: "https://pub.dev"
     source: hosted
-    version: "0.7.16"
+    version: "0.7.15"
   typed_data:
     dependency: transitive
     description:
@@ -389,18 +389,18 @@ packages:
     dependency: transitive
     description:
       name: zorphy
-      sha256: b28b0e883d1ac7d650ab65bc8c946ff56a8e7e56ded8e4a8eba10f7eb2fbf3ec
+      sha256: "0524ea8c76de528a19e52ca1d316add6b0496e94869da0222b235f2036da5c6e"
       url: "https://pub.dev"
     source: hosted
-    version: "3.11.9"
+    version: "3.11.8"
   zorphy_annotation:
     dependency: transitive
     description:
       name: zorphy_annotation
-      sha256: efc04c27307843c4a4917a19a36db2d20f515d5148006e25189e5411ce1cbe8b
+      sha256: dd726fa0c79fdc45e46f696b6fa672d19352e4595b891797411775ee2c4bc825
       url: "https://pub.dev"
     source: hosted
-    version: "3.11.9"
+    version: "3.11.8"
   zuraffa_codegen:
     dependency: "direct main"
     description:
