@@ -30,42 +30,58 @@ void main() {
       storage = FaultInjectingOutboxStorage(delegate);
     });
 
-    test(
-      'simulates partial batch failure without corrupting delegate state',
-      () async {
-        await delegate.enqueue(_outbox(entryId: 'entry-1'));
-        await delegate.enqueue(_outbox(entryId: 'entry-2'));
+    test('simulates partial batch failure without corrupting delegate state', () async {
+      await delegate.enqueue(_outbox(entryId: 'entry-1'));
+      await delegate.enqueue(_outbox(entryId: 'entry-2'));
 
-        final before = await delegate.readPending();
-        final countsBefore = {
-          for (final e in before) e.entryId: e.attemptCount,
-        };
+      final before = await delegate.readPending();
+      // Snapshot every stamped field per entry, not just attemptCount: a
+      // partial stamp could leave nextRetryAtMillis/lastError mutated while
+      // attemptCount still matches.
+      final attemptCountBefore = {
+        for (final e in before) e.entryId: e.attemptCount,
+      };
+      final retryAtBefore = {
+        for (final e in before) e.entryId: e.nextRetryAtMillis,
+      };
+      final lastErrorBefore = {for (final e in before) e.entryId: e.lastError};
 
-        // Arm a failure on the batch op: a batch stamp is atomic, so a failed
-        // batch must leave the delegate completely un-modified.
-        storage.fail(ZfaOutboxStorageOp.stampAttempt, failure: _boom);
-        await expectLater(
-          storage.stampAttempt(
-            <String>['entry-1', 'entry-2'],
-            attemptDelta: 1,
-            nextRetryAtMillis: 999,
-            lastError: 'boom',
-          ),
-          throwsA(same(_boom)),
+      // Arm a failure on the batch op: a batch stamp is atomic, so a failed
+      // batch must leave the delegate completely un-modified.
+      storage.fail(ZfaOutboxStorageOp.stampAttempt, failure: _boom);
+      await expectLater(
+        storage.stampAttempt(
+          <String>['entry-1', 'entry-2'],
+          attemptDelta: 1,
+          nextRetryAtMillis: 999,
+          lastError: 'boom',
+        ),
+        throwsA(same(_boom)),
+      );
+
+      final after = await delegate.readPending();
+      expect(after, hasLength(2), reason: 'the failed batch dropped entries');
+      for (final entry in after) {
+        expect(
+          entry.attemptCount,
+          attemptCountBefore[entry.entryId],
+          reason:
+              '${entry.entryId} was partially stamped (attemptCount) by the failed batch',
         );
-
-        final after = await delegate.readPending();
-        expect(after, hasLength(2), reason: 'the failed batch dropped entries');
-        for (final entry in after) {
-          expect(
-            entry.attemptCount,
-            countsBefore[entry.entryId],
-            reason:
-                '${entry.entryId} was partially stamped by the failed batch',
-          );
-        }
-      },
-    );
+        expect(
+          entry.nextRetryAtMillis,
+          retryAtBefore[entry.entryId],
+          reason:
+              '${entry.entryId} was partially stamped (nextRetryAtMillis) by the failed batch',
+        );
+        expect(
+          entry.lastError,
+          lastErrorBefore[entry.entryId],
+          reason:
+              '${entry.entryId} was partially stamped (lastError) by the failed batch',
+        );
+      }
+    });
 
     test('throws configured exception type verbatim', () async {
       storage.fail(ZfaOutboxStorageOp.enqueue, failure: _boom);
