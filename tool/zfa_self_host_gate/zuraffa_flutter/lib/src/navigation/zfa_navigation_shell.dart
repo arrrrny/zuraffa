@@ -79,14 +79,12 @@ final class ZfaTabShellNavigator extends StatelessWidget {
 /// pushes a location in through [setRouteInformation].
 ///
 /// [routerReportsNewRouteInformation] is how the router echoes its own
-/// current configuration back. Echoing the same route with no delegate
-/// change used to notify on every re-report, which made the router
-/// reprocess and re-report forever and never idle the frame queue
-/// (issue #1969: `pumpAndSettle` timed out). Sustained repeats of the
-/// same route with no intervening delegate notify are applied silently,
-/// while the first few bootstrap reports and every report after a
-/// delegate change still notify, so real navigation and tab shells are
-/// unaffected.
+/// current configuration back. A report that repeats the last one with
+/// the same uri, state and epoch is redundant and dropped without
+/// notifying (issue #2109: the old counter still notified for the first
+/// few repeats). Any report after an epoch bump, a uri/state change, or
+/// an explicit [setRouteInformation] notifies, so real navigation and
+/// tab shells are unaffected.
 final class ZfaRouteInformationProvider extends RouteInformationProvider {
   /// Creates the provider, booting on [initialLocation].
   ZfaRouteInformationProvider({
@@ -107,8 +105,6 @@ final class ZfaRouteInformationProvider extends RouteInformationProvider {
 
   RouteInformation? _lastReported;
 
-  int _sameRun = 0;
-
   @override
   RouteInformation get value {
     return _current;
@@ -127,10 +123,9 @@ final class ZfaRouteInformationProvider extends RouteInformationProvider {
   /// Pushes an OS location into the router.
   void setRouteInformation(RouteInformation routeInformation) {
     _current = routeInformation;
-    _notifier.value++;
     _lastReported = routeInformation;
     _lastEpoch = _epochSource?.call();
-    _sameRun = 0;
+    _notifier.value++;
   }
 
   @override
@@ -139,31 +134,21 @@ final class ZfaRouteInformationProvider extends RouteInformationProvider {
     RouteInformationReportingType type = RouteInformationReportingType.navigate,
   }) {
     final last = _lastReported;
-    final epochSource = _epochSource;
+    final epoch = _epochSource?.call();
     final redundant =
         last != null &&
         last.uri == routeInformation.uri &&
-        last.uri.query == routeInformation.uri.query &&
         last.state == routeInformation.state &&
-        epochSource != null &&
-        epochSource() == _lastEpoch;
+        epoch != null &&
+        epoch == _lastEpoch;
     if (redundant) {
-      _sameRun++;
-      if (_sameRun > 3) {
-        // Sustained re-report of the same route with no delegate change: the #1969 loop.
-        // Apply the value silently (no notify/reprocess) to break the
-        // never-idle frame queue; real navigation and tab shells notify
-        // on their bootstrap and post-commit reports.
-        _current = routeInformation;
-        return;
-      }
-    } else {
-      _sameRun = 1;
+      _current = routeInformation;
+      return;
     }
     _current = routeInformation;
-    _notifier.value++;
     _lastReported = routeInformation;
-    _lastEpoch = _epochSource?.call();
+    _lastEpoch = epoch;
+    _notifier.value++;
   }
 
   /// Releases the wrapped value notifier.

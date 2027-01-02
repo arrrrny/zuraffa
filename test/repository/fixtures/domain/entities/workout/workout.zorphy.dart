@@ -1,9 +1,9 @@
 // dart format width=80
 part of 'workout.dart';
 
-// ignore_for_file: UNNECESSARY_CAST
 // ignore_for_file: type=lint
-final class Workout implements ZorphyEntityBase<String> {
+final class Workout
+    implements ZorphyEntityBase<String>, ZorphyBoundedWireEncodable {
   const Workout.fromTrusted({required this.id});
 
   final String id;
@@ -177,7 +177,9 @@ final class WorkoutPatch implements ZorphyPatch<Workout> {
   Set<String> get changedPaths {
     final paths = <String>{};
     for (final pointer in this.id.changedPaths) {
-      paths.add(pointer.isEmpty ? '/id' : '/id$pointer');
+      paths.add(
+        pointer.isEmpty ? Workout.idPointer : '${Workout.idPointer}$pointer',
+      );
     }
     return paths;
   }
@@ -237,7 +239,12 @@ final class WorkoutPatch implements ZorphyPatch<Workout> {
     return WorkoutPatch(id: patch_id);
   }
 
-  static ZorphyBoundaryResult<WorkoutPatch> fromWire(Map<String, Object?> raw) {
+  static ZorphyBoundaryResult<WorkoutPatch> fromWire(
+    Map<String, Object?> raw, {
+    ZorphyWireMode mode = ZorphyWireMode.tolerant,
+    int depth = 0,
+    int maxDepth = 64,
+  }) {
     final violations = <FieldViolation>[];
     final ops = ZorphyPatchWire.opsOf(raw, '', violations);
     final prefix = ZorphyPatchWire.opsPathOf(raw);
@@ -312,14 +319,18 @@ class WorkoutWireFixtures {
 }
 
 String _boundaryDescribe(Object? value) {
-  if (value == null) return 'null';
+  if (value == null) {
+    return 'null';
+  }
   final text = value.toString();
   final clipped = text.length > 60 ? '${text.substring(0, 60)}…' : text;
   return '${value.runtimeType} ("$clipped")';
 }
 
 T? _boundaryAs<T>(Object? value, String path, List<FieldViolation> violations) {
-  if (value is T) return value;
+  if (value is T) {
+    return value;
+  }
   violations.add(
     FieldViolation(
       path: path,
@@ -374,8 +385,26 @@ abstract final class WorkoutFields {
 }
 
 /// The reflection-free descriptor for [Workout] (issue #251).
-final class _WorkoutDescriptor implements ZorphySingleKeyDescriptor<Workout> {
+final class _WorkoutDescriptor
+    implements
+        ZorphySingleKeyDescriptor<Workout>,
+        ZorphyPatchWireDecodable<Workout>,
+        ZorphyKeyMapDigestible<Workout>,
+        ZorphySingleKeyDigestible<Workout> {
   const _WorkoutDescriptor._();
+
+  static final List<ZorphyDescriptorField<Workout, Object?>>
+  _descriptorAllFields = [
+    (ZorphyDescriptorField<Workout, Object?>(
+      'id',
+      (entity) => entity.id,
+      (entity, value) => entity.copyWith(id: value as String),
+    )),
+  ];
+
+  static final List<String> _descriptorPointers = [Workout.idPointer];
+
+  static final List<String> _descriptorWirePointers = [Workout.idPointer];
 
   String get typeName {
     return 'Workout';
@@ -390,9 +419,9 @@ final class _WorkoutDescriptor implements ZorphySingleKeyDescriptor<Workout> {
     return null;
   }
 
-  List<Field<Workout, Object?>> get principalKeyFields {
+  List<ZorphyDescriptorField<Workout, Object?>> get principalKeyFields {
     return [
-      Field<Workout, Object?>(
+      ZorphyDescriptorField<Workout, Object?>(
         'id',
         (entity) => entity.id,
         (entity, value) => entity.copyWith(id: value as String),
@@ -400,7 +429,7 @@ final class _WorkoutDescriptor implements ZorphySingleKeyDescriptor<Workout> {
     ];
   }
 
-  Field<Workout, Object?> get principalKeyField {
+  ZorphyDescriptorField<Workout, Object?> get principalKeyField {
     return principalKeyFields.single;
   }
 
@@ -427,6 +456,13 @@ final class _WorkoutDescriptor implements ZorphySingleKeyDescriptor<Workout> {
     return '${field.length}:$field^@$tag${text.length}:$text|';
   }
 
+  String keyDigestOf(Object key) {
+    if (key is! String) {
+      throw ArgumentError.value(key, 'id', 'expected String');
+    }
+    return _keySegment('id', key);
+  }
+
   Object? keyComponent(Workout entity, String field) {
     switch (field) {
       case 'id':
@@ -441,7 +477,7 @@ final class _WorkoutDescriptor implements ZorphySingleKeyDescriptor<Workout> {
     if (c0 is! String) {
       violations.add(
         FieldViolation(
-          path: '/id',
+          path: Workout.idPointer,
           expected: 'String',
           actual: c0 == null ? 'null' : c0.runtimeType.toString(),
           code: c0 == null ? 'missing_principal_key' : 'invalid_principal_key',
@@ -457,9 +493,9 @@ final class _WorkoutDescriptor implements ZorphySingleKeyDescriptor<Workout> {
     return BoundaryOk(c0 as String);
   }
 
-  List<Field<Workout, Object?>> get fields {
+  List<ZorphyDescriptorField<Workout, Object?>> get fields {
     return [
-      Field<Workout, Object?>(
+      ZorphyDescriptorField<Workout, Object?>(
         'id',
         (entity) => entity.id,
         (entity, value) => entity.copyWith(id: value as String),
@@ -490,24 +526,40 @@ final class _WorkoutDescriptor implements ZorphySingleKeyDescriptor<Workout> {
     return Workout.fromWire(raw, mode: mode);
   }
 
+  ZorphyBoundaryResult<ZorphyPatch<Workout>> patchFromWire(
+    Map<String, Object?> raw,
+  ) {
+    return WorkoutPatch.fromWire(raw)
+        .fold<ZorphyBoundaryResult<ZorphyPatch<Workout>>>(
+          (value) => BoundaryOk<ZorphyPatch<Workout>>(value),
+          (error) => BoundaryErr<ZorphyPatch<Workout>>(
+            targetType: error.targetType,
+            violations: error.violations,
+          ),
+        );
+  }
+
+  ZorphyBoundaryResult<String> keyDigestFromMap(Map<String, Object?> key) {
+    final decoded = decodeKey(key);
+    return decoded.fold<ZorphyBoundaryResult<String>>(
+      (value) => BoundaryOk<String>(_keySegment('id', value)),
+      (error) => BoundaryErr<String>(
+        targetType: error.targetType,
+        violations: error.violations,
+      ),
+    );
+  }
+
   Object principalKeyOf(Workout entity) {
     return entity.id;
   }
 
-  Field<Workout, Object?>? fieldByPath(String jsonPointer) {
-    final name = jsonPointer.startsWith('/')
-        ? jsonPointer.substring(1)
-        : jsonPointer;
-    for (final field in fields) {
-      if (field.name == name) return field;
-    }
-    return null;
+  ZorphyDescriptorField<Workout, Object?>? fieldByPath(String jsonPointer) {
+    return _descriptorByPointer(jsonPointer);
   }
 
   Set<String> conflictingPaths(ZorphyPatch<Workout> a, ZorphyPatch<Workout> b) {
-    final mine = a.toWire().keys.toSet();
-    final theirs = b.toWire().keys.toSet();
-    return <String>{for (final key in mine.intersection(theirs)) '/$key'};
+    return a.conflictingPaths(b);
   }
 
   ZorphyPatch<Workout> composePatches(
@@ -515,5 +567,23 @@ final class _WorkoutDescriptor implements ZorphySingleKeyDescriptor<Workout> {
     ZorphyPatch<Workout> next,
   ) {
     return base.compose(next);
+  }
+
+  static ZorphyDescriptorField<Workout, Object?>? _descriptorByPointer(
+    String pointer,
+  ) {
+    final trimmed = pointer.startsWith('/') ? pointer.substring(1) : pointer;
+    final tokens = trimmed
+        .split('/')
+        .map((t) => t.replaceAll('~1', '/').replaceAll('~0', '~'))
+        .toList();
+    final canonical = '/${tokens.join('/')}';
+    for (var i = 0; i < _descriptorAllFields.length; i++) {
+      if (_descriptorPointers[i] == canonical ||
+          _descriptorWirePointers[i] == canonical) {
+        return _descriptorAllFields[i];
+      }
+    }
+    return null;
   }
 }

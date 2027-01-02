@@ -1,0 +1,11 @@
+targets:
+  $default:
+    builders:
+      zorphy:zorphy:
+        enabled: true
+        options:
+          grouped_part_threshold: 0
+        generate_for:
+          - test/**
+      source_gen|combining_builder:
+        enabled: false

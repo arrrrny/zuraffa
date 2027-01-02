@@ -501,9 +501,9 @@ packages:
     dependency: "direct main"
     description:
       name: zuraffa_core
-      sha256: "782c0b9287685aaf153c100dae81990247e4ceaafacec11c787a21ddfa4011ff"
+      sha256: "2940aed3b70135266a3203ab1d7f1a67b4805f75cc1a82d2bb89760530b5700e"
       url: "https://pub.dev"
     source: hosted
-    version: "8.0.0-dev.76"
+    version: "8.0.0-dev.77"
 sdks:
   dart: ">=3.14.0 <4.0.0"
