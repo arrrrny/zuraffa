@@ -8,6 +8,7 @@
 // strict wire boundary a stored row feeds — a row missing a required column is
 // a typed failure, not a silently decoded entity.
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -95,6 +96,108 @@ void main() {
         expect((await rows.rows('rows')).single, missing);
       },
     );
+  });
+
+  group('FileWalRows review findings #2732 (PR #2673 follow-up)', () {
+    test('put preserves an unterminated complete final record before appending', () async {
+      final dir = await Directory.systemTemp.createTemp(
+        'persistent_rows_torn_tail_',
+      );
+      addTearDown(() => dir.delete(recursive: true));
+      final rows = FileWalRows(directoryPath: dir.path);
+
+      await rows.put('rows', 'a', {'value': 1});
+      // Simulate a crash-torn tail: drop the final newline, leaving a complete
+      // record. The repair path must append the newline (preserving the record)
+      // rather than truncate the segment away before appending 'b'.
+      final segment = File('${dir.path}/rows.wal');
+      final content = await segment.readAsString();
+      await segment.writeAsString(content.substring(0, content.length - 1));
+
+      expect(await rows.rows('rows'), contains(equals({'value': 1})));
+
+      await rows.put('rows', 'b', {'value': 2});
+      final all = await rows.rows('rows');
+      expect(
+        all,
+        containsAll([
+          equals({'value': 1}),
+          equals({'value': 2}),
+        ]),
+        reason: 'the complete unterminated record must survive the append',
+      );
+    });
+
+    test('a null row without erased=true raises WalCorruption', () async {
+      final dir = await Directory.systemTemp.createTemp(
+        'persistent_rows_tombstone_',
+      );
+      addTearDown(() => dir.delete(recursive: true));
+      final rows = FileWalRows(directoryPath: dir.path);
+
+      await rows.put('rows', 'k', {'value': 1});
+      final segment = File('${dir.path}/rows.wal');
+      // A non-tombstone null row: it must NOT silently delete 'k'.
+      await segment.writeAsString(
+        '{"key":"k","row":null}\n',
+        mode: FileMode.append,
+      );
+
+      await expectLater(
+        rows.rows('rows'),
+        throwsA(isA<WalCorruption>()),
+        reason: 'only an erased tombstone (erased=true, no row) removes a row',
+      );
+    });
+
+    test('invalid UTF-8 bytes raise WalCorruption instead of U+FFFD', () async {
+      final dir = await Directory.systemTemp.createTemp(
+        'persistent_rows_utf8_',
+      );
+      addTearDown(() => dir.delete(recursive: true));
+      final rows = FileWalRows(directoryPath: dir.path);
+
+      await rows.put('rows', 'k', {'value': 1});
+      final segment = File('${dir.path}/rows.wal');
+      // A valid JSON object carrying a raw 0xFF byte inside a string — invalid
+      // UTF-8. Strict decoding must reject it, not substitute the replacement char.
+      final line = <int>[
+        ...utf8.encode('{"key":"bad","row":{"title":"'),
+        0xFF,
+        ...utf8.encode('"}}\n'),
+      ];
+      await segment.writeAsBytes(line, mode: FileMode.append);
+
+      await expectLater(
+        rows.rows('rows'),
+        throwsA(isA<WalCorruption>()),
+        reason:
+            'invalid UTF-8 must not silently become a replacement character',
+      );
+    });
+
+    test('a record without a key raises WalCorruption', () async {
+      final dir = await Directory.systemTemp.createTemp(
+        'persistent_rows_keyless_',
+      );
+      addTearDown(() => dir.delete(recursive: true));
+      final rows = FileWalRows(directoryPath: dir.path);
+
+      await rows.put('rows', 'k', {'value': 1});
+      final segment = File('${dir.path}/rows.wal');
+      // A keyless record: it must NOT fold into slot "null" as a live row.
+      await segment.writeAsString(
+        '{"row":{"value":2}}\n',
+        mode: FileMode.append,
+      );
+
+      await expectLater(
+        rows.rows('rows'),
+        throwsA(isA<WalCorruption>()),
+        reason:
+            'a record missing its key is corruption, not a nameless live row',
+      );
+    });
   });
 }
 
