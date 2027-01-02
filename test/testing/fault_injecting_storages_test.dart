@@ -261,6 +261,31 @@ void main() {
       expect(storage.calls.clear, throwsUnsupportedError);
       expect(storage.faultLog.clear, throwsUnsupportedError);
     });
+
+    test(
+      'resetFaults clears the queued faults, the call list and the fault log',
+      () async {
+        storage.fail(ZfaTaskStorageOp.loadTask, failure: _boom);
+        await expectLater(
+          storage.loadTask('task-1'),
+          throwsA(isA<AppFailure>()),
+        ); // consumes it; records the call and the log entry
+        expect(storage.faultLog, isNotEmpty);
+        expect(storage.calls, isNotEmpty);
+        storage.resetFaults();
+        expect(storage.faultLog, isEmpty);
+        expect(storage.calls, isEmpty);
+        storage.fail(
+          ZfaTaskStorageOp.loadTask,
+          failure: _boom,
+        ); // queued, never consumed
+        expect(storage.queuedFaults(ZfaTaskStorageOp.loadTask), 1);
+        storage.resetFaults();
+        expect(storage.queuedFaults(ZfaTaskStorageOp.loadTask), 0);
+        expect(storage.faultLog, isEmpty);
+        expect(storage.calls, isEmpty);
+      },
+    );
   });
 
   group('FaultInjectingIdempotencyStorage', () {
@@ -377,6 +402,31 @@ void main() {
         throwsA(isA<ArgumentError>()),
       );
     });
+
+    test(
+      'resetFaults clears the queued faults, the call list and the fault log',
+      () async {
+        storage.fail(ZfaIdempotencyStorageOp.load, failure: _boom);
+        await expectLater(
+          storage.load('req-1'),
+          throwsA(isA<AppFailure>()),
+        ); // consumes it; records the call and the log entry
+        expect(storage.faultLog, isNotEmpty);
+        expect(storage.calls, isNotEmpty);
+        storage.resetFaults();
+        expect(storage.faultLog, isEmpty);
+        expect(storage.calls, isEmpty);
+        storage.fail(
+          ZfaIdempotencyStorageOp.load,
+          failure: _boom,
+        ); // queued, never consumed
+        expect(storage.queuedFaults(ZfaIdempotencyStorageOp.load), 1);
+        storage.resetFaults();
+        expect(storage.queuedFaults(ZfaIdempotencyStorageOp.load), 0);
+        expect(storage.faultLog, isEmpty);
+        expect(storage.calls, isEmpty);
+      },
+    );
   });
 
   group('FaultInjectingJournalStorage', () {
@@ -480,6 +530,31 @@ void main() {
         throwsA(isA<ArgumentError>()),
       );
     });
+
+    test(
+      'resetFaults clears the queued faults, the call list and the fault log',
+      () async {
+        storage.fail(ZfaJournalStorageOp.append, failure: _boom);
+        await expectLater(
+          storage.append(_wal(1)),
+          throwsA(isA<AppFailure>()),
+        ); // consumes it; records the call and the log entry
+        expect(storage.faultLog, isNotEmpty);
+        expect(storage.calls, isNotEmpty);
+        storage.resetFaults();
+        expect(storage.faultLog, isEmpty);
+        expect(storage.calls, isEmpty);
+        storage.fail(
+          ZfaJournalStorageOp.append,
+          failure: _boom,
+        ); // queued, never consumed
+        expect(storage.queuedFaults(ZfaJournalStorageOp.append), 1);
+        storage.resetFaults();
+        expect(storage.queuedFaults(ZfaJournalStorageOp.append), 0);
+        expect(storage.faultLog, isEmpty);
+        expect(storage.calls, isEmpty);
+      },
+    );
   });
 
   group('FaultInjectingOutboxStorage', () {
@@ -624,5 +699,30 @@ void main() {
         throwsA(isA<ArgumentError>()),
       );
     });
+
+    test(
+      'resetFaults clears the queued faults, the call list and the fault log',
+      () async {
+        storage.fail(ZfaOutboxStorageOp.enqueue, failure: _boom);
+        await expectLater(
+          storage.enqueue(_outbox()),
+          throwsA(isA<AppFailure>()),
+        ); // consumes it; records the call and the log entry
+        expect(storage.faultLog, isNotEmpty);
+        expect(storage.calls, isNotEmpty);
+        storage.resetFaults();
+        expect(storage.faultLog, isEmpty);
+        expect(storage.calls, isEmpty);
+        storage.fail(
+          ZfaOutboxStorageOp.enqueue,
+          failure: _boom,
+        ); // queued, never consumed
+        expect(storage.queuedFaults(ZfaOutboxStorageOp.enqueue), 1);
+        storage.resetFaults();
+        expect(storage.queuedFaults(ZfaOutboxStorageOp.enqueue), 0);
+        expect(storage.faultLog, isEmpty);
+        expect(storage.calls, isEmpty);
+      },
+    );
   });
 }
