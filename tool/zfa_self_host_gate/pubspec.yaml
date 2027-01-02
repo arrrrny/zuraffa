@@ -107,15 +107,20 @@
 # facade is re-emitted against zuraffa_core 8.0.0-dev.72. `verify --strict`
 # is byte-identical against the re-emitted tree.
 #
-# Pinned to zuraffa_codegen commit 6f2424b4 for #2680 (fix/issue-2680):
+# Pinned to zuraffa_codegen commit d4802d1c for #2680/#2746:
 # C = 3be15aaf (the #2679 retain-pending emitter) + the #2650 ZfaContainer
 # re-export shim + the #2680 canonical custom-key emitter
-# ("fix(self_host): normalize custom keys through JSON in _canonicalKeySlot").
-# No single commit carries all three: 3be15aaf lacks the shim and the
-# canonical key fix; 82b96f65 has canonical but regresses the #2679 jsonl
-# compactThrough pending retention and sits on a refactored base. C is pushed
-# to arrrrny/zuraffa_codegen@fix/issue-2680-canonical-emitter. The facade is
-# re-emitted against zuraffa_core 8.0.0-dev.72 (unchanged); with C
+# ("fix(self_host): normalize custom keys through JSON in _canonicalKeySlot"),
+# plus the #2746 record-form computePool emitter ("fix(self_host): emit
+# record-form computePool decode on dev.72 base"), its collector inclusion
+# ("include the record-form decode helpers in the adapter member lists"), and
+# the #2706 non-int schemaVersion fail-closed guard backport ("emit the #2706
+# non-int schemaVersion fail-closed guard in _decodeStrict"), so the committed
+# strong adapters (guard + record form + helpers defined/called) are
+# byte-identical to the emit.
+# d4802d1c = 6f2424b4 (C) + all three emitter fixes, pushed to
+# arrrrny/zuraffa_codegen@fix/issue-2746-emitter. The facade is re-emitted
+# against zuraffa_core 8.0.0-dev.72 (unchanged); with d4802d1c
 # `verify --strict` is byte-identical against the re-emitted tree.
 name: zfa_self_host_gate
 publish_to: none
@@ -125,7 +130,7 @@ dependencies:
   zuraffa_codegen:
     git:
       url: https://github.com/arrrrny/zuraffa_codegen.git
-      ref: 6f2424b491e6979e1d73a9f7e55b71f6b75ae35d
+      ref: d4802d1c891edf926f6531d07af00b6b0c15a033
   zuraffa_core: 8.0.0-dev.72
 # The facade targets zuraffa_core 8.0.0-dev.72 (its published core), so the
 # gate resolves zuraffa_codegen 6f2424b4 (C) against that SAME core. Pinned as
